@@ -1,0 +1,4 @@
+# round-1201 (user's 3 asks, 2026-12-01; branch claude/high-effort-task-1zr44c)
+USER WORDS: "(1) when I switch away from linkmeter the floating phone widget opens automatically; I like it, but need an option to close the widget without hanging up (x button top right, or drag to a big X at the bottom); closing must not hang up. (2) sometimes when I send texts the app shows two identical texts in a row, usually the first text; don't know if it really sends two. (3) see if the phone connection can slow down the tablet wifi / hotspot was very slow."
+DONE: (1) cross now shown during a call (FloatRules.In.dismissed, stillDismissed, FloatingPhoneController.dismissed), FloatTrash big X while dragging (phone + text card). tools/test.sh green.
+TODO: (2) duplicate text in TextsTab/SmsStore; (3) audit call/BT link traffic vs Wi-Fi; preview test + docs + USER_GUIDE; assembleRelease; checkpoint.
