@@ -284,3 +284,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-01T04:31:35Z WORK IN PROGRESS (not finished, not built): round 2026-12-01: floating card closes during a call (cross + drag to big X), text-card clock-free copy matching, merge claims one copy per message, send idempotency; tests green
 - 2026-12-01T04:38:33Z round 2026-12-01 closing save: floating card closes during a call (cross + big X), clock-free text bubbles, one provider copy per sent text, send cid, Wi-Fi audit doc; tests, release build, FloatingPreviewTest 19/19 green; not run on a device
 - 2026-12-01T04:42:52Z closing save of the 2026-12-01 round for release: floating card closes during a call, text duplicate hardening, Wi-Fi audit
+- 2026-12-01T04:45:54Z HANDOFF: round 2026-12-01 released as v0.2.211
