@@ -188,3 +188,32 @@ Found by reading the code (nothing seen on a device), three causes, all changed:
   screen); the call itself does not depend on it.
 - Whether the headset keeps its link with the Bluetooth RFCOMM link and a 2.4 GHz hotspot running at the same time (expected, since
   Bluetooth and Wi-Fi share the antenna and Samsung times them, but a hotspot on 5 GHz is kinder to the headset).
+
+## Does the phone feature slow the tablet's Wi-Fi? (audit of 2026-12-01)
+
+**The user's words:** "see if the phone connection can somehow slow down the tablet wifi. When I was using the phone, the internet hotspot
+was very slow, but this could be unrelated." Read from the code; NOT measured on the devices.
+
+What the app itself puts on the Wi-Fi while a call is on or the floating card is up (all of it tiny):
+- ONE long request tablet to phone (`CallWatch`, `/call/now`, answered on news or after 20 s; about 1 KB when it answers). A change (ring,
+  answer, hang-up, a volume key, the headset's battery) makes one more. Nothing is polled by timer on the tablet.
+- ON THE PHONE a 3-second look at Android's call state while a call is on (`CallBackend.watchdog`): a local call, no network.
+- The headset's battery: one shell read every 3 minutes at most (`HeadsetLink.SHELL_REFRESH_MS`). Bluetooth discovery (which can disturb
+  Wi-Fi on a shared radio) runs ONLY when the user presses "Look for headsets" (12 s).
+- The floating card's once-a-second tick is drawing on the tablet only. Recents and Contacts are asked for once when the pad opens
+  (contacts: one list of at most 1000 names, again after 5 minutes).
+- Fast Wi-Fi's VPN does not carry these requests: it routes public addresses only (`FastProto.publicRoutes`), the phone's address on the
+  hotspot is private, so the link to the phone never goes through the relay and back.
+- No Wi-Fi scans, no Wi-Fi locks, no wake locks in the call code (`TabletDirect.scan` belongs to the Fast Wi-Fi card only).
+
+So the app's own traffic is far too small to slow a hotspot. What can really do it (outside the app; to try in this order):
+1. **Bluetooth audio and 2.4 GHz Wi-Fi share one radio and antenna** on the phone (it makes the hotspot AND talks to the headset) and on a
+   Go tablet (if the headset is on the tablet too). A call on a Bluetooth headset slows a 2.4 GHz hotspot, most on cheap radios. Test:
+   take the same call on the phone's own earpiece (headset off) and run a speed test on the tablet, or move the phone's hotspot to 5 GHz if
+   the tablet has a 5 GHz radio (Settings > hotspot band; LinkMeter's Phone tab has the chooser).
+2. **The call on the phone's mobile data**: a phone or carrier that drops to a slower network during a voice call (no simultaneous voice
+   and data, no VoLTE) slows the hotspot while the call lasts, whatever any app does. Test: speed test on the phone itself during a call.
+3. **The carrier's hotspot cap** (5 Mbit/s, see `docs/FAST_WIFI.md`) that Fast Wi-Fi exists to get round: a plain hotspot is slow with or
+   without a call. Test: is Fast Wi-Fi on?
+If a speed test on the tablet is slow only while the headset is on a call, it is 1 or 2; the app cannot change that, but it can say so, and
+the Phone tab's Fast Wi-Fi and hotspot band controls are the levers.

@@ -306,6 +306,83 @@ public class FloatingPreviewTest {
         stop(sc);
     }
 
+    private static final String HIDE_DURING_CALL = "Hide the floating phone. The call goes on.";
+
+    @Test
+    public void closingTheCardDuringACallLeavesTheCallAlone() throws Exception {
+        PretendCalls pc = CallsPreviewTest.phone();
+        ServiceController<FloatingPhoneService> sc = service(pc);
+        FloatingPhoneController s = FloatingPhoneController.active();
+        pc.ring("+15551234567", "Mom");
+        settle();
+        press(viewOf(s), "Answer");
+        assertEquals(Calls.ACTIVE, modelOf(s).call);
+        View cross = find(viewOf(s), HIDE_DURING_CALL);
+        assertNotNull("the cross is on the card during a call", cross);
+        assertEquals(View.VISIBLE, cross.getVisibility());
+        draw(viewOf(s), "service-cross-in-call");
+
+        pc.told.clear();
+        press(viewOf(s), HIDE_DURING_CALL);
+        assertNull("the card goes away", viewOf(s));
+        assertFalse("and the call is not ended: " + pc.told, pc.told.contains("hangup"));
+        PreviewTest.later(8000);
+        settle();
+        assertNull("it stays away for the rest of the call", viewOf(s));
+        assertFalse("nothing was hung up meanwhile: " + pc.told, pc.told.contains("hangup"));
+
+        // the user asks for it again (Show phone): it comes back with the call still on
+        s.command(FloatingPhoneController.ACTION_SHOW);
+        settle();
+        assertNotNull("Show phone brings it back", viewOf(s));
+        assertEquals(Calls.ACTIVE, modelOf(s).call);
+        s.closed();
+        assertNull("closed again", viewOf(s));
+
+        // the call is over: the next one pops the card up again
+        pc.hangUp();
+        settle();
+        PreviewTest.later(FloatRules.LINGER_MS + 1000);
+        settle();
+        pc.ring("+15559876543", "Dad");
+        settle();
+        assertNotNull("a new call shows the card again", viewOf(s));
+        stop(sc);
+    }
+
+    @Test
+    public void dropTheCardOnTheBigXToCloseItDuringACall() throws Exception {
+        PretendCalls pc = CallsPreviewTest.phone();
+        ServiceController<FloatingPhoneService> sc = service(pc);
+        FloatingPhoneController s = FloatingPhoneController.active();
+        pc.onCall("+15551234567", "Mom", true, 5000);
+        settle();
+        assertNotNull(viewOf(s));
+        android.view.WindowManager.LayoutParams lp = paramsOf(s);
+        android.util.DisplayMetrics dm = ctx().getResources().getDisplayMetrics();
+        int w = viewOf(s).getWidth() > 0 ? viewOf(s).getWidth() : lp.width;
+
+        // a short drag that ends away from the X: the card stays, at the edge, and the X is gone again
+        s.dragBy(-20, 10);
+        s.dragEnd();
+        assertNotNull("dropped away from the X: it stays", viewOf(s));
+        assertFalse("no X on the screen after the drop", ((FloatTrash) field(s, "trash")).shown());
+
+        // drag it to the bottom middle of the screen and let go
+        int targetX = dm.widthPixels / 2 - w / 2;
+        int targetY = dm.heightPixels - Ui.dp(ctx(), 40) - Ui.dp(ctx(), 64) / 2 - Ui.dp(ctx(), 20);
+        s.dragBy(targetX - lp.x, targetY - lp.y);
+        FloatTrash trash = (FloatTrash) field(s, "trash");
+        assertTrue("the big X shows while dragging", trash.shown());
+        assertTrue("and lights up when the card is over it", trash.hot());
+        pc.told.clear();
+        s.dragEnd();
+        assertNull("let go over the X: the card closes", viewOf(s));
+        assertFalse("the X is gone", trash.shown());
+        assertFalse("and the call goes on: " + pc.told, pc.told.contains("hangup"));
+        stop(sc);
+    }
+
     @Test
     public void doesNotPopUpWhenSwitchedOffOrWithoutAndroidsPermission() throws Exception {
         PretendCalls pc = CallsPreviewTest.phone();

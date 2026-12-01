@@ -59,7 +59,7 @@ final class MiniPhoneView extends LinearLayout {
         /** The pad opened or closed: the window has another size. */
         void sizeChanged(boolean expanded);
 
-        /** The user pressed the cross (only offered when no call is on). */
+        /** The user pressed the cross or dropped the card on the big X: the card closes (a call that is on goes on). */
         void closed();
 
         /** A volume button: -1 quieter, +1 louder, for the volume the row is on. Also called when the row is off, so the card can say why. */
@@ -232,8 +232,8 @@ final class MiniPhoneView extends LinearLayout {
         LayoutParams cp = new LayoutParams(Ui.dp(c, 28), Ui.dp(c, 28));
         cp.leftMargin = Ui.dp(c, 4);
         header.addView(chevron, cp);
-        close = icon(c, Icons.Kind.CLOSE, 0, 0.55f, "Close the floating phone", v -> host.closed());
-        LayoutParams xp = new LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24));
+        close = icon(c, Icons.Kind.CLOSE, 0, 0.5f, "Close the floating phone", v -> host.closed());
+        LayoutParams xp = new LayoutParams(Ui.dp(c, 32), Ui.dp(c, 32)); // a bigger target: it must be hit in a call without ending it
         xp.leftMargin = Ui.dp(c, 2);
         header.addView(close, xp);
         addView(header, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));

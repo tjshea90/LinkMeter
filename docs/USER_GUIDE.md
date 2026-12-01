@@ -123,8 +123,9 @@ always.
   on, a small dark card floats over whatever app you are in: who and how long, a green button (Answer, or Call when you typed a number) and a red
   one (Decline, End), the headset's battery, two Bluetooth buttons and an arrow that opens a **dial pad** (it steps aside while LinkMeter itself is
   open, because LinkMeter shows the call on its own; **Show the phone now** keeps it there). Drag the top strip to move it; it
-  slides to the nearer side edge and remembers the place. After a call it stays six seconds ("Call ended · 3:12"). The cross closes it when no
-  call is on. **Set up once:** Settings > **Floating phone** > **Allow display over other apps** (Android's own screen opens: switch it on for
+  slides to the nearer side edge and remembers the place. After a call it stays six seconds ("Call ended · 3:12"). The cross closes it, in a call
+  too: the call goes on and the card stays away until the call is over (**Show the phone now** brings it back). While you drag the card a
+  big **X** shows at the bottom of the screen: let go over it to close the card the same way. **Set up once:** Settings > **Floating phone** > **Allow display over other apps** (Android's own screen opens: switch it on for
   LinkMeter and come back). **On a Go tablet (Android says "Feature not available" there) use Settings > Floating phone > Turn on with
   Accessibility** instead: open "LinkMeter floating phone" in Android's Accessibility settings and switch it on (it only draws the window;
   it asks for no window content and receives no events). **Show the phone now** (Settings, the small blue handset at the top of the Calls tab, or the notification's *Show
@@ -194,6 +195,10 @@ Tell me what happened, in your own words, for any of these:
   and **Send** at the bottom. Does typing a number, then the message, then Send work with no separate "Next" step, and does the conversation open afterwards with your text sent once? (4) The Launcher's
   **Back to custom** tile or icon with Pocket return on: after it, is the phone's Android Battery saver ON (Settings > Battery on the phone), also when it was off before? If it was on already, was it left on?
   The Phone tab's line for the last pocket run says if Android still reported the saver off after three tries.
+- Round of 2026-12-01 (install the newest release on BOTH devices; NOT RUN ON A DEVICE): (1) **Close the floating phone without hanging up**: during a call press the small cross at the
+  top right of the card (or drag the card down onto the big X that appears): the card goes, the call and the headset go on; it comes back with the next call, or with **Show the phone now**.
+  (2) **Two identical texts in a row**: tell me if it still happens, and right after it open Texts > settings > **Connection details**: two `PUT /sms/send` lines for one text mean the tablet really sent it twice, one line means only the screen showed it twice. The phone now sends a text only once even if the same request arrives twice, shows one bubble per sent text
+  even when the tablet's and the phone's clocks differ, and the small texting card no longer compares clocks. (3) **Slow hotspot while using the phone**: see `docs/PHONE_CALLS.md`, "Does the phone feature slow the tablet's Wi-Fi?".
 - Round of 2026-11-26 (install the newest release on BOTH devices; NOT RUN ON A DEVICE): (1) **Phone and Calls tabs after a call**: switch to another app, make or take a call (from the tablet or on the phone),
   hang up, come back to LinkMeter: do the call strip and the Calls tab show at once that the call is over, and does the Phone tab answer? (2) **Floating phone**: the card has a **Text** button; the arrow now opens three tabs,
   **Keypad**, **Recents** (the phone's call list: a line's phone button calls, its bubble opens a text) and **Contacts** (type in the search box: the keyboard of your keyboard app should come up and the card should

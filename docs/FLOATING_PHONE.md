@@ -31,7 +31,7 @@ so the length can be read ("Call ended · 3:12"). It shows:
 - two Bluetooth buttons: the headset's link to the PHONE (connect / disconnect, through `/call/headset/*`) and to THIS TABLET
   (`TabletHeadset`), lit blue while connected;
 - an arrow that opens the DIAL PAD (twelve compact keys, a long press on 0 types `+`, backspace, a long press clears) and a cross that
-  closes the card when no call is on.
+  closes the card (during a call too: then it only hides the card, the call goes on; see "Closing the card" below).
 - Drag the top strip to move it anywhere; on release it slides to the nearer side edge and the place is remembered (`Cfg.floatX/Y`).
 
 It is only a remote control. The call is placed, answered and ended by the PHONE through the same `/call/*` routes as the Calls tab
@@ -42,7 +42,8 @@ phone. The call's sound stays on the headset that is connected to the phone.
 
 When it shows (`FloatRules.visible`, tested for every combination): never without Android's permission; a call shows it when the automatic
 pop-up is on (Settings > Floating phone); "Show the phone now" (Settings, Calls tab's handset button, the notification's "Show phone")
-keeps it until the cross is pressed; an open pad keeps it; the 6 s after a call.
+keeps it until the cross is pressed; an open pad keeps it; the 6 s after a call. A card the user closed DURING a call stays away until that
+call is over (`FloatRules.In.dismissed`, `stillDismissed`); a second call that starts ringing while the first is on brings it back.
 
 What it costs: `FloatingPhone.wanted` = tablet role AND the setting on (default ON) AND calls work (`Cfg.callsWatch`, set once the Calls tab
 found the phone allowing calls) AND Android's permission given. Otherwise NO service runs. While it runs it holds the ONE `CallWatch` of
@@ -135,6 +136,27 @@ The user wrote (verbatim): "for the phone floating widget, add a text button whi
   foreground-service way, `TYPE_APPLICATION_OVERLAY`, does). If it does not, the boxes cannot be typed in there and the Texts tab is the way; say so to the user.
 - **Tests**: `tools/test.sh` (`FloatingLogicTest`, 55,461 checks incl. `MiniLists`, `MiniTextRules`, `FloatRules.textVisible`); `tools/preview.sh --tests "com.tj.linkmeter.FloatingExtrasPreviewTest"` (7 scenarios: the tabs, a call from a
   line, the keyboard flags, the texting card end to end against the pretend phone, a new message, stepping aside for the app, and the two stale-call tests). GREEN (the first run found one real fault, `MiniTexts.showNew` kept the old recipient: fixed). The pictures `tools/uipreview/out/float-*.png` were looked at.
+
+## Closing the card without hanging up (2026-12-01)
+
+**The user's words (verbatim):** "When I am using the phone, and i switch away from linkmeter, the floating phone widget automatically
+opens. I like this, bit i need an option to close the floating widget without hanging up the phone. For example, an x button on the top
+right of the widget or a way to drag the widget into a big x icon at the bottom of the screen. However, if i close the widget, the phone
+connection should be unaffected and not hang up."
+
+- The cross in the card's top strip is now shown during a call too (`MiniPhoneView.bind`; its description there is "Hide the floating phone.
+  The call goes on."). Pressing it calls `FloatingPhoneController.closed()`, which sets `dismissed` when a call is on. It sends NOTHING to
+  the phone: the call, the headset and the volume are untouched, and `CallWatch` keeps listening, so the card comes back by the user's own
+  request (Show the phone now / the notification's "Show phone" / a number sent from the texting card: `pinned` wins over `dismissed`).
+- Dragging the card (or the small texting card) shows a big X at the bottom middle of the screen (`FloatTrash`, its own window that never
+  takes a touch). The card's top strip lights it (red, bigger) when the strip's middle is within 56 dp of the X's middle (`FloatRules.overTrash`);
+  let go there and the card closes, exactly as the cross does (the place is not remembered). While dragging, the card may slide down until only
+  its top strip is left (so a tall open pad can reach the X); on release it is put back fully on the screen.
+- `dismissed` ends when the call ends (`FloatRules.stillDismissed`), so the next call pops the card up again as before.
+- Tests: `FloatingLogicTest` (every combination of `visible` with `dismissed`, `stillDismissed`, `overTrash`),
+  `FloatingPreviewTest.closingTheCardDuringACallLeavesTheCallAlone` and `dropTheCardOnTheBigXToCloseItDuringACall`.
+- NOT KNOWN until a device tries: whether the big X lines up with the bottom of the screen on this tablet (the nav bar and the "Remove
+  animations" setting of the Launcher may move it a few dp; the hot zone is generous).
 
 ## Files
 
