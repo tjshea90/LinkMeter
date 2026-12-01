@@ -603,6 +603,25 @@ public final class SmsProtocolTest {
             check(dup.ok && f.sent.get(f.sent.size() - 1).to.equals(Arrays.asList("+15552223333")), "send: one person under three spellings is one recipient: " + f.sent.get(f.sent.size() - 1).to);
             check(!sms.thread("5552223333", 10).msgs.get(0).mms, "send: and so it is a plain text");
 
+            // the same send arriving twice (a request repeated on its way) is sent ONCE and answered with the first one's id
+            int sentNow = f.sent.size();
+            int loggedNow = srv.outbox.size();
+            Sms.SendResult c1 = sms.send(list("(555) 444-0000"), "", "once only", new ArrayList<String>(), "cid-1");
+            Sms.SendResult c2 = sms.send(list("(555) 444-0000"), "", "once only", new ArrayList<String>(), "cid-1");
+            check(c1.ok && c2.ok && c1.id.equals(c2.id) && !c1.id.isEmpty(), "send twice with one number: one id: " + c1.id + " " + c2.id);
+            check(f.sent.size() == sentNow + 1 && srv.outbox.size() == loggedNow + 1, "send twice with one number: handed to the phone once, recorded once");
+            Sms.SendResult c3 = sms.send(list("(555) 444-0000"), "", "once only", new ArrayList<String>(), "cid-2");
+            check(c3.ok && !c3.id.equals(c1.id) && f.sent.size() == sentNow + 2, "another number is another send");
+            sms.send(list("(555) 444-0000"), "", "once only", new ArrayList<String>());
+            sms.send(list("(555) 444-0000"), "", "once only", new ArrayList<String>());
+            check(f.sent.size() == sentNow + 4, "without a number from the caller every call is its own send");
+            // a send the phone could not do may be tried again with the same number
+            f.failSend = "no signal";
+            Sms.SendResult bad1 = sms.send(list("(555) 444-0001"), "", "retry me", new ArrayList<String>(), "cid-3");
+            f.failSend = null;
+            Sms.SendResult good = sms.send(list("(555) 444-0001"), "", "retry me", new ArrayList<String>(), "cid-3");
+            check(!bad1.ok && good.ok, "a send that failed is not remembered as done: " + bad1.ok + " " + good.ok);
+
             // files: attach, then send; the phone gets every byte; the record keeps copies; the staged copies go
             byte[] jpg = randomBytes(100_000, 1);
             byte[] pdf = randomBytes(33_333, 2);

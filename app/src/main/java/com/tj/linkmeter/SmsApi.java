@@ -160,6 +160,16 @@ final class SmsApi {
     private final SmsOutbox outbox;
     private final SmsStaging staging;
     private final LongSupplier clock;
+    /**
+     * The sends of the last while, by the number the tablet gave each one ("cid"): the same send arriving twice (a request repeated on its
+     * way, a link that replayed it) is answered with the first one's id and is NOT sent again. An empty id: the first is still being handled.
+     */
+    private final Map<String, String> recentSends = new java.util.LinkedHashMap<String, String>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+            return size() > 100;
+        }
+    };
     /** Goes up when the phone's messages or the tablet's record change: wakes the requests that wait for news. */
     private final ChangeGate gate = new ChangeGate();
 
@@ -604,17 +614,47 @@ final class SmsApi {
             msg.parts.add(part);
             sources.add(st.file);
         }
-        Sms.Msg logged = outbox.add(msg, sources);
+        String cid = Json.str(m, "cid", "");
+        if (!cid.isEmpty()) {
+            synchronized (recentSends) {
+                String first = recentSends.get(cid);
+                if (first != null) {
+                    return FsApi.Reply.json(Json.obj("ok", true, "id", first)); // the same send again: it has been dealt with, never sent twice
+                }
+                recentSends.put(cid, "");
+            }
+        }
+        Sms.Msg logged;
+        try {
+            logged = outbox.add(msg, sources);
+        } catch (IOException | RuntimeException e) {
+            forgetSend(cid);
+            throw e;
+        }
         try {
             backend.send(out, logged.id);
         } catch (IOException | RuntimeException e) {
             String why = e.getMessage() == null ? e.toString() : e.getMessage();
             outbox.setState(logged.id, Sms.STATE_FAILED, why);
             staging.release(ids);
+            forgetSend(cid); // it did not go: the tablet may try again with the same number
             return FsApi.Reply.json(Json.obj("ok", false, "id", logged.id, "error", why));
         }
         staging.release(ids);
+        if (!cid.isEmpty()) {
+            synchronized (recentSends) {
+                recentSends.put(cid, logged.id);
+            }
+        }
         return FsApi.Reply.json(Json.obj("ok", true, "id", logged.id));
+    }
+
+    private void forgetSend(String cid) {
+        if (!cid.isEmpty()) {
+            synchronized (recentSends) {
+                recentSends.remove(cid);
+            }
+        }
     }
 
     private FsApi.Reply part(Map<String, String> q) throws IOException {

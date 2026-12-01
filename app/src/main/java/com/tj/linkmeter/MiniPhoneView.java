@@ -828,7 +828,8 @@ final class MiniPhoneView extends LinearLayout {
             battery.setLevel(m.battery, true);
             battery.setContentDescription(BatteryRules.words(m.battery, m.headsetName));
         }
-        close.setVisibility(inCall ? GONE : VISIBLE);
+        close.setVisibility(VISIBLE); // also during a call: it only hides the card, the call goes on
+        close.setContentDescription(inCall ? "Hide the floating phone. The call goes on." : "Close the floating phone");
 
         // the two Bluetooth buttons: lit blue while the headset is connected there
         btPhone.set(Icons.Kind.BLUETOOTH, m.headsetOnPhone ? 0xFFFFFFFF : Ui.DIM, m.headsetOnPhone ? ACCENT_ON : Ui.CARD_HI);

@@ -95,6 +95,14 @@ public final class TextsRound4Test {
         other.add(msg("o8", true, "On my way!", 1001));
         eq("[]", SentCopies.replaced(temps, shown, recorded, other, 2), "other words are another text");
 
+        // the two devices' clocks differ by minutes: the phone's copy is still the copy (nothing here compares times)
+        List<Sms.Msg> late = new ArrayList<>(old);
+        late.add(msg("o9", true, "On my way", 1000 - 900_000));
+        eq("[t1]", SentCopies.replaced(temps, shown, recorded, late, 2), "a copy stamped far earlier by the phone's clock");
+        List<Sms.Msg> later = new ArrayList<>(old);
+        later.add(msg("o9", true, "On my way", 1000 + 900_000));
+        eq("[t1]", SentCopies.replaced(temps, shown, recorded, later, 2), "a copy stamped far later by the phone's clock");
+
         // the phone said it recorded it: from the first page asked for after that, the phone shows it (even with no copy in hand)
         recorded.put("t1", 5L);
         eq("[]", SentCopies.replaced(temps, shown, recorded, old, 4), "a page asked for before the phone said so does not count");

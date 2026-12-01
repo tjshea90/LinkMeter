@@ -49,6 +49,10 @@ final class MiniTexts {
     private final List<Sms.Msg> loaded = new ArrayList<>();
     /** My texts that are on their way (or did not go). */
     private final List<Sms.Msg> temps = new ArrayList<>();
+    /** For each of my bubbles, the ids of the messages that were on the card when it was sent ({@link SentCopies}). */
+    private final java.util.Map<String, java.util.Set<String>> shownWhenSent = new java.util.HashMap<>();
+    /** For each bubble the phone has recorded: the number of the first conversation request made after the phone said so. */
+    private final java.util.Map<String, Long> recordedAt = new java.util.HashMap<>();
     boolean threadReady;
     String threadProblem = "";
     List<Sms.Person> people = new ArrayList<>();
@@ -73,7 +77,7 @@ final class MiniTexts {
 
     /** The messages to draw: the phone's, then mine that are on their way. */
     List<Sms.Msg> messages() {
-        return MiniTextRules.merge(loaded, temps);
+        return MiniTextRules.show(loaded, temps);
     }
 
     /** How many conversations have news. */
@@ -112,7 +116,7 @@ final class MiniTexts {
         name = "";
         to.clear();
         loaded.clear();
-        temps.clear();
+        forgetTemps();
         threadReady = false;
         threadProblem = "";
         toTyped = "";
@@ -124,7 +128,7 @@ final class MiniTexts {
     void showThread(String threadKey, String who, List<String> addresses) {
         if (!threadKey.equals(key)) { // another conversation: nothing of the last one stays
             loaded.clear();
-            temps.clear();
+            forgetTemps();
             threadReady = false;
             threadProblem = "";
         }
@@ -239,8 +243,7 @@ final class MiniTexts {
                         to.addAll(fc.head.addresses);
                     }
                     // what the phone has now replaces what was drawn at once
-                    List<Sms.Msg> shown = MiniTextRules.merge(loaded, temps);
-                    temps.retainAll(shown);
+                    dropSentCopies(my);
                 }
                 threadProblem = fb;
                 changed();
@@ -293,6 +296,14 @@ final class MiniTexts {
         temp.body = text.replaceAll("\\s+$", "");
         temp.time = System.currentTimeMillis();
         temp.state = Sms.STATE_SENDING;
+        java.util.Set<String> onCard = new java.util.HashSet<>();
+        for (Sms.Msg m : loaded) {
+            onCard.add(m.id);
+        }
+        for (Sms.Msg m : temps) {
+            onCard.add(m.id);
+        }
+        shownWhenSent.put(temp.id, onCard);
         temps.add(temp);
         changed();
         final List<String> addresses = new ArrayList<>(to);
@@ -316,6 +327,25 @@ final class MiniTexts {
         return true;
     }
 
+    /** The phone's copies of what this card sent take the place of the bubbles drawn at once ({@link SentCopies}). */
+    private void dropSentCopies(long gen) {
+        java.util.Set<String> gone = SentCopies.replaced(temps, shownWhenSent, recordedAt, loaded, gen);
+        for (java.util.Iterator<Sms.Msg> it = temps.iterator(); it.hasNext();) {
+            Sms.Msg t = it.next();
+            if (gone.contains(t.id)) {
+                it.remove();
+                shownWhenSent.remove(t.id);
+                recordedAt.remove(t.id);
+            }
+        }
+    }
+
+    private void forgetTemps() {
+        temps.clear();
+        shownWhenSent.clear();
+        recordedAt.clear();
+    }
+
     private void sent(Sms.Msg temp, String k, boolean recorded, String error) {
         if (!recorded) {
             temp.state = Sms.STATE_FAILED;
@@ -323,6 +353,7 @@ final class MiniTexts {
             changed();
             return;
         }
+        recordedAt.put(temp.id, (long) threadGen + 1); // the first request made from now on is one the phone answers with its copy
         if (k.equals(key) && mode == Mode.THREAD) {
             loadThread(); // the phone has it now: its copy takes the bubble's place
         }

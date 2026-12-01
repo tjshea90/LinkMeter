@@ -19,8 +19,6 @@ final class MiniTextRules {
     static final int SHOW = 30;
     /** How many conversations the list asks for. */
     static final int THREADS = 30;
-    /** A copy of my message that the phone has recorded this long before the tablet drew its bubble still counts as that message. */
-    static final long COPY_SLACK_MS = 120_000;
 
     /** A person the recipient box can offer. */
     static final class Pick {
@@ -107,34 +105,19 @@ final class MiniTextRules {
     }
 
     /**
-     * The messages the card draws: what the phone sent (oldest first), then my own bubbles that are still on their way, unless the phone
-     * already has a copy of one (the same words, from me, not much older than the bubble). A copy takes the place of ONE bubble, so two
-     * equal texts sent one after the other stay two bubbles until the phone has both. At most {@link #SHOW}, the newest.
+     * The messages the card draws: what the phone sent (oldest first), then my own bubbles that are still on their way, at most
+     * {@link #SHOW}, the newest. Which bubbles have given way to the phone's copy is decided by {@link SentCopies} (by the messages' ids
+     * and by the phone's "recorded", never by comparing the two devices' clocks: they may differ by minutes).
      */
-    static List<Sms.Msg> merge(List<Sms.Msg> loaded, List<Sms.Msg> temps) {
+    static List<Sms.Msg> show(List<Sms.Msg> loaded, List<Sms.Msg> temps) {
         List<Sms.Msg> out = new ArrayList<>();
         if (loaded != null) {
             out.addAll(loaded);
         }
         if (temps != null) {
-            boolean[] used = new boolean[out.size()];
-            for (Sms.Msg t : temps) {
-                boolean copied = false;
-                if (t.state != Sms.STATE_FAILED) {
-                    for (int i = 0; i < used.length && !copied; i++) {
-                        Sms.Msg m = out.get(i);
-                        if (!used[i] && m.mine && m.body.trim().equals(t.body.trim()) && m.time >= t.time - COPY_SLACK_MS) {
-                            used[i] = true;
-                            copied = true;
-                        }
-                    }
-                }
-                if (!copied) {
-                    out.add(t);
-                }
-            }
+            out.addAll(temps);
         }
-        java.util.Collections.sort(out, (a, b) -> Long.compare(a.time, b.time));
+        java.util.Collections.sort(out, (a, b) -> Long.compare(a.time, b.time)); // stable: a bubble keeps its place among equal times
         return out.size() > SHOW ? new ArrayList<>(out.subList(out.size() - SHOW, out.size())) : out;
     }
 

@@ -160,8 +160,13 @@ final class RemoteSms {
 
     /** ok = false carries the reason in error (a bad number, a lost file, the phone refusing); a broken request is an IOException. */
     Sms.SendResult send(List<String> to, String subject, String text, List<String> attachmentIds) throws IOException {
+        return send(to, subject, text, attachmentIds, java.util.UUID.randomUUID().toString());
+    }
+
+    /** "cid" is one number for this send: a phone that sees it twice sends once (an older phone does not look at it). */
+    Sms.SendResult send(List<String> to, String subject, String text, List<String> attachmentIds, String cid) throws IOException {
         Map<String, Object> body = Json.obj("to", to, "subject", subject == null ? "" : subject, "text", text == null ? "" : text,
-                "att", attachmentIds);
+                "att", attachmentIds, "cid", cid);
         byte[] bytes = Json.write(body).getBytes(StandardCharsets.UTF_8);
         Map<String, Object> m = obj(link.put("/sms/send", new ByteArrayInputStream(bytes), bytes.length, null));
         Sms.SendResult r = new Sms.SendResult();

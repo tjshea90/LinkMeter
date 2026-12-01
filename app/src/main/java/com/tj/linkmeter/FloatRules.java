@@ -22,6 +22,8 @@ final class FloatRules {
         boolean pinned;
         /** The dial pad is open. */
         boolean padOpen;
+        /** The user closed the card (cross, or dragged it onto the big X) while this call was on: it stays away until the call is over. */
+        boolean dismissed;
         /** LinkMeter's own screens are in front: the strip at the top of every tab and the Calls tab already show the call, so the card keeps out of the way. */
         boolean appInFront;
         /** The state of the call the screen is about: "", {@link Calls#RINGING}, {@link Calls#DIALING}, {@link Calls#ACTIVE} or {@link Calls#HELD}. */
@@ -39,6 +41,9 @@ final class FloatRules {
         if (!in.canDraw) {
             return false;
         }
+        if (in.dismissed && !in.pinned) {
+            return false; // closed by the user during this call (the call itself is not touched: only the card goes)
+        }
         if (in.appInFront && !in.pinned) {
             return false;
         }
@@ -50,6 +55,25 @@ final class FloatRules {
             return true;
         }
         return in.enabled && in.endedAt > 0 && in.now - in.endedAt >= 0 && in.now - in.endedAt < LINGER_MS;
+    }
+
+    /**
+     * Whether "the user closed the card during this call" still holds after the call's state changed from {@code prev} to {@code now}.
+     * It ends with the call, and a second call that starts ringing while the first one is on brings the card back (that is news).
+     */
+    static boolean stillDismissed(boolean dismissed, String prev, String now) {
+        if (!dismissed || now == null || now.isEmpty()) {
+            return false;
+        }
+        boolean wasCall = prev != null && !prev.isEmpty();
+        return !(Calls.RINGING.equals(now) && wasCall && !Calls.RINGING.equals(prev));
+    }
+
+    /** Is the dragged card (its middle at cx, cy) over the big X at tx, ty with the given radius? The card's middle must be inside the circle. */
+    static boolean overTrash(int cx, int cy, int tx, int ty, int radius) {
+        long dx = cx - tx;
+        long dy = cy - ty;
+        return dx * dx + dy * dy <= (long) radius * radius;
     }
 
     /**

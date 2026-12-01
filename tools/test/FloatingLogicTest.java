@@ -190,6 +190,46 @@ public final class FloatingLogicTest {
             }
         }
         yes(n == 2 * 2 * 2 * 2 * 2 * 5 * 6, "every combination was looked at (" + n + ")");
+        // closed by the user during a call: gone for that call, unless the user asks for it again
+        for (String call : CALLS) {
+            for (boolean pinned : bs) {
+                for (boolean pad : bs) {
+                    FloatRules.In d = new FloatRules.In();
+                    d.enabled = true;
+                    d.canDraw = true;
+                    d.pinned = pinned;
+                    d.padOpen = pad;
+                    d.call = call;
+                    d.dismissed = true;
+                    eq(pinned, FloatRules.visible(d), "dismissed call=" + call + " pinned=" + pinned + " pad=" + pad);
+                    d.dismissed = false;
+                    FloatRules.In same = new FloatRules.In();
+                    same.enabled = true;
+                    same.canDraw = true;
+                    same.pinned = pinned;
+                    same.padOpen = pad;
+                    same.call = call;
+                    eq(FloatRules.visible(same), FloatRules.visible(d), "not dismissed is the old rule");
+                }
+            }
+        }
+        yes(!FloatRules.stillDismissed(false, Calls.ACTIVE, Calls.ACTIVE), "never dismissed stays so");
+        yes(FloatRules.stillDismissed(true, Calls.RINGING, Calls.RINGING), "closed while ringing: still closed");
+        yes(FloatRules.stillDismissed(true, Calls.RINGING, Calls.ACTIVE), "answered on the phone: still closed");
+        yes(FloatRules.stillDismissed(true, Calls.ACTIVE, Calls.HELD), "held: still closed");
+        yes(FloatRules.stillDismissed(true, Calls.ACTIVE, Calls.ACTIVE), "on: still closed");
+        yes(!FloatRules.stillDismissed(true, Calls.ACTIVE, ""), "the call ended: the next call shows the card again");
+        yes(!FloatRules.stillDismissed(true, "", ""), "no call: nothing to keep closed");
+        yes(!FloatRules.stillDismissed(true, Calls.ACTIVE, Calls.RINGING), "a second call rings while one is on: the card comes back");
+        yes(!FloatRules.stillDismissed(true, Calls.HELD, Calls.RINGING), "a second call rings while one is held: the card comes back");
+        yes(!FloatRules.stillDismissed(true, Calls.ACTIVE, null), "null is no call");
+        // the big X: the card's grab point inside the circle
+        yes(FloatRules.overTrash(500, 900, 500, 900, 50), "dead centre");
+        yes(FloatRules.overTrash(550, 900, 500, 900, 50), "on the rim");
+        yes(!FloatRules.overTrash(551, 900, 500, 900, 50), "just outside");
+        yes(FloatRules.overTrash(535, 935, 500, 900, 50), "diagonal inside (49.5)");
+        yes(!FloatRules.overTrash(540, 940, 500, 900, 50), "diagonal outside (56.6)");
+        yes(!FloatRules.overTrash(Integer.MAX_VALUE, Integer.MAX_VALUE, 0, 0, 50), "no overflow");
         FloatRules.In ring = new FloatRules.In();
         ring.enabled = true;
         ring.canDraw = true;
@@ -632,7 +672,8 @@ public final class FloatingLogicTest {
         yes(!MiniTextRules.canSend("hi", new java.util.ArrayList<String>()), "send: nobody");
         yes(!MiniTextRules.canSend(null, null), "send: nothing");
 
-        // my bubbles that are on their way give way to the phone's copy, ONE copy for ONE bubble
+        // what the card draws: the phone's messages, then my bubbles that are on their way (which of them give way to the phone's copy is
+        // SentCopies' decision, by ids; the clocks of the two devices are never compared)
         long t = 1_700_000_000_000L;
         List<Sms.Msg> loaded = new java.util.ArrayList<>();
         loaded.add(msg("hello", false, t - 10_000, Sms.STATE_NONE));
@@ -641,20 +682,22 @@ public final class FloatingLogicTest {
         temps.add(msg("ok", true, t + 500, Sms.STATE_SENDING));
         temps.add(msg("ok", true, t + 900, Sms.STATE_SENDING));
         temps.add(msg("later", true, t + 1000, Sms.STATE_SENDING));
-        List<Sms.Msg> m = MiniTextRules.merge(loaded, temps);
-        eq(4, m.size(), "merge: one copy replaces one bubble, the other equal text stays");
-        eq("later", m.get(3).body, "merge: the newest is last");
-        List<Sms.Msg> failed = new java.util.ArrayList<>();
-        failed.add(msg("ok", true, t + 500, Sms.STATE_FAILED));
-        eq(3, MiniTextRules.merge(loaded, failed).size(), "merge: a failed bubble is never taken for a copy");
-        eq(0, MiniTextRules.merge(null, null).size(), "merge: nothing");
+        List<Sms.Msg> m = MiniTextRules.show(loaded, temps);
+        eq(5, m.size(), "show: the phone's two and my three bubbles, none hidden by the card itself");
+        eq("later", m.get(4).body, "show: the newest is last");
+        eq(3, MiniTextRules.show(loaded, java.util.Collections.singletonList(msg("ok", true, t + 500, Sms.STATE_FAILED))).size(),
+                "show: a failed bubble stays");
+        eq(0, MiniTextRules.show(null, null).size(), "show: nothing");
+        List<Sms.Msg> skewed = new java.util.ArrayList<>(); // the tablet's clock is ten minutes ahead of the phone's
+        skewed.add(msg("hi", true, t - 600_000, Sms.STATE_SENT));
+        eq(2, MiniTextRules.show(skewed, java.util.Collections.singletonList(msg("again", true, t, Sms.STATE_SENDING))).size(), "show: a bubble stays after older messages");
         List<Sms.Msg> longList = new java.util.ArrayList<>();
         for (int i = 0; i < 100; i++) {
             longList.add(msg("m" + i, i % 2 == 0, t + i, Sms.STATE_NONE));
         }
-        List<Sms.Msg> kept = MiniTextRules.merge(longList, null);
-        eq(MiniTextRules.SHOW, kept.size(), "merge: only the newest are kept");
-        eq("m99", kept.get(kept.size() - 1).body, "merge: and the very newest is among them");
+        List<Sms.Msg> kept = MiniTextRules.show(longList, null);
+        eq(MiniTextRules.SHOW, kept.size(), "show: only the newest are kept");
+        eq("m99", kept.get(kept.size() - 1).body, "show: and the very newest is among them");
 
         Sms.Thread th = new Sms.Thread();
         th.addresses.add("+15551230001");

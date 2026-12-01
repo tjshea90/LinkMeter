@@ -18,11 +18,16 @@ final class SmsMerge {
     /** How close in time two copies of the same sent message must be to count as one. */
     static final long SAME_MS = 120_000;
 
-    /** One conversation, oldest first: the database's messages plus the log's messages that the database does not have. */
+    /**
+     * One conversation, oldest first: the database's messages plus the log's messages that the database does not have. A message of the
+     * database stands for ONE message of the log: two equal texts sent one after the other, of which the database has written only the
+     * first so far, show as two messages (not as one, and not as three).
+     */
     static List<Sms.Msg> thread(List<Sms.Msg> provider, List<Sms.Msg> log) {
         List<Sms.Msg> out = new ArrayList<>(provider);
+        boolean[] taken = new boolean[provider.size()];
         for (Sms.Msg o : log) {
-            if (!duplicate(o, provider)) {
+            if (!claim(o, provider, taken)) {
                 out.add(o);
             }
         }
@@ -38,15 +43,37 @@ final class SmsMerge {
 
     /** Does the database already hold this message of the log? */
     static boolean duplicate(Sms.Msg logged, List<Sms.Msg> provider) {
-        for (Sms.Msg p : provider) {
-            if (!p.mine || !p.key.equals(logged.key) || Math.abs(p.time - logged.time) > SAME_MS) {
+        return claim(logged, provider, new boolean[provider.size()]);
+    }
+
+    /** Finds the database's copy of a logged message that no other logged message has taken yet, and takes it. */
+    private static boolean claim(Sms.Msg logged, List<Sms.Msg> provider, boolean[] taken) {
+        int best = -1;
+        long bestGap = Long.MAX_VALUE;
+        for (int i = 0; i < provider.size(); i++) {
+            Sms.Msg p = provider.get(i);
+            if (taken[i] || !p.mine || !p.key.equals(logged.key)) {
                 continue;
             }
-            if (p.mms == logged.mms && (logged.mms || p.body.trim().equals(logged.body.trim()))) {
-                return true;
+            long gap = Math.abs(p.time - logged.time);
+            if (gap > SAME_MS) {
+                continue;
+            }
+            if (p.mms == logged.mms && (logged.mms || words(p.body).equals(words(logged.body))) && gap < bestGap) {
+                best = i;
+                bestGap = gap;
             }
         }
-        return false;
+        if (best < 0) {
+            return false;
+        }
+        taken[best] = true; // the nearest in time: with two equal texts, each takes its own
+        return true;
+    }
+
+    /** The words of a message without the spaces and line breaks around and between them (a phone may write them differently). */
+    private static String words(String s) {
+        return s == null ? "" : s.trim().replaceAll("\\s+", " ");
     }
 
     /**

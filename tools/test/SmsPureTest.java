@@ -102,6 +102,22 @@ public final class SmsPureTest {
         check(SmsMerge.thread(provider, other).size() == 3, "the same words to somebody else are not a duplicate");
         List<Sms.Msg> theirs = new ArrayList<>(Arrays.asList(msg("o5", "555", false, "hello", 1100)));
         check(SmsMerge.thread(provider, theirs).size() == 3, "only sent messages are matched");
+        // the database's copy stands for ONE message of the log: two equal texts, only the first one written by the phone so far
+        List<Sms.Msg> dbOne = new ArrayList<>(Arrays.asList(msg("s10", "555", true, "ok", 5000)));
+        List<Sms.Msg> logTwo = new ArrayList<>(Arrays.asList(msg("o10", "555", true, "ok", 5100), msg("o11", "555", true, "ok", 9000)));
+        List<Sms.Msg> two = SmsMerge.thread(dbOne, logTwo);
+        check(two.size() == 2 && two.get(0).id.equals("s10") && two.get(1).id.equals("o11"), "two equal texts, one copy in the database: two messages: " + ids(two));
+        List<Sms.Msg> dbTwo = new ArrayList<>(Arrays.asList(msg("s10", "555", true, "ok", 5000), msg("s11", "555", true, "ok", 9100)));
+        check(SmsMerge.thread(dbTwo, logTwo).size() == 2, "two equal texts, both in the database: two messages, the log's copies are dropped");
+        // each log message takes the nearest copy, whatever the order
+        List<Sms.Msg> logRev = new ArrayList<>(Arrays.asList(msg("o11", "555", true, "ok", 9000), msg("o10", "555", true, "ok", 5100)));
+        check(SmsMerge.thread(dbTwo, logRev).size() == 2, "the log in another order: still two messages");
+        // other spaces and line breaks in the database's copy do not make it another message
+        List<Sms.Msg> dbSp = new ArrayList<>(Arrays.asList(msg("s12", "555", true, "see you\r\n at  six ", 7000)));
+        List<Sms.Msg> logSp = new ArrayList<>(Arrays.asList(msg("o12", "555", true, "see you\nat six", 7200)));
+        check(SmsMerge.thread(dbSp, logSp).size() == 1, "spaces and line breaks written differently are the same message");
+        List<Sms.Msg> dbOther = new ArrayList<>(Arrays.asList(msg("s13", "555", true, "see you at seven", 7000)));
+        check(SmsMerge.thread(dbOther, logSp).size() == 2, "other words are another message");
         Sms.Msg mm = msg("m9", "555", true, "", 3000);
         mm.mms = true;
         Sms.Msg lm = msg("o6", "555", true, "", 3500);
@@ -162,10 +178,14 @@ public final class SmsPureTest {
                 sorted &= r.get(i).time <= r.get(i + 1).time;
             }
             check(sorted && r.size() >= pr.size() && r.size() <= pr.size() + lo.size(), "random merge: sorted and no more than both lists");
+            int dropped = 0;
             for (Sms.Msg l : lo) {
                 boolean in = r.contains(l);
-                check(in == !SmsMerge.duplicate(l, pr), "random merge: a log message is dropped exactly when the phone has it");
+                dropped += in ? 0 : 1;
+                check(in || SmsMerge.duplicate(l, pr), "random merge: a log message is dropped only when the phone has a copy of it");
+                check(!SmsMerge.duplicate(l, pr) ? in : true, "random merge: a log message that the phone has no copy of is always kept");
             }
+            check(dropped <= pr.size(), "random merge: a copy of the phone stands for one log message only");
         }
     }
 

@@ -71,11 +71,17 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
     private final Runnable stopHost;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private WindowManager wm;
+    /** The big X that shows while a card is dragged (a card let go over it closes). */
+    private FloatTrash trash;
+    /** Which card is being dragged with the X on the screen: 1 the phone card, 2 the texting card, 0 none. */
+    private int trashOwner;
     private MiniPhoneView view;
     private WindowManager.LayoutParams lp;
     private CallWatch watch;
     private TabletHeadset tablet;
     private boolean pinned;
+    /** The user closed the card while a call was on: it stays away until that call is over (the call itself is never touched). */
+    private boolean dismissed;
     private boolean armed;
     private boolean phoneBusy;
     private boolean tabletBusy;
@@ -146,6 +152,7 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
     void start() {
         active = this;
         wm = ctx.getSystemService(WindowManager.class);
+        trash = new FloatTrash(ctx, wm, windowType);
         watch = CallWatch.shared(ctx);
         watch.addListener(watchListener);
         watch.start();
@@ -168,6 +175,7 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
         }
         if (ACTION_SHOW.equals(action)) {
             pinned = true;
+            dismissed = false;
         }
         refresh();
     }
@@ -185,6 +193,7 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
             active = null;
         }
         ui.removeCallbacksAndMessages(null);
+        trash.hide();
         hideText();
         if (texts != null) {
             texts.close();
@@ -253,12 +262,14 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
             }
             state = !lastCall.isEmpty() && now - offlineSince < OFFLINE_MS ? lastCall : "";
         }
+        dismissed = FloatRules.stillDismissed(dismissed, lastCall, state);
         lastCall = state;
 
         FloatRules.In in = new FloatRules.In();
         in.enabled = Cfg.floatOn(ctx);
         in.canDraw = FloatingPhone.canShow(ctx);
         in.pinned = pinned;
+        in.dismissed = dismissed;
         in.padOpen = view != null && view.expanded();
         in.appInFront = FloatingPhone.appInFront();
         in.call = state;
@@ -335,6 +346,11 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
 
     // ------------------------------------------------------------------ the window
 
+    /** The height of a card's top strip (the part the user grabs): the card may slide down to it, and its middle is what the X looks at. */
+    private int headerPx() {
+        return Ui.dp(ctx, 40);
+    }
+
     private int screenW() {
         DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
         return dm.widthPixels;
@@ -395,6 +411,10 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
             // it was not attached
         }
         view = null;
+        if (trashOwner == 1) {
+            trashOwner = 0;
+            trash.hide();
+        }
         phoneLiftedFrom = -1;
         armed = false;
         tablet.remove(tabletListener);
@@ -648,15 +668,25 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
         }
         lp.x += dx;
         lp.y += dy;
-        int[] c = FloatRules.clamp(lp.x, lp.y, view.getWidth(), view.getHeight(), screenW(), screenH(), 0);
+        int[] c = FloatRules.clamp(lp.x, lp.y, view.getWidth(), Math.min(view.getHeight(), headerPx()), screenW(), screenH(), 0);
         lp.x = c[0];
         lp.y = c[1];
         apply();
+        trashOwner = 1;
+        trash.show();
+        trash.setHot(trash.isOver(lp.x, lp.y, view.getWidth(), headerPx()));
     }
 
     @Override
     public void dragEnd() {
         if (view == null) {
+            trash.hide();
+            return;
+        }
+        boolean drop = trash.hot() && trash.isOver(lp.x, lp.y, view.getWidth(), headerPx());
+        trash.hide();
+        if (drop) {
+            closed(); // let go over the big X: the same as the cross (a call that is on goes on; only the card goes)
             return;
         }
         int[] c = FloatRules.snap(lp.x, lp.y, view.getWidth(), view.getHeight(), screenW(), screenH(), Ui.dp(ctx, 6));
@@ -675,6 +705,7 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
     public void closed() {
         pinned = false;
         endedAt = 0;
+        dismissed = !lastCall.isEmpty(); // a call is on: only the card goes away, the call stays; it comes back with the next call
         if (view != null) {
             view.setExpanded(false); // an open pad would keep it on the screen
         }
@@ -709,15 +740,25 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
             }
             textLp.x += dx;
             textLp.y += dy;
-            int[] c = FloatRules.clamp(textLp.x, textLp.y, textView.getWidth(), textView.getHeight(), screenW(), screenH(), 0);
+            int[] c = FloatRules.clamp(textLp.x, textLp.y, textView.getWidth(), Math.min(textView.getHeight(), headerPx()), screenW(), screenH(), 0);
             textLp.x = c[0];
             textLp.y = c[1];
             applyText();
+            trashOwner = 2;
+            trash.show();
+            trash.setHot(trash.isOver(textLp.x, textLp.y, textView.getWidth(), headerPx()));
         }
 
         @Override
         public void dragEnd() {
             if (textView == null) {
+                trash.hide();
+                return;
+            }
+            boolean drop = trash.hot() && trash.isOver(textLp.x, textLp.y, textView.getWidth(), headerPx());
+            trash.hide();
+            if (drop) {
+                closed();
                 return;
             }
             int[] c = FloatRules.snap(textLp.x, textLp.y, textView.getWidth(), textView.getHeight(), screenW(), screenH(), Ui.dp(ctx, 6));
@@ -740,6 +781,7 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
         public void callNumber(String number) {
             // the phone card takes the number: its green button calls it, with the same guard and the same warning about the headset
             pinned = true;
+            dismissed = false;
             updatePhone();
             if (view != null) {
                 view.prefill(number);
@@ -799,6 +841,10 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
             // it was not attached
         }
         textView = null;
+        if (trashOwner == 2) {
+            trashOwner = 0;
+            trash.hide();
+        }
         textLiftedFrom = -1;
     }
 
