@@ -44,7 +44,7 @@ final class FloatServiceRules {
     /** The line under the switch: what is true now, in plain words. */
     static String stateLine(boolean onDemand, boolean canToggle, boolean serviceOn) {
         if (!onDemand) {
-            return "Off: Accessibility stays switched on in Android's settings (as you set it).";
+            return "Off: nothing changes. Accessibility stays as you set it in Android's settings.";
         }
         if (!canToggle) {
             return "Needs a one-time permission first (below). Until then nothing changes: Accessibility stays as you set it.";

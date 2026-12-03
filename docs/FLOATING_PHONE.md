@@ -198,8 +198,11 @@ this is not possible, tell me how much cpu and ram it uses. Does it slow down th
    listens), so the card does not pop up for it. It pops up when the call is seen while LinkMeter is open, and a call that began while the app
    was open follows the user out of it. The user who wants the card for every call keeps the old way (switch off, service on).
 - Tests: `tools/test/FloatServiceRulesTest.java` (`AccessList` forms/add/remove, every combination of `wantOn`, `wantsWatch`, the words),
-  run by `tools/test.sh`. The glue (`FloatAccessToggle`, `FloatingPhone.demand/showNow`, the controller's two sync functions, the Settings
-  rows) only compiles on GitHub's build and is NOT run here.
+  run by `tools/test.sh` and by the pipeline. The glue (`FloatAccessToggle`, `FloatingPhone.demand/showNow`, the controller's two sync
+  functions) is run in Robolectric by `tools/uipreview/.../FloatingOnDemandPreviewTest.java` (5 tests: pop-up off holds no listening, pop-up on
+  as before, on demand off after the linger and back on by `demand`, "Show the phone now" with the service off, no permission = nothing
+  changes), against a pretend settings list and a pretend phone. `tools/preview.sh` is not part of the pipeline's gate, and none of it ran on
+  a real Android: the Settings rows are only compiled.
 - NOT KNOWN until the tablet tries: that Android 10 Go binds the service within a second or two of the settings write (the launcher's own
   self-enable does it on the same tablet); whether the card for a call that rings with LinkMeter open shows before the user leaves the app;
   how much memory and battery the resting state really saves (measure with `dumpsys meminfo` and Settings > Battery).
