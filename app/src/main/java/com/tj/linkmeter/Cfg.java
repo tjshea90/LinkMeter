@@ -376,6 +376,28 @@ final class Cfg {
         sp(c).edit().putBoolean("floatOn", on).apply();
     }
 
+    /**
+     * Tablet: "switch Accessibility on only while I use the floating phone" (docs/FLOATING_PHONE.md, "Accessibility on demand"). Off by default
+     * (today's way: the user switches the service on once in Android's settings and it stays on). On, and only where this app was given the
+     * secure-settings permission once, the app switches its own service on while a call shows and off a moment after.
+     */
+    static boolean floatOnDemand(Context c) {
+        return sp(c).getBoolean("floatOnDemand", false);
+    }
+
+    static void setFloatOnDemand(Context c, boolean on) {
+        sp(c).edit().putBoolean("floatOnDemand", on).apply();
+    }
+
+    /** Tablet: the accessibility service was switched on in Android's settings when the user chose "only while I use the floating phone" (put back when they choose the old way again). */
+    static boolean floatAccessKept(Context c) {
+        return sp(c).getBoolean("floatAccessKept", false);
+    }
+
+    static void setFloatAccessKept(Context c, boolean on) {
+        sp(c).edit().putBoolean("floatAccessKept", on).apply();
+    }
+
     /** Tablet: where the user left the floating phone (the top-left corner in pixels; -1 = never moved: it starts at the right edge, a bit down). */
     static int floatX(Context c) {
         return sp(c).getInt("floatX", -1);

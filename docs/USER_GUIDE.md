@@ -132,7 +132,12 @@ always.
   phone*) brings it up without a call, for dialing. It only controls the phone: the call and its sound stay on the phone and the headset, and
   emergency numbers and codes are refused here like everywhere. It keeps a small service running (one quiet question to the phone every
   20 seconds while the tablet is awake and calls work); the Settings switch **Pop up when the phone rings or a call is on**, or the
-  notification's *Turn off*, stops it. *Battery:* while the headset is connected to the phone, its battery shows beside the chip at the top of
+  notification's *Turn off*, stops it. With that switch off the service no longer asks the phone at all. *Less running on a Go tablet
+  (2026-12-03):* the switch **Switch Accessibility on only while I use the floating phone** keeps the Accessibility service off and
+  switches it on by itself while LinkMeter is open and a call rings or is on, or when you press Show the phone now, and off again about a
+  minute and a half after the last call (other apps then do less work most of the day). It needs a one-time permission (the button
+  under it, with Shizuku, or one command from a computer) and its price is that a call that rings while LinkMeter is closed does not pop
+  the card up; leave it off to keep the card for every call. *Battery:* while the headset is connected to the phone, its battery shows beside the chip at the top of
   the Calls tab, on the Headset screen (big icon) and on Home ("Headset"). A dash means the headset does not tell the phone its level
   (some only do while a call or music plays): nothing is invented. *The headset on the tablet too:* the Headset screen has a card **This
   tablet** and the floating phone has a second Bluetooth button (Phone / Tablet). The headset must already be paired with the tablet (the card

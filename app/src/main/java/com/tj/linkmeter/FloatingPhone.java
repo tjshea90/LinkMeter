@@ -4,6 +4,7 @@ import android.app.ActivityManager;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.SystemClock;
 import android.provider.Settings;
 
 /**
@@ -11,6 +12,11 @@ import android.provider.Settings;
  * starting and stopping the service that draws it. The service runs only while the floating phone can do something: the tablet role,
  * the setting on, calls working (the Calls tab found the phone allowing them) and Android's "Display over other apps" given. Anything
  * else and no service runs, so a tablet that does not use it pays nothing for it.
+ *
+ * <p>Accessibility on demand (docs/FLOATING_PHONE.md): for the user who chose "switch Accessibility on only while I use the floating phone", and
+ * only where this app holds the one-time permission to change Android's secure settings, the accessibility service is not left on all day: this
+ * class asks for it when the app is open and a call rings or is on ({@link #demand}) or the user presses "Show the phone now" ({@link #showNow}),
+ * and {@link FloatingPhoneController} takes it away again a moment after the last reason ({@link FloatServiceRules}).
  */
 final class FloatingPhone {
     private FloatingPhone() {}
@@ -25,6 +31,62 @@ final class FloatingPhone {
     static boolean accessOn() {
         Boolean t = accessForTest;
         return t != null ? t : FloatingPhoneAccess.connected();
+    }
+
+    /**
+     * Accessibility on demand is chosen AND this app may switch its own service (the one-time permission is there): the service is something the
+     * app starts and stops, and "off" is its normal state. Without the permission nothing changes: the service stays as the user set it.
+     */
+    static boolean onDemandActive(Context c) {
+        return Cfg.TABLET.equals(Cfg.mode(c)) && Cfg.floatOnDemand(c) && FloatAccessToggle.canToggle(c);
+    }
+
+    /** When "Show the phone now" was pressed while the service was off (the card shows as soon as the service has connected); 0 = none waits. */
+    private static volatile long pendingShowAt;
+
+    /** True once, when a "Show the phone now" waits for the service to come on and was asked for less than 20 seconds ago. */
+    static boolean takePendingShow() {
+        long at = pendingShowAt;
+        pendingShowAt = 0;
+        return at != 0 && SystemClock.elapsedRealtime() - at < 20_000;
+    }
+
+    private static volatile long demandAt;
+
+    /**
+     * The app is open and heard the phone: a call rings or is on. In on-demand mode this is what switches the accessibility service on, so the
+     * card can follow the user out of the app. Cheap to call on every news from the phone (it looks at most every two seconds).
+     */
+    static void demand(Context c, boolean callOn) {
+        Context app = c.getApplicationContext();
+        if (!callOn || accessOn() || !onDemandActive(app)) {
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (now - demandAt < 2_000) {
+            return;
+        }
+        demandAt = now;
+        if (FloatServiceRules.wantOn(Cfg.floatOn(app), Cfg.callsWatch(app), true, false, false, 0)) {
+            FloatAccessToggle.enableAsync(app);
+        }
+    }
+
+    /**
+     * The user switched "only while I use the floating phone" on or off (the choice is already saved). Switched on: a service that runs and has
+     * nothing to do goes off at once; what the service was before is remembered. Switched off: back to the old way, the service is put back
+     * where it was if it was on before the choice.
+     */
+    static void onDemandChanged(Context c) {
+        Context app = c.getApplicationContext();
+        if (Cfg.TABLET.equals(Cfg.mode(app)) && FloatAccessToggle.canToggle(app)) {
+            if (Cfg.floatOnDemand(app)) {
+                Cfg.setFloatAccessKept(app, accessOn() || FloatAccessToggle.listed(app));
+            } else if (Cfg.floatAccessKept(app) && !accessOn()) {
+                FloatAccessToggle.enableAsync(app);
+            }
+        }
+        sync(app); // a running service looks again (on demand with nothing to do, it goes off now)
     }
 
     /**
@@ -100,8 +162,20 @@ final class FloatingPhone {
      */
     static boolean showNow(Context c) {
         Context app = c.getApplicationContext();
-        if (!Cfg.TABLET.equals(Cfg.mode(app)) || !canShow(app)) {
+        if (!Cfg.TABLET.equals(Cfg.mode(app))) {
             return false;
+        }
+        if (!canShow(app)) {
+            if (!onDemandActive(app)) {
+                return false;
+            }
+            // the service is off on purpose (on demand): switch it on now; the card shows when it has connected (FloatingPhoneController.start)
+            if (!Cfg.callsWatch(app)) {
+                Cfg.setCallsWatch(app, true);
+            }
+            pendingShowAt = SystemClock.elapsedRealtime();
+            FloatAccessToggle.enableAsync(app);
+            return true;
         }
         if (!Cfg.callsWatch(app)) {
             Cfg.setCallsWatch(app, true); // the user is using calls: the phone's picture is wanted
@@ -125,6 +199,15 @@ final class FloatingPhone {
 
     /** What the Settings card says about the state of the floating phone, in one line. */
     static String stateLine(Context c) {
+        if (onDemandActive(c)) {
+            if (accessOn()) {
+                return Cfg.floatOn(c) ? "On: it pops up when the phone rings or a call is on. Accessibility is on now and goes off by itself after the last call."
+                        : "Accessibility is on now for the card you asked for. It goes off by itself when you close it.";
+            }
+            return Cfg.floatOn(c) ? "Resting: Accessibility is off. It comes on by itself when a call rings or is on while LinkMeter is open, "
+                    + "or when you press \"Show the phone now\"."
+                    : "Resting: Accessibility is off. It comes on when you press \"Show the phone now\".";
+        }
         if (accessOn()) {
             return Cfg.floatOn(c) ? "On, through Accessibility: it pops up when the phone rings or a call is on."
                     : "Off: it will not pop up by itself. \"Show the phone now\" still works.";

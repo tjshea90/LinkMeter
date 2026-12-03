@@ -78,6 +78,13 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
     private MiniPhoneView view;
     private WindowManager.LayoutParams lp;
     private CallWatch watch;
+    /** This controller holds one listening on the shared {@link CallWatch} (only while it can do something with what it hears, see {@link #syncHold}). */
+    private boolean holding;
+    /** On the tablet's elapsed clock: when the floating phone last had a reason to exist (a call, the user's own request, or the service starting). */
+    private long busyAt;
+    /** When this controller last asked for its own service to be switched off (it asks again only after a while if that did not take). */
+    private long offAskedAt;
+    private final Runnable offCheck = this::update;
     private TabletHeadset tablet;
     private boolean pinned;
     /** The user closed the card while a call was on: it stays away until that call is over (the call itself is never touched). */
@@ -154,8 +161,12 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
         wm = ctx.getSystemService(WindowManager.class);
         trash = new FloatTrash(ctx, wm, windowType);
         watch = CallWatch.shared(ctx);
-        watch.addListener(watchListener);
-        watch.start();
+        // no listening is started here: update() below holds the watch only while the pop-up, "Show the phone now" or the texting card wants it
+        busyAt = SystemClock.elapsedRealtime(); // the service has just come on: it stays at least a linger, whatever else is true
+        if (FloatingPhone.takePendingShow()) {
+            pinned = true; // "Show the phone now" switched the service on: the card it was for shows at once
+            dismissed = false;
+        }
         tablet = TabletHeadset.of(ctx); // listened to only while the card is up (show/hide)
         try {
             ctx.registerReceiver(screenOn, new IntentFilter(Intent.ACTION_SCREEN_ON));
@@ -202,7 +213,10 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
         hide();
         if (watch != null) {
             watch.removeListener(watchListener);
-            watch.stop();
+            if (holding) {
+                holding = false;
+                watch.stop();
+            }
         }
         try {
             ctx.unregisterReceiver(screenOn);
@@ -228,8 +242,64 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
 
     /** Looks at everything the floating phone draws: the phone card and the small texting card. */
     private void update() {
+        syncHold();
         updatePhone();
         syncText();
+        syncService();
+    }
+
+    /**
+     * Listens to the phone only where it can do something with what it hears ({@link FloatServiceRules#wantsWatch}): the pop-up is switched on,
+     * the user asked to see the phone, the dial pad is open or the texting card is open. Before this, a service that was switched on but whose
+     * pop-up was off kept one long request open at the phone all day for nothing.
+     */
+    private void syncHold() {
+        if (watch == null) {
+            return;
+        }
+        boolean want = FloatServiceRules.wantsWatch(Cfg.floatOn(ctx), pinned, textOpen, view != null && view.expanded());
+        if (want && !holding) {
+            holding = true;
+            watch.addListener(watchListener);
+            watch.start();
+        } else if (!want && holding) {
+            holding = false;
+            watch.removeListener(watchListener);
+            watch.stop();
+        }
+    }
+
+    /**
+     * Accessibility on demand ({@link FloatServiceRules}): while this controller is the accessibility service's and the user chose to have the
+     * service on only while it is used, takes the service out of Android's list of enabled services a moment after the last reason for it (the
+     * list is edited by {@link FloatAccessToggle}, which does nothing without the one-time permission). Android then unbinds the service and the
+     * app's process is free to go. {@link FloatingPhone#demand} and {@link FloatingPhone#showNow} switch it on again.
+     */
+    private void syncService() {
+        ui.removeCallbacks(offCheck);
+        if (windowType != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY || !FloatingPhone.onDemandActive(ctx)) {
+            return;
+        }
+        final long now = SystemClock.elapsedRealtime();
+        final boolean callOn = !lastCall.isEmpty();
+        final boolean asked = pinned || (view != null && view.expanded()); // the user asked to see the phone, or is using its dial pad
+        if (callOn || asked || textOpen) {
+            busyAt = now;
+        }
+        final long since = now - busyAt;
+        if (FloatServiceRules.wantOn(Cfg.floatOn(ctx), Cfg.callsWatch(ctx), callOn, asked, textOpen, since)) {
+            if (!callOn && !asked && !textOpen) {
+                ui.postDelayed(offCheck, Math.max(1_000, FloatServiceRules.LINGER_MS - since + 200)); // lingering: look again when it is over
+            }
+            return;
+        }
+        if (offAskedAt != 0 && now - offAskedAt < 30_000) {
+            ui.postDelayed(offCheck, 30_000 - (now - offAskedAt) + 200); // asked a moment ago and it did not take: try again later
+            return;
+        }
+        offAskedAt = now;
+        FloatAccessToggle.disableAsync(ctx);
+        ui.postDelayed(offCheck, 30_500); // still here after half a minute: ask again
     }
 
     /** Looks at the phone's picture and the tablet's Bluetooth, and shows, changes or hides the card. */

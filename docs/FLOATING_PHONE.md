@@ -158,6 +158,52 @@ connection should be unaffected and not hang up."
 - NOT KNOWN until a device tries: whether the big X lines up with the bottom of the screen on this tablet (the nav bar and the "Remove
   animations" setting of the Launcher may move it a few dp; the hot zone is generous).
 
+## Accessibility on demand, and no listening for nothing (2026-12-03)
+
+**The user's words (verbatim, one message that also covered the launcher and the browser):** "The accessibility services i have are in the
+launcher and linkmeter apps. The linkmeter accessibility floating phone is low priority, and i would like it to only run when I'm using the
+floating phone, if possible. For example, only turn on the accessibility service for the floating phone when i am actively using it. If
+this is not possible, tell me how much cpu and ram it uses. Does it slow down this tablet? Is it negligible? Should i turn it off?"
+
+**What the service costs, from the code (NOT measured: there is no device in the cloud container):**
+- Its own work per event: none. `res/xml/floating_phone_access.xml` declares no event types and no window content, and `onAccessibilityEvent`
+  is empty, so Android never sends it an event and it never looks at a screen.
+- Before this change the controller took a listening on the shared `CallWatch` the moment the service connected, whether or not the pop-up
+  was switched on: ONE long request to the phone stayed open all day (a parked thread and a connection over the hotspot, and a request the
+  phone answers every few seconds to half a minute), even for a user who had the pop-up off. That was the real running cost.
+- While any accessibility service is on, Android tells every app "accessibility is on". Most apps ignore that; some (Compose apps such as the
+  user's YT Lite) do extra work whenever a service is bound. The launcher's service also keeps that true, so this one alone is not what other
+  apps feel on the user's tablet; both must be off for them to feel nothing (research notes in the launcher repository, A11Y_COST).
+- The process: while the service is bound, LinkMeter's process stays resident on the tablet. Its size was not measured; read it with
+  `adb shell dumpsys meminfo com.tj.linkmeter` (or the "PSS" line of Settings > Apps > LinkMeter > Memory) with the service on and off.
+
+**What was built:**
+1. **No listening for nothing** (always, no switch): `FloatingPhoneController.syncHold` holds the `CallWatch` only while a card can be on the
+   screen (`FloatServiceRules.wantsWatch`: the pop-up is on, "Show the phone now", the dial pad open, or the texting card open). With the
+   pop-up off, a service that is switched on now costs no network at all. `start()` no longer takes the hold by itself; `update()` does.
+2. **Accessibility on demand** (Settings > Floating phone > "Switch Accessibility on only while I use the floating phone"; off by default, so
+   nothing changes for anyone who does not choose it). Only where LinkMeter holds the one-time permission WRITE_SECURE_SETTINGS (the same one
+   the phone's Boot assist already uses; given by the button in that card through Shizuku, or by `adb shell pm grant com.tj.linkmeter
+   android.permission.WRITE_SECURE_SETTINGS`), the app edits Android's list of enabled accessibility services itself, and only its own entry
+   (`AccessList`, `FloatAccessToggle`; the launcher's entry and every other one keep their place and spelling; a write is read back and tried once more):
+   - **on** when LinkMeter is open and the phone says a call rings or is on (`FloatingPhone.demand`, called by the main screen's call watcher),
+     or when "Show the phone now" is pressed while it is off (`FloatingPhone.showNow` asks, and the card shows as soon as the service has
+     connected: `takePendingShow`);
+   - **off** about 90 seconds after the last reason (`FloatServiceRules.LINGER_MS`: a call, "Show the phone now" not yet closed, the dial pad or
+     the texting card open, or the service just starting), by the controller itself (`syncService`); Android unbinds the service and LinkMeter
+     is free to leave memory;
+   - choosing it with the service on and nothing to do switches the service off at once; choosing the old way again puts the service back if it
+     was on when the choice was made (`Cfg.floatAccessKept`). Without the permission the choice does nothing and the line under it says so.
+3. **The price, said plainly in the Settings card:** with the service off, a call that rings while LinkMeter is CLOSED is not heard (nothing
+   listens), so the card does not pop up for it. It pops up when the call is seen while LinkMeter is open, and a call that began while the app
+   was open follows the user out of it. The user who wants the card for every call keeps the old way (switch off, service on).
+- Tests: `tools/test/FloatServiceRulesTest.java` (`AccessList` forms/add/remove, every combination of `wantOn`, `wantsWatch`, the words),
+  run by `tools/test.sh`. The glue (`FloatAccessToggle`, `FloatingPhone.demand/showNow`, the controller's two sync functions, the Settings
+  rows) only compiles on GitHub's build and is NOT run here.
+- NOT KNOWN until the tablet tries: that Android 10 Go binds the service within a second or two of the settings write (the launcher's own
+  self-enable does it on the same tablet); whether the card for a call that rings with LinkMeter open shows before the user leaves the app;
+  how much memory and battery the resting state really saves (measure with `dumpsys meminfo` and Settings > Battery).
+
 ## Files
 
 Pure (no Android; `tools/test/FloatingLogicTest.java`, 55k checks, run by `tools/test.sh`): `BtBattery`, `BatteryRules`, `FloatRules`

@@ -369,6 +369,8 @@ final class SettingsTab extends Tab {
     private TextView floatState;
     private Button floatAllow;
     private Button floatAccess;
+    private TextView floatDemandState;
+    private Button floatGrant;
 
     /** The floating phone's switch, Android's permission and a way to see it now (docs/FLOATING_PHONE.md). */
     private void buildFloating(LinearLayout col) {
@@ -386,6 +388,21 @@ final class SettingsTab extends Tab {
         card.addView(on.view, Ui.lp(act, 6));
         floatState = Ui.hint(act, "");
         card.addView(floatState, Ui.lp(act, 4));
+        Ui.Toggle demand = new Ui.Toggle(act, "Switch Accessibility on only while I use the floating phone",
+                "Accessibility is needed only to draw the card over other apps, yet while it is on every other app on this tablet is told so "
+                + "and some do extra work. With this on, LinkMeter keeps it off, switches it on by itself while LinkMeter is open and a call "
+                + "rings or is on (or when you press \"Show the phone now\"), and switches it off about a minute and a half after the last call. "
+                + "The price: a call that rings while LinkMeter is closed is not shown on this tablet. Needs a one-time permission.",
+                Cfg.floatOnDemand(act), (b, want) -> {
+                    Cfg.setFloatOnDemand(act, want);
+                    FloatingPhone.onDemandChanged(act);
+                    paintFloating();
+                });
+        card.addView(demand.view, Ui.lp(act, 6));
+        floatDemandState = Ui.hint(act, "");
+        card.addView(floatDemandState, Ui.lp(act, 4));
+        floatGrant = Ui.primary(act, "Give the one-time permission", v -> grantSecureSettings());
+        card.addView(floatGrant, Ui.lp(act, 8));
         floatAllow = Ui.primary(act, "Allow display over other apps", v -> allowOverlay());
         card.addView(floatAllow, Ui.lp(act, 8));
         floatAccess = Ui.primary(act, "Turn on with Accessibility", v -> openAccessibility());
@@ -411,10 +428,44 @@ final class SettingsTab extends Tab {
             return;
         }
         floatState.setText(FloatingPhone.stateLine(act));
-        boolean can = FloatingPhone.canShow(act);
+        boolean chosen = Cfg.floatOnDemand(act);
+        boolean canToggle = FloatAccessToggle.canToggle(act);
+        boolean active = FloatingPhone.onDemandActive(act);
+        floatDemandState.setText(FloatServiceRules.stateLine(chosen, canToggle, FloatingPhone.accessOn()));
+        floatDemandState.setVisibility(active ? View.GONE : View.VISIBLE); // when it works, the line under the first switch says it all
+        floatGrant.setVisibility(chosen && !canToggle ? View.VISIBLE : View.GONE);
+        boolean can = FloatingPhone.canShow(act) || active; // on demand, a service that is off is its normal state, not a missing setup
         // Android's own screen is shown only where it can work; where it says "Feature not available" the Accessibility way is the one
         floatAllow.setVisibility(can || FloatingPhone.overlayUnavailable(act) ? View.GONE : View.VISIBLE);
         floatAccess.setVisibility(can ? View.GONE : View.VISIBLE);
+    }
+
+    /**
+     * Gives this app the one-time permission to change Android's secure settings (it is what lets the app switch its own Accessibility service on
+     * and off): through Shizuku when this tablet has it, else the one command to run from a computer is shown. Read back either way.
+     */
+    private void grantSecureSettings() {
+        new Thread(() -> {
+            String say;
+            try {
+                if (FloatAccessToggle.canToggle(act)) {
+                    say = "LinkMeter already has the permission.";
+                } else if (Priv.ready()) {
+                    Priv.run("pm grant " + act.getPackageName() + " " + Boot.PERM, 20);
+                    say = FloatAccessToggle.canToggle(act) ? "The permission was given." : "The tablet did not give the permission. Nothing was changed.";
+                } else {
+                    say = "Shizuku is not running on this tablet. Run this once from a computer: " + FloatAccessToggle.GRANT_COMMAND;
+                }
+            } catch (IOException | RuntimeException e) {
+                say = "The permission could not be given now (" + e.getMessage() + "). Run this once from a computer: " + FloatAccessToggle.GRANT_COMMAND;
+            }
+            final String told = say;
+            act.ui.post(() -> {
+                Toast.makeText(act, told, Toast.LENGTH_LONG).show();
+                FloatingPhone.onDemandChanged(act); // the choice was made before the permission: it takes hold now
+                paintFloating();
+            });
+        }, "linkmeter-secure-permission").start();
     }
 
     /** Opens Android's Accessibility settings, where "LinkMeter floating phone" is switched on. */

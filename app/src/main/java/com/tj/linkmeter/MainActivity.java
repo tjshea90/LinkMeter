@@ -483,6 +483,9 @@ public class MainActivity extends Activity {
                 if (callBanner != null) {
                     callBanner.refresh();
                 }
+                Calls.Call lead = w.lead();
+                // a call rings or is on while the app is open: with "Accessibility only while I use the floating phone" this switches the service on
+                FloatingPhone.demand(this, w.status() == CallWatch.OK && lead != null && lead.state != null && !lead.state.isEmpty());
             };
             callWatch.addListener(watchListener);
         }
