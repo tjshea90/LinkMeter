@@ -61,7 +61,8 @@ overlay permission. All the logic lives in `FloatingPhoneController` (window, dr
 (`FloatingPhoneService` with a foreground notification and `TYPE_APPLICATION_OVERLAY`; `FloatingPhoneAccess` as the system keeps it, no
 notification). Only one runs: when the accessibility service is connected `FloatingPhone.wanted` is false and the foreground service is stopped.
 The user switches it on once: Settings > Floating phone > **Turn on with Accessibility** (opens Android's Accessibility settings) > "LinkMeter
-floating phone" > on. **It asks for nothing else:** `res/xml/floating_phone_access.xml` declares no window content (`canRetrieveWindowContent`
+floating phone" > on (**it is OFF by default**, see "Accessibility is off by default" below: the app only ever takes the user to that screen).
+**It asks for nothing else:** `res/xml/floating_phone_access.xml` declares no window content (`canRetrieveWindowContent`
 false) and no event types, `onAccessibilityEvent` does nothing, and the Settings card and the service's own description say so. On a device
 that allows overlays the Allow button is shown instead (`FloatingPhone.overlayUnavailable` = `ActivityManager.isLowRamDevice()` decides which).
 NOT KNOWN until the tablet tries: whether Android 10 Go lets this service draw (expected: the restriction is on the overlay app-op, not on
@@ -207,6 +208,58 @@ this is not possible, tell me how much cpu and ram it uses. Does it slow down th
   self-enable does it on the same tablet); whether the card for a call that rings with LinkMeter open shows before the user leaves the app;
   how much memory and battery the resting state really saves (measure with `dumpsys meminfo` and Settings > Battery).
 
+## Accessibility is off by default (2026-12-03, LM2)
+
+**The user's words (verbatim):** "Change linkmeter so that any accessibility service is off permanently by default. If I want to use the floating
+phone, simply include a pop up prompt or link that brings me to the accessibility Android settings so i can turn it on manually. However, keep the
+new setting you made, which requires adb, as a toggle in the settings of the app, so that i can turn it on when I do the adb command. It should be
+off by default. All accessibility services for this app should be off by default"
+
+**What the app has:** exactly ONE accessibility service, `FloatingPhoneAccess` (the floating phone's host on a Go tablet). Android never switches a
+newly installed service on, and nothing in the app does either, EXCEPT the advanced on-demand switch below (the user's own opt-in, with its adb
+permission). So a new install is off, and the app only ever TAKES THE USER to Android's Accessibility screen (`AccessPrompt.openSettings`).
+
+**What was built (all rules in `A11yOffRules`, pure):**
+1. **One switch-off for an install that was updated with the service left ON** (the user's tablet had it on from the older versions): at the
+   service's first connect after this update it calls `AccessibilityService.disableSelf()` (API 24, no permission needed) and sets
+   `Cfg.a11yOffDone`; from then on a switch-on by the user is never undone. The flag is also set (a) when the app starts or was updated and
+   the service is NOT in Android's list of enabled services (`FloatingPhone.lookAtAccess`, called by `MainActivity.onCreate` and `BootReceiver`
+   on boot and on `MY_PACKAGE_REPLACED`: nothing is left to switch off), (b) when the user goes through the prompt or the Settings button to
+   Android's screen (they are switching it on on purpose), (c) at the connect when the app itself manages the service (on demand with its
+   permission: its own switch-on must not be undone the moment it happens). It is written with `commit()`, not `apply()`: a killed process must
+   not lose it and switch the user's next switch-on off again. A refused `disableSelf()` leaves the flag unset, so the next connect tries again.
+   **Accepted edge:** a service the user switches on by hand BEFORE the app ever looked (a new install whose first act is Android's Accessibility
+   screen, without ever opening LinkMeter) is switched off once; the second switch-on stays.
+2. **The prompt** (`AccessPrompt`): whenever the user asks for the floating phone while nothing can draw it (the handset button at the top of
+   the Calls tab, Settings > Floating phone > "Show the phone now", and the pop-up switch being switched ON): a dialog "The floating phone needs
+   Accessibility" says it is off until the user switches it on, what it is for (it only draws the small window: no window content, no events,
+   never looks at the screen), and has **Open Accessibility settings** (opens `Settings.ACTION_ACCESSIBILITY_SETTINGS`; the user opens "LinkMeter
+   floating phone", switches it on and allows it), **Not now**, and, only where Android allows "Display over other apps" (not on a Go tablet,
+   `FloatingPhone.overlayUnavailable`), **Display over other apps** (takes the user to the Settings card that has that permission). If the card
+   CAN be drawn but did not start this time, the button only says "not ready yet"; no prompt about Accessibility, which is not what is missing.
+3. **The Settings card** says so in words: with nothing able to draw the card the state line reads "Accessibility is off, as it always is until you
+   switch it on, so the floating phone does not show..."; with the service on, "On, through Accessibility (you switched it on)..." and a quiet
+   button "Switch Accessibility off (opens Android's settings)"; "Turn on with Accessibility" opens Android's screen (and settles the flag).
+4. **The adb switch is kept** exactly as built in LM1: Settings > Floating phone > "Switch Accessibility on only while I use the floating phone"
+   (`Cfg.floatOnDemand`, **off by default**, now labelled "Advanced, off by default" in the card). The adb command is shown in the card as text
+   that can be copied (`FloatAccessToggle.GRANT_COMMAND`: `adb shell pm grant com.tj.linkmeter android.permission.WRITE_SECURE_SETTINGS`) as long as
+   the permission is missing; the user runs it once from a computer, then switches the choice on. Without the permission nothing changes.
+5. `Cfg.floatOn` ("Pop up when the phone rings or a call is on") keeps its default ON: it only says that the card may pop up, and with the
+   service off nothing runs and nothing is asked of the phone (LM1). Turning the default off would force a second step after the user has
+   switched the service on.
+
+- Tests: `tools/test/A11yOffRulesTest.java` (in `tools/test.sh`; the two rules checked against a second way and every sequence of up to six events
+  (update in both orders, app start, prompt, user switches the service on / off, on-demand on / off) from a new install and from the old install:
+  the service is switched off at most once, a switch-on after the app settled is never undone, an old leftover is gone after the update; the prompt's
+  words); `tools/uipreview/.../AccessOffPreviewTest.java` (Robolectric, `tools/preview.sh --tests com.tj.linkmeter.AccessOffPreviewTest`: the one-time
+  switch-off and the user's switch-on after it, a new install, the update receiver, on demand not undone, a refused switch-off tried again, the
+  prompt from the handset button on a Go tablet and on another tablet, no prompt where the card can be shown, the Settings card). The older
+  `FloatingOnDemandPreviewTest` and `FloatingPreviewTest` connect the service, so they start from a settled flag now. Not part of the pipeline gate.
+- NOT KNOWN until the tablet tries: that `disableSelf()` called inside `onServiceConnected` takes the service out of Android's list on Android 10 Go
+  (the API documents it that way; Robolectric can not run it, the tests count the call); that Android rebinds the service right after the update (if
+  not, the switch-off happens the next time it connects, for example after a restart); how Android's Accessibility screen lists the service ("LinkMeter
+  floating phone"); how the prompt looks on the tablet.
+
 ## Files
 
 Pure (no Android; `tools/test/FloatingLogicTest.java`, 55k checks, run by `tools/test.sh`): `BtBattery`, `BatteryRules`, `FloatRules`
@@ -217,8 +270,9 @@ Android: `HeadsetLink` (phone: battery ways), `ShellMain` (`bt-battery`), `CallB
 `HeadsetPanel` (battery card + tablet card), `CallsTab` (battery by the chip, the handset button), `HomeTab` (Headset line),
 `HeadsetHandOver` (moves the headset between phone and tablet), `BatteryIconView`, `MiniPhoneView` (the card), `FloatingPhoneService` (window, drag/snap, actions, notification), `FloatingPhone`
 (switchboard, permission), `SettingsTab` (card "Floating phone"), `CallWatch` (now ONE shared, counted watch + headset actions),
-`MainActivity` (holds the watch while in front, calls `FloatingPhone.sync`), `BootReceiver`, `Cfg` (`floatOn`, `floatX/Y`,
-`tabletHeadsetAddr`), manifest (`SYSTEM_ALERT_WINDOW`, the service).
+`MainActivity` (holds the watch while in front, calls `FloatingPhone.sync` and `lookAtAccess`), `BootReceiver`, `Cfg` (`floatOn`, `floatX/Y`,
+`tabletHeadsetAddr`, `a11yOffDone`), manifest (`SYSTEM_ALERT_WINDOW`, the service). Accessibility off by default (LM2): `A11yOffRules` (pure; in
+`tools/test/A11yOffRulesTest.java`), `AccessPrompt` (the prompt), `FloatingPhoneAccess` (the one-time `disableSelf`).
 
 Pictures and behaviour against a pretend phone running the REAL phone-side code: `tools/preview.sh --tests "com.tj.linkmeter.FloatingPreviewTest"`
 (15 scenarios: pictures `tools/uipreview/out/float-*.png`; the service is run end to end: a ring pops the card up, Answer / End / Call / the

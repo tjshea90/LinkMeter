@@ -46,15 +46,21 @@ final class AccessPrompt {
         return TextsViews.show(b);
     }
 
+    /** Opens Android's Accessibility settings to switch "LinkMeter floating phone" ON ({@link #openSettings(MainActivity, boolean)}). */
+    static void openSettings(MainActivity act) {
+        openSettings(act, true);
+    }
+
     /**
-     * Opens Android's Accessibility settings, where "LinkMeter floating phone" is switched on (or off). The user is switching it on themselves from
+     * Opens Android's Accessibility settings, where "LinkMeter floating phone" is switched on (or off). The user is handling it themselves from
      * here, so the one-time switch-off of an older install is settled now: whatever they do there stays ({@link A11yOffRules}).
      */
-    static void openSettings(MainActivity act) {
+    static void openSettings(MainActivity act, boolean switchOn) {
         FloatingPhone.userSwitchesOn(act);
         try {
             act.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-            Toast.makeText(act, "Open \"LinkMeter floating phone\", switch it on and allow it, then come back.", Toast.LENGTH_LONG).show();
+            Toast.makeText(act, switchOn ? "Open \"LinkMeter floating phone\", switch it on and allow it, then come back."
+                    : "Open \"LinkMeter floating phone\" and switch it off.", Toast.LENGTH_LONG).show();
         } catch (RuntimeException e) {
             Toast.makeText(act, "Open Settings > Accessibility > LinkMeter floating phone.", Toast.LENGTH_LONG).show();
         }

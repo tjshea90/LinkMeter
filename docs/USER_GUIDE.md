@@ -126,18 +126,23 @@ always.
   slides to the nearer side edge and remembers the place. After a call it stays six seconds ("Call ended · 3:12"). The cross closes it, in a call
   too: the call goes on and the card stays away until the call is over (**Show the phone now** brings it back). While you drag the card a
   big **X** shows at the bottom of the screen: let go over it to close the card the same way. **Set up once:** Settings > **Floating phone** > **Allow display over other apps** (Android's own screen opens: switch it on for
-  LinkMeter and come back). **On a Go tablet (Android says "Feature not available" there) use Settings > Floating phone > Turn on with
-  Accessibility** instead: open "LinkMeter floating phone" in Android's Accessibility settings and switch it on (it only draws the window;
-  it asks for no window content and receives no events). **Show the phone now** (Settings, the small blue handset at the top of the Calls tab, or the notification's *Show
+  LinkMeter and come back). **On a Go tablet (Android says "Feature not available" there) use Accessibility** instead.
+  **LinkMeter's Accessibility service is OFF until you switch it on yourself** (a new install never has it on; an install updated from an
+  older version has it switched off once, by itself, right after the update, and what you switch on afterwards stays on): press the small blue
+  handset at the top of the Calls tab, or **Show the phone now** in Settings, and a prompt opens Android's Accessibility settings for you: open
+  "LinkMeter floating phone", switch it on and allow it, then come back (it only draws the window; it asks for no window content and receives no
+  events). Settings > Floating phone > **Turn on with Accessibility** opens the same screen; with the service on, **Switch Accessibility off**
+  there opens it again. **Show the phone now** (Settings, the small blue handset at the top of the Calls tab, or the notification's *Show
   phone*) brings it up without a call, for dialing. It only controls the phone: the call and its sound stay on the phone and the headset, and
   emergency numbers and codes are refused here like everywhere. It keeps a small service running (one quiet question to the phone every
   20 seconds while the tablet is awake and calls work); the Settings switch **Pop up when the phone rings or a call is on**, or the
   notification's *Turn off*, stops it. With that switch off the service no longer asks the phone at all. *Less running on a Go tablet
-  (2026-12-03):* the switch **Switch Accessibility on only while I use the floating phone** keeps the Accessibility service off and
-  switches it on by itself while LinkMeter is open and a call rings or is on, or when you press Show the phone now, and off again about a
-  minute and a half after the last call (other apps then do less work most of the day). It needs a one-time permission (the button
-  under it, with Shizuku, or one command from a computer) and its price is that a call that rings while LinkMeter is closed does not pop
-  the card up; leave it off to keep the card for every call. *Battery:* while the headset is connected to the phone, its battery shows beside the chip at the top of
+  (2026-12-03):* the advanced switch **Switch Accessibility on only while I use the floating phone** (off by default) keeps the
+  Accessibility service off and switches it on by itself while LinkMeter is open and a call rings or is on, or when you press Show the phone
+  now, and off again about a minute and a half after the last call (other apps then do less work most of the day). It needs a one-time
+  permission: run the command shown in the card (`adb shell pm grant com.tj.linkmeter android.permission.WRITE_SECURE_SETTINGS`) once from a
+  computer, or press the button under it if Shizuku runs on the tablet, then switch the choice on. Its price is that a call that rings while
+  LinkMeter is closed does not pop the card up; leave it off to keep the card for every call (then you switch the service on yourself). *Battery:* while the headset is connected to the phone, its battery shows beside the chip at the top of
   the Calls tab, on the Headset screen (big icon) and on Home ("Headset"). A dash means the headset does not tell the phone its level
   (some only do while a call or music plays): nothing is invented. *The headset on the tablet too:* the Headset screen has a card **This
   tablet** and the floating phone has a second Bluetooth button (Phone / Tablet). The headset must already be paired with the tablet (the card
@@ -200,6 +205,12 @@ Tell me what happened, in your own words, for any of these:
   and **Send** at the bottom. Does typing a number, then the message, then Send work with no separate "Next" step, and does the conversation open afterwards with your text sent once? (4) The Launcher's
   **Back to custom** tile or icon with Pocket return on: after it, is the phone's Android Battery saver ON (Settings > Battery on the phone), also when it was off before? If it was on already, was it left on?
   The Phone tab's line for the last pocket run says if Android still reported the saver off after three tries.
+- Round of 2026-12-03 (accessibility off by default; install the newest release on the TABLET; NOT RUN ON A DEVICE): (1) right after the update open Android's Settings > Accessibility:
+  is **LinkMeter floating phone** OFF now (it switches itself off once when it connects after the update; if it is still on, restart the tablet once and look again)? (2) Open LinkMeter, press the small
+  blue handset at the top of the Calls tab: does a prompt ("The floating phone needs Accessibility") come up, and does **Open Accessibility settings** take you to Android's Accessibility screen? Switch
+  "LinkMeter floating phone" on and allow it, come back, press the handset again: does the card show? Does it stay on after you close and reopen LinkMeter and after a restart (it must: it is only switched off once)?
+  (3) Settings > Floating phone: does the card say Accessibility is off until you switch it on, show the adb command (long press copies it) while the permission is missing, and offer **Switch Accessibility off**
+  while it is on? (4) The advanced switch **Switch Accessibility on only while I use the floating phone** is off. After the adb command, switch it on: does the service go off by itself about a minute and a half after a call?
 - Round of 2026-12-01 (install the newest release on BOTH devices; NOT RUN ON A DEVICE): (1) **Close the floating phone without hanging up**: during a call press the small cross at the
   top right of the card (or drag the card down onto the big X that appears): the card goes, the call and the headset go on; it comes back with the next call, or with **Show the phone now**.
   (2) **Two identical texts in a row**: tell me if it still happens, and right after it open Texts > settings > **Connection details**: two `PUT /sms/send` lines for one text mean the tablet really sent it twice, one line means only the screen showed it twice. The phone now sends a text only once even if the same request arrives twice, shows one bubble per sent text

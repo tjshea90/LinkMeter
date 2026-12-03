@@ -419,7 +419,7 @@ final class SettingsTab extends Tab {
         card.addView(floatAllow, Ui.lp(act, 8));
         floatAccess = Ui.primary(act, "Turn on with Accessibility", v -> AccessPrompt.openSettings(act));
         card.addView(floatAccess, Ui.lp(act, 8));
-        floatAccessOff = Ui.quiet(act, "Switch Accessibility off (opens Android's settings)", v -> AccessPrompt.openSettings(act));
+        floatAccessOff = Ui.quiet(act, "Switch Accessibility off (opens Android's settings)", v -> AccessPrompt.openSettings(act, false));
         card.addView(floatAccessOff, Ui.lp(act, 4));
         card.addView(Ui.hint(act, "Accessibility is off until you switch it on yourself, and LinkMeter never switches it on by itself (only the "
                 + "advanced choice above does, if you make it). Tablets where Android turns \"Display over other apps\" off, like a Go tablet, "

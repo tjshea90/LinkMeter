@@ -197,6 +197,12 @@ public class AccessOffPreviewTest {
         return d;
     }
 
+    /** Presses a button of the dialog and lets the main thread deliver what Android posts for it (the listener and the dismissal). */
+    private static void clickButton(AlertDialog d, int which) {
+        d.getButton(which).performClick();
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
+    }
+
     private static void assertNoPrompt(String why) {
         AlertDialog d = ShadowAlertDialog.getLatestAlertDialog();
         assertTrue(why, d == null || !d.isShowing());
@@ -342,7 +348,7 @@ public class AccessOffPreviewTest {
         assertEquals(A11yOffRules.PROMPT_LATER, d.getButton(DialogInterface.BUTTON_NEGATIVE).getText().toString());
         assertEquals("no third button on a Go tablet", View.GONE, d.getButton(DialogInterface.BUTTON_NEUTRAL).getVisibility());
 
-        d.getButton(DialogInterface.BUTTON_NEGATIVE).performClick(); // Not now: nothing happens
+        clickButton(d, DialogInterface.BUTTON_NEGATIVE); // Not now: nothing happens
         assertFalse(d.isShowing());
         assertNull("Android's settings were not opened", shadowOf(a).getNextStartedActivity());
         assertFalse("nothing is settled by saying not now", Cfg.a11yOffDone(ctx()));
@@ -350,7 +356,7 @@ public class AccessOffPreviewTest {
 
         handset.performClick();
         AlertDialog d2 = prompt();
-        d2.getButton(DialogInterface.BUTTON_POSITIVE).performClick(); // Open Accessibility settings
+        clickButton(d2, DialogInterface.BUTTON_POSITIVE); // Open Accessibility settings
         Intent opened = shadowOf(a).getNextStartedActivity();
         assertNotNull("Android's settings were opened", opened);
         assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, opened.getAction());
@@ -370,7 +376,7 @@ public class AccessOffPreviewTest {
         assertEquals(A11yOffRules.promptText(false), shadowOf(d).getMessage().toString());
         assertEquals(A11yOffRules.PROMPT_OVERLAY, d.getButton(DialogInterface.BUTTON_NEUTRAL).getText().toString());
         assertEquals(View.VISIBLE, d.getButton(DialogInterface.BUTTON_NEUTRAL).getVisibility());
-        d.getButton(DialogInterface.BUTTON_NEUTRAL).performClick();
+        clickButton(d, DialogInterface.BUTTON_NEUTRAL);
         assertTrue("the third button leads to the Settings card that has the other permission: " + PreviewTest.current(a),
                 PreviewTest.current(a) instanceof SettingsTab);
         assertNull("it opened no Accessibility screen", shadowOf(a).getNextStartedActivity());
@@ -431,7 +437,7 @@ public class AccessOffPreviewTest {
         PreviewTest.findButton(root, "Show the phone now").performClick();
         AlertDialog d = prompt();
         assertEquals(A11yOffRules.PROMPT_TITLE, shadowOf(d).getTitle().toString());
-        d.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+        clickButton(d, DialogInterface.BUTTON_NEGATIVE);
         assertNull("no overlay screen was opened", shadowOf(a).getNextStartedActivity());
 
         // the pop-up switch: off says nothing, on asks
@@ -441,7 +447,7 @@ public class AccessOffPreviewTest {
         tapSwitch(a, POP_UP);
         assertTrue(Cfg.floatOn(ctx()));
         AlertDialog d2 = prompt();
-        d2.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        clickButton(d2, DialogInterface.BUTTON_POSITIVE);
         assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, shadowOf(a).getNextStartedActivity().getAction());
         assertEquals("LinkMeter switched nothing itself", 0, disabled);
     }
@@ -479,5 +485,6 @@ public class AccessOffPreviewTest {
         assertNotNull("the state line says who switched it on", line);
         PreviewTest.findButton(root, "Switch Accessibility off (opens Android's settings)").performClick();
         assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, shadowOf(a).getNextStartedActivity().getAction());
+        assertEquals("it says to switch it OFF there, not on", "Open \"LinkMeter floating phone\" and switch it off.", ShadowToast.getTextOfLatestToast());
     }
 }
