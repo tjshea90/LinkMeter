@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- LinkMeter's floating phone as an accessibility overlay (docs/FLOATING_PHONE.md): used ONLY to draw a window over other apps where
-     Android turns "Display over other apps" off (Android 10 Go). It asks for no window content and no events. -->
+     Android turns "Display over other apps" off (Android 10 Go). It asks for no window content and no events.
+     NO accessibilityFeedbackType, on purpose (LM3, 2026-12-03). Read from Android 10's own system server: it lists an enabled service to other
+     apps only when it declares a feedback type, and Compose apps (YT Lite and any other) do their whole screen-reader work only while that
+     list is not empty, so "an accessibility service is on" costs every one of them a third of their scrolling time. A service that asks for no
+     events never receives one, with or without a feedback type, so leaving it out costs this service nothing. NEVER add
+     accessibilityEventTypes here without a feedback type as well: the system would then deliver no event at all
+     (tools/test/AccessConfigTest.java checks both). -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityFeedbackType="feedbackGeneric"
     android:canRetrieveWindowContent="false"
     android:description="@string/floating_phone_access_description"
     android:notificationTimeout="100" />
