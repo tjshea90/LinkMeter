@@ -42,6 +42,7 @@ public class FloatingOnDemandPreviewTest {
         FloatingPhone.accessForTest = null;
         FloatingPhone.setAppInFront(false);
         FloatAccessToggle.canToggleForTest = null;
+        Cfg.setA11yOffDone(ctx(), true); // an install that has settled (A11yOffRules): a service that connects is the user's own or the app's, and stays
         resetStatic("demandAt");
         resetStatic("pendingShowAt");
         Settings.Secure.putString(ctx().getContentResolver(), "enabled_accessibility_services", OTHER);

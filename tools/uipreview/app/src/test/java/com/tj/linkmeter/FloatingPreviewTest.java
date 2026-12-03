@@ -613,6 +613,7 @@ public class FloatingPreviewTest {
         Cfg.clearFloatPos(ctx());
         assertFalse("without the service nothing can be shown", FloatingPhone.canShow(ctx()));
         assertFalse(FloatingPhone.wanted(ctx()));
+        Cfg.setA11yOffDone(ctx(), true); // an install that has settled (A11yOffRules): the user's switch-on stays
         ServiceController<FloatingPhoneAccess> sc = Robolectric.buildService(FloatingPhoneAccess.class).create();
         FloatingPhoneAccess a = sc.get();
         a.onServiceConnected(); // Android connects an accessibility service the user switched on
