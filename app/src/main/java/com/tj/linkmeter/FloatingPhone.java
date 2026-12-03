@@ -41,6 +41,45 @@ final class FloatingPhone {
         return Cfg.TABLET.equals(Cfg.mode(c)) && Cfg.floatOnDemand(c) && FloatAccessToggle.canToggle(c);
     }
 
+    // ---------------------------------------------------------------------------------- Accessibility is off by default ({@link A11yOffRules})
+
+    /**
+     * The app starts, was just updated, or the phone was restarted (tablet or phone): looks at Android's list of enabled accessibility services.
+     * A service that is not on leaves nothing to switch off, so this settles the flag; a service that is on is left to its own connect.
+     */
+    static void lookAtAccess(Context c) {
+        Context app = c.getApplicationContext();
+        if (!Cfg.a11yOffDone(app) && A11yOffRules.doneAfterLook(false, FloatAccessToggle.listed(app))) {
+            Cfg.setA11yOffDone(app, true);
+        }
+    }
+
+    /**
+     * The accessibility service has just connected. True: it was left on by an older version and must switch itself off now, once (the caller
+     * calls {@link #switchedOff} when that worked). False: it stays, and the flag is settled here when the app itself manages the service.
+     */
+    static boolean switchOffAtConnect(Context c) {
+        Context app = c.getApplicationContext();
+        boolean done = Cfg.a11yOffDone(app);
+        if (A11yOffRules.switchOffAtConnect(done, onDemandActive(app))) {
+            return true;
+        }
+        if (!done) {
+            Cfg.setA11yOffDone(app, true); // managed by the app (on demand): its switch-on is its own doing; nothing to switch off, not asked again
+        }
+        return false;
+    }
+
+    /** The service switched itself off (the one time): settled. */
+    static void switchedOff(Context c) {
+        Cfg.setA11yOffDone(c.getApplicationContext(), true);
+    }
+
+    /** The user is being taken to Android's Accessibility screen to switch the service on: what they do there is theirs and stays. */
+    static void userSwitchesOn(Context c) {
+        Cfg.setA11yOffDone(c.getApplicationContext(), true);
+    }
+
     /** When "Show the phone now" was pressed while the service was off (the card shows as soon as the service has connected); 0 = none waits. */
     private static volatile long pendingShowAt;
 
@@ -209,13 +248,16 @@ final class FloatingPhone {
                     : "Resting: Accessibility is off. It comes on when you press \"Show the phone now\".";
         }
         if (accessOn()) {
-            return Cfg.floatOn(c) ? "On, through Accessibility: it pops up when the phone rings or a call is on."
+            return Cfg.floatOn(c) ? "On, through Accessibility (you switched it on): it pops up when the phone rings or a call is on."
                     : "Off: it will not pop up by itself. \"Show the phone now\" still works.";
         }
         if (!canDraw(c)) {
+            // Accessibility is off by default and LinkMeter never switches it on by itself: say so, and say what to press
             return overlayUnavailable(c)
-                    ? "Android turns \"Display over other apps\" off on this tablet. Use Accessibility instead (the button below)."
-                    : "Needs Android's permission \"Display over other apps\", or the Accessibility way below.";
+                    ? "Accessibility is off, as it always is until you switch it on, so the floating phone does not show. Android turns "
+                    + "\"Display over other apps\" off on this tablet: use the Accessibility button below."
+                    : "Accessibility is off, as it always is until you switch it on, and Android's permission \"Display over other apps\" is "
+                    + "not given: either one lets the floating phone show (the buttons below).";
         }
         if (!Cfg.floatOn(c)) {
             return "Off: it will not pop up by itself. \"Show the phone now\" still works.";

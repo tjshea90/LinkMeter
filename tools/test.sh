@@ -157,6 +157,9 @@ java -cp "$out" com.tj.linkmeter.FloatingLogicTest || fail=1
 echo "== Accessibility on demand (AccessList: the app puts only its own entry into Android's list of enabled accessibility services and takes only its own out, short and long spelling, every other entry untouched; FloatServiceRules: the service is on only while a call shows, the card was asked for or a call ended 90 s ago, the floating phone listens to the phone only where it can use it; every combination)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/AccessList.java $FM/FloatServiceRules.java tools/test/FloatServiceRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.FloatServiceRulesTest || fail=1
+echo "== Accessibility is off by default (A11yOffRules: the floating phone's accessibility service switches ITSELF off once, at its first connect after the update that made off the default, never where the app manages it, never again once the app has looked at a service that was off or the user went through the prompt; every sequence of up to six events from a new install and from the user's old install; the prompt's words)"
+javac -proc:none -encoding UTF-8 -d "$out" $FM/A11yOffRules.java tools/test/A11yOffRulesTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.A11yOffRulesTest || fail=1
 echo "== Fast Wi-Fi's ready sockets (SocketPool: made ahead on a helper, handed out without waiting, never more than its size, a failing or slow maker never wedges or delays it, close() closes everything and nothing is made after it)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/SocketPool.java tools/test/SocketPoolTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.SocketPoolTest || fail=1

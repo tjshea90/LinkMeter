@@ -44,10 +44,11 @@ final class FloatServiceRules {
     /** The line under the switch: what is true now, in plain words. */
     static String stateLine(boolean onDemand, boolean canToggle, boolean serviceOn) {
         if (!onDemand) {
-            return "Off: nothing changes. Accessibility stays as you set it in Android's settings.";
+            return "Off (the default): Accessibility is on only when you switch it on yourself in Android's settings.";
         }
         if (!canToggle) {
-            return "Needs a one-time permission first (below). Until then nothing changes: Accessibility stays as you set it.";
+            return "Needs a one-time permission first (the adb command is below). Until then nothing changes: Accessibility is on only when you "
+                    + "switch it on yourself.";
         }
         return serviceOn ? "On: Accessibility is switched on now, it goes off by itself about a minute and a half after the last call."
                 : "On: Accessibility is off now, it comes on by itself when a call shows while LinkMeter is open.";

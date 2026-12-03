@@ -369,14 +369,18 @@ final class SettingsTab extends Tab {
     private TextView floatState;
     private Button floatAllow;
     private Button floatAccess;
+    private Button floatAccessOff;
     private TextView floatDemandState;
+    private TextView floatCommand;
     private Button floatGrant;
 
     /** The floating phone's switch, Android's permission and a way to see it now (docs/FLOATING_PHONE.md). */
     private void buildFloating(LinearLayout col) {
         LinearLayout card = Ui.card(act, "Floating phone", "A small phone that floats over every app on this tablet when the phone rings "
                 + "or a call is on: who and how long, Answer and End, a dial pad you can open, the headset's battery and its Bluetooth "
-                + "buttons. Drag it anywhere. It only controls the phone: the call and its sound stay on the phone and the headset.");
+                + "buttons. Drag it anywhere. It only controls the phone: the call and its sound stay on the phone and the headset. "
+                + "Where it needs Accessibility (a Go tablet), Accessibility is off until you switch it on yourself in Android's settings: "
+                + "the buttons below take you there.");
         Ui.Toggle on = new Ui.Toggle(act, "Pop up when the phone rings or a call is on",
                 "Keeps a small service running on this tablet (it asks the phone once in a while, only while calls work). Switch it off "
                 + "and the floating phone only shows when you press \"Show the phone now\".",
@@ -384,15 +388,19 @@ final class SettingsTab extends Tab {
                     Cfg.setFloatOn(act, want);
                     FloatingPhone.sync(act);
                     paintFloating();
+                    if (want && !FloatingPhone.canShow(act) && !FloatingPhone.onDemandActive(act)) {
+                        AccessPrompt.show(act, this::allowOverlay); // it can not pop up while Accessibility is off: the prompt says how to switch it on
+                    }
                 });
         card.addView(on.view, Ui.lp(act, 6));
         floatState = Ui.hint(act, "");
         card.addView(floatState, Ui.lp(act, 4));
         Ui.Toggle demand = new Ui.Toggle(act, "Switch Accessibility on only while I use the floating phone",
-                "Accessibility is needed only to draw the card over other apps, yet while it is on every other app on this tablet is told so "
-                + "and some do extra work. With this on, LinkMeter keeps it off, switches it on by itself while LinkMeter is open and a call "
-                + "rings or is on (or when you press \"Show the phone now\"), and switches it off about a minute and a half after the last call. "
-                + "The price: a call that rings while LinkMeter is closed is not shown on this tablet. Needs a one-time permission.",
+                "Advanced, off by default. Accessibility is needed only to draw the card over other apps, yet while it is on every other app on "
+                + "this tablet is told so and some do extra work. With this on, LinkMeter keeps it off, switches it on by itself while LinkMeter "
+                + "is open and a call rings or is on (or when you press \"Show the phone now\"), and switches it off about a minute and a half "
+                + "after the last call. The price: a call that rings while LinkMeter is closed is not shown on this tablet. Needs a one-time "
+                + "permission, given by the adb command shown below.",
                 Cfg.floatOnDemand(act), (b, want) -> {
                     Cfg.setFloatOnDemand(act, want);
                     FloatingPhone.onDemandChanged(act);
@@ -401,20 +409,24 @@ final class SettingsTab extends Tab {
         card.addView(demand.view, Ui.lp(act, 6));
         floatDemandState = Ui.hint(act, "");
         card.addView(floatDemandState, Ui.lp(act, 4));
+        floatCommand = Ui.hint(act, "The one-time permission: run this once from a computer, with the tablet connected by USB, then switch the "
+                + "choice above on:\n" + FloatAccessToggle.GRANT_COMMAND);
+        floatCommand.setTextIsSelectable(true); // a long press copies the command
+        card.addView(floatCommand, Ui.lp(act, 4));
         floatGrant = Ui.primary(act, "Give the one-time permission", v -> grantSecureSettings());
         card.addView(floatGrant, Ui.lp(act, 8));
         floatAllow = Ui.primary(act, "Allow display over other apps", v -> allowOverlay());
         card.addView(floatAllow, Ui.lp(act, 8));
-        floatAccess = Ui.primary(act, "Turn on with Accessibility", v -> openAccessibility());
+        floatAccess = Ui.primary(act, "Turn on with Accessibility", v -> AccessPrompt.openSettings(act));
         card.addView(floatAccess, Ui.lp(act, 8));
-        card.addView(Ui.hint(act, "Accessibility way (for tablets where Android turns \"Display over other apps\" off, like a Go tablet): in "
-                + "Android's Accessibility settings open \"LinkMeter floating phone\" and switch it on. LinkMeter uses it only to draw this "
-                + "window: it asks for no window content, receives no events and never looks at your screen."), Ui.lp(act, 2));
-        card.addView(Ui.button(act, "Show the phone now", v -> {
-            if (!FloatingPhone.showNow(act)) {
-                allowOverlay();
-            }
-        }), Ui.lp(act, 8));
+        floatAccessOff = Ui.quiet(act, "Switch Accessibility off (opens Android's settings)", v -> AccessPrompt.openSettings(act));
+        card.addView(floatAccessOff, Ui.lp(act, 4));
+        card.addView(Ui.hint(act, "Accessibility is off until you switch it on yourself, and LinkMeter never switches it on by itself (only the "
+                + "advanced choice above does, if you make it). Tablets where Android turns \"Display over other apps\" off, like a Go tablet, "
+                + "need it for the floating phone: press \"Turn on with Accessibility\", open \"LinkMeter floating phone\" in Android's "
+                + "Accessibility settings and switch it on. LinkMeter uses it only to draw this window: it asks for no window content, receives "
+                + "no events and never looks at your screen."), Ui.lp(act, 2));
+        card.addView(Ui.button(act, "Show the phone now", v -> AccessPrompt.showNowOrAsk(act, this::allowOverlay)), Ui.lp(act, 8));
         card.addView(Ui.quiet(act, "Put it back at the right edge", v -> {
             Cfg.clearFloatPos(act);
             Toast.makeText(act, "It starts at the right edge the next time it shows.", Toast.LENGTH_SHORT).show();
@@ -434,10 +446,13 @@ final class SettingsTab extends Tab {
         floatDemandState.setText(FloatServiceRules.stateLine(chosen, canToggle, FloatingPhone.accessOn()));
         floatDemandState.setVisibility(active ? View.GONE : View.VISIBLE); // when it works, the line under the first switch says it all
         floatGrant.setVisibility(chosen && !canToggle ? View.VISIBLE : View.GONE);
+        floatCommand.setVisibility(canToggle ? View.GONE : View.VISIBLE); // the adb command stays in sight until the permission is there
         boolean can = FloatingPhone.canShow(act) || active; // on demand, a service that is off is its normal state, not a missing setup
         // Android's own screen is shown only where it can work; where it says "Feature not available" the Accessibility way is the one
         floatAllow.setVisibility(can || FloatingPhone.overlayUnavailable(act) ? View.GONE : View.VISIBLE);
         floatAccess.setVisibility(can ? View.GONE : View.VISIBLE);
+        // a service the user switched on stays on until they switch it off: a way to Android's screen for that
+        floatAccessOff.setVisibility(FloatingPhone.accessOn() && !active ? View.VISIBLE : View.GONE);
     }
 
     /**
@@ -466,16 +481,6 @@ final class SettingsTab extends Tab {
                 paintFloating();
             });
         }, "linkmeter-secure-permission").start();
-    }
-
-    /** Opens Android's Accessibility settings, where "LinkMeter floating phone" is switched on. */
-    private void openAccessibility() {
-        try {
-            act.startActivity(new android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
-            Toast.makeText(act, "Open \"LinkMeter floating phone\", switch it on and allow it, then come back.", Toast.LENGTH_LONG).show();
-        } catch (RuntimeException e) {
-            Toast.makeText(act, "Open Settings > Accessibility > LinkMeter floating phone.", Toast.LENGTH_LONG).show();
-        }
     }
 
     /** Asks Android for "Display over other apps": through Shizuku when this tablet has it, else on Android's own screen (read back either way). */

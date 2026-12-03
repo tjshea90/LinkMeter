@@ -398,6 +398,20 @@ final class Cfg {
         sp(c).edit().putBoolean("floatAccessKept", on).apply();
     }
 
+    /**
+     * "Accessibility is off by default" (docs/FLOATING_PHONE.md, {@link A11yOffRules}): the floating phone's accessibility service has been settled,
+     * either switched off once by itself after the update that made off the default, or found off, or the user went through the app's prompt to
+     * Android's Accessibility screen. Once set, a switch-on by the user is never undone. Written at once (commit), not later (apply): a service
+     * that switched itself off and lost this flag in a killed process would switch the user's next switch-on off again.
+     */
+    static boolean a11yOffDone(Context c) {
+        return sp(c).getBoolean("a11yOffDone", false);
+    }
+
+    static void setA11yOffDone(Context c, boolean done) {
+        sp(c).edit().putBoolean("a11yOffDone", done).commit();
+    }
+
     /** Tablet: where the user left the floating phone (the top-left corner in pixels; -1 = never moved: it starts at the right edge, a bit down). */
     static int floatX(Context c) {
         return sp(c).getInt("floatX", -1);

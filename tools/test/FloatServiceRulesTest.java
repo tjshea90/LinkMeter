@@ -135,9 +135,10 @@ public final class FloatServiceRulesTest {
 
     private static void words() {
         String off = FloatServiceRules.stateLine(false, true, true);
-        yes(off.startsWith("Off") && off.contains("as you set it"), "off line says nothing changes: " + off);
+        yes(off.startsWith("Off (the default)") && off.contains("only when you switch it on yourself"), "off line says it is the default and only the user switches it on: " + off);
         String need = FloatServiceRules.stateLine(true, false, false);
-        yes(need.contains("one-time permission") && need.contains("nothing changes"), "needs-permission line: " + need);
+        yes(need.contains("one-time permission") && need.contains("adb command") && need.contains("nothing changes")
+                && need.contains("only when you switch it on yourself"), "needs-permission line: " + need);
         String onNow = FloatServiceRules.stateLine(true, true, true);
         String offNow = FloatServiceRules.stateLine(true, true, false);
         yes(onNow.contains("on now") && offNow.contains("off now"), "the two on-demand lines say which state it is in");

@@ -16,6 +16,7 @@ public class BootReceiver extends BroadcastReceiver {
         if (!Intent.ACTION_BOOT_COMPLETED.equals(a) && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) {
             return;
         }
+        FloatingPhone.lookAtAccess(c); // Accessibility is off by default: after an update or a restart a service that is not on settles it (A11yOffRules)
         String mode = Cfg.mode(c);
         // After an update the phone side always restarts, so a tablet-driven update never leaves it off.
         boolean updated = Intent.ACTION_MY_PACKAGE_REPLACED.equals(a);

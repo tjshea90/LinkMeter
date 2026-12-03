@@ -155,11 +155,11 @@ final class CallsTab extends Tab {
         head.setPadding(Ui.dp(act, 16), Ui.dp(act, 12), Ui.dp(act, 12), Ui.dp(act, 4));
         head.addView(Ui.title(act, "Calls"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         IconButton floating = new IconButton(act, Icons.Kind.HANDSET, Ui.ACCENT, 0, "Show the floating phone", v -> {
-            if (!FloatingPhone.showNow(act)) {
-                Toast.makeText(act, "The floating phone needs Android's \"Display over other apps\". Settings > Floating phone has the button.",
-                        Toast.LENGTH_LONG).show();
+            // Accessibility is off until the user switches it on: when that is what is missing, the prompt takes them to Android's screen for it
+            AccessPrompt.showNowOrAsk(act, () -> {
+                Toast.makeText(act, "Settings > Floating phone has the button \"Allow display over other apps\".", Toast.LENGTH_LONG).show();
                 act.openTab(Tab.SETTINGS);
-            }
+            });
         });
         floating.setScale(0.36f); // 48 dp to hit (a 34 dp button was missed again and again), the handset as big as before
         LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(Ui.dp(act, 48), Ui.dp(act, 48));
