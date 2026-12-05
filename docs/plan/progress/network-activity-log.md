@@ -125,6 +125,12 @@ it like that") to the redesign proposed instead:
      test. (A second, unrelated slip: the first version of the 30,000-row trim test undercounted how big a sealed
      row actually is — about 60-65 bytes, not the ~100 guessed — so the file never actually crossed `MAX_BYTES` and
      the trim path went untested; fixed by raising the test to 60,000 rows, comfortably past the cap.)
+5. `ActivityCaptureRules` (pure): the capture engine's per-flow decisions, written and tested BEFORE any
+   `VpnService`/tun/socket code, per the "Testing reality" note under "Next" point 1 below. `capturedPort`/
+   `usesTls` (only 80/443, TLS SNI for 443, HTTP Host: for 80), `decide` (WAIT_FOR_MORE / SNIFFED / GIVE_UP against
+   `MAX_SNIFF_BYTES` = 16 KiB), `flowTimedOut` (`FLOW_IDLE_TIMEOUT_MS` = 2 minutes). `ActivityVpn`/`ActivityFlow`
+   (not yet written) call into this for every decision; nothing about deciding WHAT to do is left to be figured out
+   inline in the Android code once it exists.
 
 ### How the TrafficSnifferTest fixture was made (so it can be redone, e.g. for a TLS 1.2-only variant)
 A tiny throwaway Java program (`Capture.java`, not committed — it lived in this session's scratch folder) opened a
@@ -161,6 +167,8 @@ what `REAL_CLIENT_HELLO` in the test decodes.
    - Reuse `Ip4.java` as-is for IPv4/TCP header parsing and checksums (already written, already tested). Do NOT
      reuse `TunStack`'s relay-to-phone logic itself (wrong destination model); look at it only for the shape of its
      connection-tracking (one Java object per flow, timeouts, teardown) since that part of the problem is the same.
+   - The per-flow decisions (port gating, when to stop sniffing, idle-flow timeout) are DONE and tested:
+     `ActivityCaptureRules` (see "Done so far" point 5). What is left is the Android glue that calls into it.
    - New classes (not yet written): `ActivityVpn` (the `VpnService`, modeled on `FastVpn`'s permission-request and
      builder scaffolding, but with its own narrow routes — see above — and its own notification/foreground state,
      independent of Fast Wi-Fi's), something like `ActivityFlow`/`ActivityRelay` (one object per TCP connection: a

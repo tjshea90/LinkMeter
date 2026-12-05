@@ -58,6 +58,9 @@ the capture engine needs underneath it, but not the capture engine itself.
   site, appended to a crash-safe file, trimmed back under a 2 MiB cap (oldest rows first) once it grows past that,
   since the user asked for a log, not a growing archive ("it doesn't need to save large files"). This is where the
   capture engine will write each row it observes.
+- `ActivityCaptureRules` (pure): the capture engine's own per-flow decisions (which ports are captured, when to
+  give up looking for a hostname, when an idle connection times out), written and tested before any of the
+  Android/`VpnService` code that will call into it.
 
 **Not built yet: the capture engine, so turning the switch on currently records nothing.** It remembers that it is
 on, and the next round makes it actually watch the network (a per-device observe-only `VpnService` modeled on the
@@ -68,11 +71,11 @@ capture engine exists.
 ## Files
 
 Pure (tested by `tools/test.sh`): `ActivityCrypto`, `ActivityLock`, `TrafficSniffer`, `ActivityEntry`,
-`ActivityRecordFile`, `ActivityLog`.
+`ActivityRecordFile`, `ActivityLog`, `ActivityCaptureRules`.
 Android (built by `./gradlew assembleRelease`, not yet exercised on a device): `ActivityLogCard`; its card is added
 from `SettingsTab.buildActivityLog` (tablet) and `PhoneTab.buildActivityLog` (phone).
 Tests: `tools/test/ActivityCryptoTest.java`, `tools/test/ActivityLockTest.java`,
 `tools/test/TrafficSnifferTest.java`, `tools/test/ActivityEntryTest.java`, `tools/test/ActivityRecordFileTest.java`,
-`tools/test/ActivityLogTest.java`.
+`tools/test/ActivityLogTest.java`, `tools/test/ActivityCaptureRulesTest.java`.
 Design/plan notes: `docs/plan/progress/network-activity-log.md` (read with
 `tools/progress.sh --show network-activity-log`).

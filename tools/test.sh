@@ -204,6 +204,9 @@ java -cp "$out" com.tj.linkmeter.ActivityRecordFileTest || fail=1
 echo "== Activity Log storage (ActivityLog: rows round-trip through sealing, a row sealed under a different key is skipped on read without losing the rest, the file trims back under its size cap once it grows past it, keeping the newest rows and dropping the oldest)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/Sealer.java $FM/AesGcmSealer.java $FM/ActivityCrypto.java $FM/ActivityEntry.java $FM/ActivityRecordFile.java $FM/ActivityLog.java tools/test/ActivityLogTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.ActivityLogTest || fail=1
+echo "== Activity Log capture decisions (ActivityCaptureRules: only ports 80/443 are captured, which sniffer each uses, sniffing waits/succeeds/gives up correctly against the byte cap, an idle flow's timeout)"
+javac -proc:none -encoding UTF-8 -d "$out" $FM/ActivityCaptureRules.java tools/test/ActivityCaptureRulesTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.ActivityCaptureRulesTest || fail=1
 echo "== Pocket return for the Launcher app (PocketRules: the phone's six steps in a fixed order, a phone that cannot be reached ends the run at once, one failing step never stops the next, the tablet's Wi-Fi is released only for an accepted sleep order and before any waiting, 'done' only when the status showed hotspot off + airplane on + screen off, the wait is bounded; LauncherIdentity: only com.tj.launcher with its pinned certificate may ask; every combination against simulated phones)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/PocketRules.java $FM/SystemSaver.java $FM/SaverPlan.java $FM/LauncherIdentity.java tools/test/PocketRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.PocketRulesTest || fail=1
