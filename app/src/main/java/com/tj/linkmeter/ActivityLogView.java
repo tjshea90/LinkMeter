@@ -237,27 +237,35 @@ final class ActivityLogView {
         public View getView(int i, View reuse, ViewGroup parent) {
             LinearLayout row;
             TextView host;
+            TextView url;
             TextView detail;
             if (reuse instanceof LinearLayout && ((LinearLayout) reuse).getTag() != null) {
                 row = (LinearLayout) reuse;
                 host = (TextView) row.getChildAt(0);
-                detail = (TextView) row.getChildAt(1);
+                url = (TextView) row.getChildAt(1);
+                detail = (TextView) row.getChildAt(2);
             } else {
                 row = new LinearLayout(act);
                 row.setOrientation(LinearLayout.VERTICAL);
                 int h = Ui.dp(act, 16);
                 row.setPadding(h, Ui.dp(act, 8), h, Ui.dp(act, 8));
                 host = Ui.text(act, "", 16, Ui.FG, true);
+                url = Ui.text(act, "", 12.5f, Ui.DIM, false);
                 detail = Ui.text(act, "", 12.5f, Ui.DIM, false);
                 row.addView(host);
+                row.addView(url);
                 row.addView(detail);
                 row.setTag("r");
             }
             ActivityEntry e = shown().get(i);
-            host.setText(e.host.isEmpty() ? "(no hostname seen)" : e.host);
+            // the browser-reading round (BrowserPageInfo) fills title/path on top of the plain domain capture; a row with
+            // neither reads exactly as it always has.
+            host.setText(!e.title.isEmpty() ? e.title : e.host.isEmpty() ? "(no hostname seen)" : e.host);
+            url.setText(e.path);
+            url.setVisibility(e.path.isEmpty() ? View.GONE : View.VISIBLE);
             String app = e.app.isEmpty() ? "Unknown app" : e.app;
             String when = TextTime.stamp(e.whenMs, System.currentTimeMillis(), TextTime.Env.device(false));
-            detail.setText(app + " · " + when + " · :" + e.port);
+            detail.setText(app + " · " + when + (e.port > 0 ? " · :" + e.port : ""));
             return row;
         }
     }

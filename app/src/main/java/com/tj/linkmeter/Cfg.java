@@ -546,6 +546,21 @@ final class Cfg {
         sp(c).edit().putBoolean("activityLogOn", on).apply();
     }
 
+    /**
+     * Whether this device should also capture page titles and full URLs, on top of the plain domain/app/time rows (see
+     * {@link ActivityTitleAccess}, {@link BrowserPageInfo}). Off by default, and separate from Android's own "is the
+     * accessibility service enabled" question: both must be true before anything is actually read from a browser window
+     * (never silently, same rule as the master switch itself) — this flag is the user's own "yes, do this" inside
+     * LinkMeter; Android's Accessibility settings is where they actually switch the service on.
+     */
+    static boolean activityTitlesWanted(Context c) {
+        return sp(c).getBoolean("activityTitlesWanted", false);
+    }
+
+    static void setActivityTitlesWanted(Context c, boolean want) {
+        sp(c).edit().putBoolean("activityTitlesWanted", want).apply();
+    }
+
     /** Has this device's Activity Log password been made yet? */
     static boolean activityPasswordSet(Context c) {
         return sp(c).contains("activityWrappedKey");
@@ -588,6 +603,7 @@ final class Cfg {
                 .remove("activityIterations")
                 .remove("activityWrappedKey")
                 .putBoolean("activityLogOn", false)
+                .putBoolean("activityTitlesWanted", false)
                 .apply();
     }
 }

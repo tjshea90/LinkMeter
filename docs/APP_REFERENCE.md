@@ -387,7 +387,8 @@ Fast Wi-Fi" on. An older phone app has neither: the tablet's card says to update
 
 Activity Log (2026-12-05, `docs/ACTIVITY_LOG.md`): the one route here that is symmetric — both roles answer it, unlike every other
 route above, since each device runs its own capture and either may ask the other. `/activity/log?since=<lastWhenMsSeen>&wait=<secs>`
-answers THIS device's own rows (when, app, host, port) newer than `since`, oldest first, capped at 500, long-polled like `/sms/stamp`.
+answers THIS device's own rows (when, app, host, port, and — since the titles/URLs round — optionally title/full url too) newer than
+`since`, oldest first, capped at 500, long-polled like `/sms/stamp`.
 `{"wanted":bool,"locked":bool,"rows":[...]}`: `locked` means this device currently holds no key to decrypt its own log with (its
 capture is off, or on but waiting for the password again after a restart) — never an error, and never silently empty rows pretending
 to be "nothing happened."
@@ -462,11 +463,16 @@ unlock, this feature's own password), TrafficSniffer (TLS SNI / HTTP Host: from 
 (one sealed row per site visited, trimmed under a size cap), ActivityCaptureRules (which ports, when to give up, idle timeout),
 ActivityStack (the capture engine — every TCP connection relayed straight to its own destination, only a captured port also sniffed;
 all UDP relayed plainly, never dropped), ActivityApi/ActivityJson (the symmetric /activity/* route), RemoteActivity (either device's
-client for the other's rows). Android: ActivityVpn (the VpnService wrapper, both devices, no relay, no Wi-Fi dependency),
-ActivityService (the /activity/* glue), ActivityLogCard (the Settings/PhoneTab card), ActivityLogView (the viewer dialog, "this
-device" read locally + "the other device" via RemoteActivity). Tests: ActivityCryptoTest, ActivityLockTest, TrafficSnifferTest,
-ActivityEntryTest, ActivityRecordFileTest, ActivityLogTest, ActivityCaptureRulesTest, ActivityApiTest, plus the real end-to-end
-tools/activity_e2e.sh (tools/test/ActivityE2E.java + activity_tun_bridge.py, real Linux tun, like tools/fast_e2e.sh).
+client for the other's rows), BrowserPageInfo (titles/URLs round: finds a browser's url bar node by resource id, depth- AND node-
+count-capped; reads the title from a window-state-changed event's own text; best-effort domain from whatever text was found).
+Android: ActivityVpn (the VpnService wrapper, both devices, no relay, no Wi-Fi dependency), ActivityService (the /activity/* glue),
+ActivityLogCard (the Settings/PhoneTab card: master switch, "Erase the log (keep it on)", the titles/URLs opt-in toggle),
+ActivityLogView (the viewer dialog, "this device" read locally + "the other device" via RemoteActivity), ActivityTitleAccess (a
+second accessibility service, restricted to known browser packages, off until switched on both in Android's own Accessibility
+settings and inside the card). Tests: ActivityCryptoTest, ActivityLockTest, TrafficSnifferTest, ActivityEntryTest,
+ActivityRecordFileTest, ActivityLogTest, ActivityCaptureRulesTest, ActivityApiTest, BrowserPageInfoTest, ActivityTitleAccessConfigTest,
+plus the real end-to-end tools/activity_e2e.sh (tools/test/ActivityE2E.java + activity_tun_bridge.py, real Linux tun, like
+tools/fast_e2e.sh).
 Calls (2026-11-16, `docs/PHONE_CALLS.md`): pure: Calls (model), CallRules (the dial guard, number display, keypad letters, contact search, recents
 grouping, timer words, the notices), CallTracker (Android's ring/off-hook/idle into calls), CallJson, CallApi (the /call/* routes over a Backend),
 RemoteCalls (the tablet's client), HeadsetRules (what the headset card says and offers). Phone: CallBackend (Telecom, audio, call log; contacts through

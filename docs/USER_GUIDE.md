@@ -168,18 +168,26 @@ always.
   the tablet joins by itself (the first time Android may ask "Allow suggested Wi-Fi networks?": tap **Yes**, or pick the network once
   in Wi-Fi settings); **Hotspot** switches back to the normal hotspot. Try this if Fast Wi-Fi is still slow over the hotspot.
   Read `docs/FAST_WIFI.md` for how it works and what is not known yet.
-- **Activity Log (2026-12-05): your own log of the sites each device visits.** Settings (tablet) or the phone's own screen has a new
-  card, **Activity Log** — always visible, off by default, never hidden. Make a password for it (yours alone; nobody, including you,
-  can turn it on or see what it logged without it — there is no way to recover a forgotten one) and switch it on: from then on that
-  device keeps its own log of the domain/subdomain each site it visits and which app visited it (not the specific page or its title —
-  see `docs/ACTIVITY_LOG.md` for why), including private/incognito browsing, because it watches the network itself rather than any one
-  browser. The password — never the device's screen lock — is needed to turn it on or off, change it, or see the log; **Turn off and
-  erase the log** removes the password, the key and the log together. **View the log** opens a screen with **This device** and **The
-  other device** — either device, asked over the same paired link everything else uses; the other device's rows only show while ITS
-  OWN Activity Log is actually on there (its own key has to be there to read them — the password never crosses the link, so the card
-  says plainly when it can't instead of just looking empty). On the tablet, Fast Wi-Fi and Activity Log cannot both watch the network
-  at the same time (Android allows one VPN at a time: whichever you switched on more recently keeps it, the other's card says so and
-  offers to come back); on the phone both can run together.
+- **Activity Log (2026-12-05, titles/URLs added 2026-12-05): your own log of the sites each device visits.** Settings (tablet) or
+  the phone's own screen has a new card, **Activity Log** — always visible, off by default, never hidden. Make a password for it
+  (yours alone; nobody, including you, can turn it on or see what it logged without it — there is no way to recover a forgotten
+  one) and switch it on: from then on that device keeps its own log of the domain/subdomain each site it visits and which app
+  visited it, including private/incognito browsing, because it watches the network itself rather than any one browser. The
+  password — never the device's screen lock — is needed to turn it on or off, change it, or see the log.
+  **Also capture page titles and full URLs** is a second, separate switch (off by default) for a supported browser — Chrome works
+  best — on top of the plain domain: it needs Android's own Accessibility turned on for it too (the card prompts you straight to
+  that screen the first time), reads only that browser's own address bar and page title while it is open on screen, and writes
+  nothing anywhere unless this switch, the Activity Log itself, and Android's Accessibility are all three on. What the address bar
+  actually shows — the real full address, or just the domain, depending on the browser and whether you are looking right at it —
+  is the browser's own choice, not something this can promise beyond what you actually see happen.
+  **Erase the log (keep it on)** empties the stored history without touching the password or the switch — for when you just want
+  a clean slate, not to stop logging. **Turn off and erase the log** removes the password, the key and the log together instead.
+  **View the log** opens a screen with **This device** and **The other device** — either device, asked over the same paired link
+  everything else uses; the other device's rows only show while ITS OWN Activity Log is actually on there (its own key has to be
+  there to read them — the password never crosses the link, so the card says plainly when it can't instead of just looking empty).
+  On the tablet, Fast Wi-Fi and Activity Log cannot both watch the network at the same time (Android allows one VPN at a time:
+  whichever you switched on more recently keeps it, the other's card says so and offers to come back); on the phone both can run
+  together.
 
 ## 3. If something breaks
 
@@ -198,14 +206,20 @@ phone's screen). Until Shizuku runs, the tablet can read the status but cannot s
 ## 5. What I would like to hear after you try it
 
 Tell me what happened, in your own words, for any of these:
-- Round of 2026-12-05 (Activity Log; install the newest release on BOTH devices; NOT RUN ON A DEVICE): (1) Settings (tablet) or the
-  phone's own screen > **Activity Log**: does making a password and switching it on work, and does visiting a few sites (including a
-  private/incognito tab) show up within a few seconds under **View the log** > **This device**, with the right domain and app?
-  (2) Does **The other device** show the other device's own rows too (once ITS switch is also on), and does it say plainly when it
-  can't (its switch off, or needing its password again there) instead of just looking empty? (3) On the tablet, with Fast Wi-Fi also
-  on: does switching Activity Log on take the VPN over, and does Fast Wi-Fi's own card say a moment later that something else has it
-  (and the other way round)? (4) **Turn off and erase the log**: does it really stop recording, and does **View the log** show nothing
-  for this device afterward?
+- Round of 2026-12-05 (Activity Log, both the first round and titles/URLs; install the newest release on BOTH devices; NOT RUN ON A
+  DEVICE): (1) Settings (tablet) or the phone's own screen > **Activity Log**: does making a password and switching it on work, and
+  does visiting a few sites (including a private/incognito tab) show up within a few seconds under **View the log** > **This
+  device**, with the right domain and app? (2) Does **The other device** show the other device's own rows too (once ITS switch is
+  also on), and does it say plainly when it can't (its switch off, or needing its password again there) instead of just looking
+  empty? (3) On the tablet, with Fast Wi-Fi also on: does switching Activity Log on take the VPN over, and does Fast Wi-Fi's own
+  card say a moment later that something else has it (and the other way round)? (4) **Erase the log (keep it on)**: does it empty
+  the list while the switch stays on and visiting a new site still shows up afterward? **Turn off and erase the log**: does it
+  really stop recording, and does **View the log** show nothing for this device afterward? (5) **Also capture page titles and full
+  URLs**: does the card's prompt actually take you to Android's Accessibility settings, does switching "LinkMeter Activity Log
+  (page titles and URLs)" on there work, and once both switches are on, does visiting a page in Chrome show its title and address
+  under **View the log** within a few seconds — and is that address the FULL one, or just the domain? (the real answer to that is
+  what this round could not test without a device.) Does another browser, if you use one, show anything at all, or nothing (either
+  is a real answer)?
 - Calls: after switching **Let the tablet make and answer calls** on, does the Calls tab say it is ready? Does a call placed from the Keypad ring the other phone and
   play on your headset? Does a ringing call show on the tablet, and do Answer, End, Mute and the audio button work? Does **Connect headset** connect it (or what does it say)?
 - The floating phone: after **Allow display over other apps**, does the card pop up over another app when the phone rings, do **Answer**, **End**

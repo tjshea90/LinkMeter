@@ -375,6 +375,42 @@ point 7. `TrafficSniffer`
     "Architecture decided so far" above: password/switch, capture, sync, viewer, docs — all written and tested
     offline. Nothing Claude-owned is open for v1.
 
+11. **Round 2, the user's own request (2026-12-05, after v1 shipped as v0.2.220): "Allow me to erase logs without
+    turning off the feature. Find a way to capture page titles and full urls."**
+    - "Erase the log (keep it on)": a new quiet button on `ActivityLogCard`, password-gated like the others, that
+      empties the stored history without touching the password or the master switch. Goes through the running
+      `ActivityVpn`'s own live `ActivityLog.wipe()` rather than deleting the file out from under it — a plain
+      delete would desync `ActivityRecordFile`'s cached file-length (`knownGoodLength`) and corrupt the next row
+      appended after it; this is a real bug avoided, not a hypothetical one.
+    - Titles/full URLs: THE GAP this file flagged back when v1 shipped (network capture cannot read them; HTTPS
+      hides the page) is now closed with option 2 from that same section: a second, browser-reading Accessibility
+      Service. `ActivityEntry` gained optional `title`/`path` fields (both `""` for a plain network-only row,
+      backward-compatible with an on-disk log from before this round — a 4-field line still decodes). New pure
+      class `BrowserPageInfo` (`tools/test/BrowserPageInfoTest.java`, 28 checks) finds the url bar node by its
+      resource id (`:id/url_bar`, Chrome's own stable id, matched by suffix so any Chrome channel or another
+      browser that happens to use the same id works too) at any depth, capped on BOTH depth and total nodes
+      visited — a real web page's own accessibility tree can expose thousands of nodes and each one is its own
+      Binder round-trip into the browser's process, so a wide tree costs exactly as much as a deep one and this
+      may run on a low-RAM Go tablet; reads the title from a `TYPE_WINDOW_STATE_CHANGED` event's own announced
+      text (how a browser tells a screen reader a page finished loading); turns whatever text was found into a
+      best-effort domain, refusing to guess on text with no dot (Chrome's empty-omnibox placeholder has none).
+      New Android service `ActivityTitleAccess` feeds all this into the SAME `ActivityLog` the network capture
+      writes to — restricted, in `res/xml/activity_title_access.xml`, to a short list of known browser packages
+      (Android itself then delivers it no other app's events at all), listening for `typeWindowStateChanged`
+      ONLY, never `typeWindowContentChanged` (fires on every scroll/DOM update — the wrong trade for this
+      tablet). New `Cfg.activityTitlesWanted` is the user's own separate "yes, do this" inside the app, off by
+      default; the card's new toggle prompts the user to also switch the service on in Android's own
+      Accessibility settings (same `AccessPrompt`-style flow `FloatingPhoneAccess` already uses) rather than ever
+      doing that for them. Even with both on, a row is only ever written while the Activity Log itself is on and
+      holds its own resident key — same gate the network capture obeys, so the password and the key still never
+      cross into this path either. `ActivityLogView`'s rows now show the title/full URL when present, read
+      exactly as before when not. `tools/test.sh` green (new: `ActivityEntryTest`'s title/path cases,
+      `BrowserPageInfoTest`, `ActivityTitleAccessConfigTest`), `./gradlew assembleRelease` OK.
+    - `NOT RUN ON A DEVICE`, and said plainly rather than oversold: what a browser's url bar node actually exposes
+      to accessibility — the real full address, or an elided, domain-only form some Chrome versions show at rest
+      — is the browser's own choice; this reads whatever is there. Best-effort, Chrome-primary, exactly as this
+      file's own "THE GAP" section recommended when the choice to defer it was made.
+
 ## Next (in order)
 1. **Branch note — DONE, closed.** `claude/network-traffic-logger-lb99p8` had no GitHub run at all (a `claude/*`
    name the pipeline didn't know). The user said "Fix it" (2026-12-05): applied
@@ -383,12 +419,18 @@ point 7. `TrafficSniffer`
    since the merged commit's `[no-release]` tag had suppressed one. Result: **v0.2.220 is live**
    (https://github.com/tjshea90/LinkMeter/releases/tag/v0.2.220), containing all of Activity Log v1 plus the CI
    fix. `tools/pending/` deleted (its patch is merged). Nothing left to flag about this branch.
-2. **Now the real gate: a device report.** v0.2.220 has never run outside this sandbox. Wait for the user to
-   install it on the phone and tablet and try Activity Log for real (password/switch, the VPN capture, the sync
-   routes, the viewer — the testing ask is already in `docs/USER_GUIDE.md` section 5, "Round of 2026-12-05");
-   confirm the viewer's polling is not too heavy on the Go tablet, and that the dialog's layout actually looks
-   right (built from the app's own existing UI idioms but never rendered on a real screen outside the Robolectric
-   preview suite). WHAT THE DEVICES SHOW OUTRANKS EVERYTHING ELSE HERE.
-3. Titles/specific URLs (the capability this v1 deliberately left out, see "THE GAP" above) were deferred to a
-   later round by the user's own answer ("domain-level v1 first"). Ask before starting that round, or wait for a
-   device report on v1 first — not decided which.
+2. **Round 2 (erase-while-on, titles/URLs) is written and tested offline (point 11 above); not yet released.**
+   Still to do before it ships: run `tools/preview.sh` (the Robolectric UI suite) to confirm the card's two new
+   rows (the "Erase the log" button, the titles toggle) render without breaking anything else on the Settings/
+   Phone tab, then checkpoint. The last round's own checkpoint pattern applies: `NO_RELEASE=1` for each coherent
+   layer, a plain `tools/checkpoint.sh` only for the closing save (which publishes a release this time, since
+   there is no `.github/`-touching change to hold it back — unlike the branch-fix round).
+3. **The real gate, for BOTH rounds at once: a device report.** Nothing in this feature, v1 or round 2, has run
+   outside this sandbox. Once round 2 ships, give the user ONE combined testing ask (not two separate rounds of
+   "please go test it") covering: password/switch, the VPN capture, erase-while-on, the sync routes, the viewer,
+   and — the new, genuinely uncertain part — whether Android's Accessibility settings actually show
+   "LinkMeter Activity Log (page titles and URLs)", whether switching it on actually works, and critically,
+   WHAT THE OMNIBOX TEXT Chrome's own accessibility node actually contains on a real device (the full address, or
+   just the domain) — this file's own "THE GAP" section and `ActivityTitleAccess`'s class doc both say this is
+   genuinely unknown without a real device, not a confidence gap to paper over. WHAT THE DEVICES SHOW OUTRANKS
+   EVERYTHING ELSE HERE.

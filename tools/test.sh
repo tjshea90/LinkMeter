@@ -163,6 +163,9 @@ java -cp "$out" com.tj.linkmeter.A11yOffRulesTest || fail=1
 echo "== The floating phone's accessibility configuration (AccessConfigTest: it asks for no events and declares no feedback type, so Android lists it to no other app and Compose apps skip their screen-reader work; a service that asks for events must declare a feedback type or the system delivers none)"
 javac -proc:none -encoding UTF-8 -d "$out" tools/test/AccessConfigTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.AccessConfigTest || fail=1
+echo "== Activity Log's own accessibility configuration (ActivityTitleAccessConfigTest: the opposite shape on purpose -- reads window content, asks for typeWindowStateChanged only (never the noisy typeWindowContentChanged), declares a feedback type, restricted to a browser package list)"
+javac -proc:none -encoding UTF-8 -d "$out" tools/test/ActivityTitleAccessConfigTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.ActivityTitleAccessConfigTest || fail=1
 echo "== Fast Wi-Fi's ready sockets (SocketPool: made ahead on a helper, handed out without waiting, never more than its size, a failing or slow maker never wedges or delays it, close() closes everything and nothing is made after it)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/SocketPool.java tools/test/SocketPoolTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.SocketPoolTest || fail=1
@@ -198,6 +201,9 @@ java -cp "$out" com.tj.linkmeter.TrafficSnifferTest || fail=1
 echo "== Activity Log entry format (ActivityEntry: encode/decode round-trips, a stray tab or newline in the app name is cleaned instead of corrupting the host field, too few fields/non-numeric when or port/empty/random binary all fail as an IOException, never a crash)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/ActivityEntry.java tools/test/ActivityEntryTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.ActivityEntryTest || fail=1
+echo "== Activity Log, titles/URLs (BrowserPageInfo: finds the url bar by resource id at any depth, text over contentDescription, nothing past the depth guard, titleFromEventText's joining and null/empty handling, hostOf's scheme/no-scheme/port/placeholder/bad-input cases)"
+javac -proc:none -encoding UTF-8 -d "$out" $FM/BrowserPageInfo.java tools/test/BrowserPageInfoTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.BrowserPageInfoTest || fail=1
 echo "== Activity Log append-only file (ActivityRecordFile: records come back in the order they were appended, a half-written tail from a crash is excluded from reading and dropped by the next append, that drop happens once per object even on a brand new object's very first append, a bogus huge length stops reading cleanly, replaceAll holds exactly what it is given, wipe really removes the file)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/ActivityRecordFile.java tools/test/ActivityRecordFileTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.ActivityRecordFileTest || fail=1

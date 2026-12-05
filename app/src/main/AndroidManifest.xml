@@ -189,6 +189,23 @@
                 android:resource="@xml/floating_phone_access" />
         </service>
 
+        <!-- Both devices: the Activity Log's browser-reading round (ActivityTitleAccess, docs/ACTIVITY_LOG.md). Off until
+             the user BOTH switches it on here AND turns it on inside the Activity Log card itself; restricted, in
+             res/xml/activity_title_access.xml, to the browser packages listed there: Android delivers it no other app's
+             events at all. Only the system may bind it. -->
+        <service
+            android:name=".ActivityTitleAccess"
+            android:exported="true"
+            android:label="@string/activity_title_access_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/activity_title_access" />
+        </service>
+
         <!-- Tablet: the quick settings tile that switches Fast Wi-Fi on and off. Only the system may bind it. -->
         <service
             android:name=".FastTile"

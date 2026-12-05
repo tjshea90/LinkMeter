@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Activity Log's browser-reading round (docs/plan/progress/network-activity-log.md "THE GAP"; ActivityTitleAccess,
+     BrowserPageInfo): reads a page's title and full address while a supported browser is in the foreground, on top of the
+     plain domain the network-level capture already records. canRetrieveWindowContent is needed to read the url bar's own
+     node at all. packageNames restricts this to the browsers listed below: Android never delivers an event from any other
+     app to this service, so that limit is enforced before any event reaches it, not by this service's own code.
+     accessibilityEventTypes asks for typeWindowStateChanged ONLY (how a browser announces a page finished loading), NOT
+     typeWindowContentChanged, which fires on every scroll and DOM update and would cost far more than a once per navigation
+     check on a low-RAM Go tablet, for no real gain. A service that asks for events must declare a feedbackType or Android
+     delivers none at all (tools/test/AccessConfigTest.java checks this for FloatingPhoneAccess; the same rule applies
+     here, the other way around, since this service DOES want its one event type). -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:canRetrieveWindowContent="true"
+    android:packageNames="com.android.chrome,com.chrome.beta,com.chrome.dev,com.chrome.canary,org.mozilla.firefox,org.mozilla.focus,com.microsoft.emmx,com.brave.browser,com.opera.browser,com.opera.mini.native,com.sec.android.app.sbrowser,com.duckduckgo.mobile.android"
+    android:description="@string/activity_title_access_description"
+    android:notificationTimeout="100" />

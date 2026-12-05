@@ -36,6 +36,13 @@ most of the web is HTTPS. The user chose (2026-12-05) to ship this domain-level 
 possible later round using a separate, browser-reading Accessibility Service (foreground-browser-only, best-effort,
 most reliable on Chrome) — see `docs/plan/progress/network-activity-log.md` for the full design and the trade-off.
 
+That later round is now built: `ActivityTitleAccess`, a second accessibility service, reads a supported browser's own
+address bar and announced page title while it is in the foreground, and records them alongside the plain domain
+(the "Also capture page titles and full URLs" toggle in the card, separate from the master switch, off by default).
+It cannot read any other app's screen (Android restricts which packages it even hears from, see "Files" below), and
+what the url bar's text actually contains — the real full address or an elided, domain-only form — is the browser's
+own choice and version-dependent, not something this can promise beyond what a real device turns out to show.
+
 ## Status (2026-12-05)
 
 Built and tested, on both devices: the password/master-switch lifecycle, hostname sniffing, the log's own
@@ -91,8 +98,30 @@ for is written; what is left is trying it on a real phone and tablet and the use
   devices is not).
 - `ActivityLogView` (the viewer): a "View the log" button on the card, once unlocked, opens a full-size screen
   with "This device" (read locally, a key this unlock derived) and "the other device" (`RemoteActivity`, polled
-  near-real-time), newest rows first. `NOT RUN ON A DEVICE` (the dialog itself; the wire protocol it uses is
-  already proven).
+  near-real-time), newest rows first; a row with a title/full URL shows them, a plain domain-only row reads exactly
+  as it always has. `NOT RUN ON A DEVICE` (the dialog itself; the wire protocol it uses is already proven).
+- "Erase the log (keep it on)" (`ActivityLogCard`): password-gated like every other button here, but touches only
+  the stored history — the password and the master switch are left exactly as they were. Goes through the running
+  `ActivityVpn`'s own live `ActivityLog.wipe()` rather than deleting the file, so a running capture engine's cached
+  file-length never desyncs (see that method's own class comment for why a plain delete would be a real bug here).
+- `ActivityEntry`/`BrowserPageInfo`/`ActivityTitleAccess` (titles/URLs round, closes the gap above): `ActivityEntry`
+  gained optional `title`/`path` fields (both `""` for every network-only row, which is backward-compatible with an
+  on-disk log written before this round — a 4-field line still decodes). `BrowserPageInfo` (pure) finds the url bar
+  node by its resource id at any depth, with a hard cap on both depth AND total nodes visited (not just depth: a
+  real web page's accessibility tree can expose thousands of nodes, and each one looked at is its own Binder round-
+  trip into the browser's process — a wide tree costs exactly as much as a deep one, and this may run on a low-RAM
+  Go tablet), reads the page title from a `TYPE_WINDOW_STATE_CHANGED` event's own announced text (how a browser
+  tells a screen reader a page finished loading), and turns whatever text was found into a best-effort domain.
+  `ActivityTitleAccess` (Android, a second accessibility service, `res/xml/activity_title_access.xml`) feeds that
+  into the SAME `ActivityLog` the network capture writes to, restricted by Android itself to a short list of known
+  browser packages, and listens for `typeWindowStateChanged` only — never `typeWindowContentChanged`, which fires
+  on every scroll and DOM update and would cost far more for no real gain. Off by default, same rule as everything
+  else here: the user must BOTH switch it on in Android's own Accessibility settings AND turn on the card's own
+  "Also capture page titles and full URLs" toggle (`Cfg.activityTitlesWanted`); even then it only ever writes while
+  the Activity Log itself is on and holds its own resident key, same gate the network capture obeys. `NOT RUN ON A
+  DEVICE`: what a browser's url bar node actually exposes to accessibility — the real full address, or an elided,
+  domain-only form — is the browser's own choice and version-dependent; this reads whatever is there, promising
+  nothing more than a real device can show.
 
 **Not built on a device yet.** Everything the design called for is written and tested offline; nothing in
 `docs/USER_GUIDE.md` points here yet, on purpose, until it has actually run on a phone and a tablet.
@@ -101,13 +130,14 @@ for is written; what is left is trying it on a real phone and tablet and the use
 
 Pure (tested by `tools/test.sh`): `ActivityCrypto`, `ActivityLock`, `TrafficSniffer`, `ActivityEntry`,
 `ActivityRecordFile`, `ActivityLog`, `ActivityCaptureRules`, `ActivityStack`, `ActivityApi`, `ActivityJson`,
-`RemoteActivity`.
+`RemoteActivity`, `BrowserPageInfo`.
 Android (built by `./gradlew assembleRelease`; not yet exercised on a device): `ActivityLogCard`,
-`ActivityLogView`, `ActivityVpn`, `ActivityService`; the card is added from `SettingsTab.buildActivityLog`
-(tablet) and `PhoneTab.buildActivityLog` (phone).
+`ActivityLogView`, `ActivityVpn`, `ActivityService`, `ActivityTitleAccess` (`res/xml/activity_title_access.xml`); the
+card is added from `SettingsTab.buildActivityLog` (tablet) and `PhoneTab.buildActivityLog` (phone).
 Tests: `tools/test/ActivityCryptoTest.java`, `tools/test/ActivityLockTest.java`,
 `tools/test/TrafficSnifferTest.java`, `tools/test/ActivityEntryTest.java`, `tools/test/ActivityRecordFileTest.java`,
 `tools/test/ActivityLogTest.java`, `tools/test/ActivityCaptureRulesTest.java`, `tools/test/ActivityApiTest.java`,
+`tools/test/BrowserPageInfoTest.java`, `tools/test/ActivityTitleAccessConfigTest.java`,
 plus the real end-to-end test `tools/test/ActivityE2E.java` (run by `tools/activity_e2e.sh`, not by
 `tools/test.sh` — it needs root and `/dev/net/tun`, same as `tools/fast_e2e.sh`).
 Design/plan notes: `docs/plan/progress/network-activity-log.md` (read with

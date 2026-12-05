@@ -2,7 +2,9 @@ package com.tj.linkmeter;
 
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.Intent;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -22,10 +24,11 @@ import javax.crypto.SecretKey;
  * password, never the device's screen lock, see {@link ActivityCrypto}/{@link ActivityLock}) on turning it on OR
  * off, on changing the password, and on erasing it.
  *
- * <p>v1 is domain-level only: when the capture engine exists it will record which domain, which app and when, not
- * page titles or specific pages (that needs a separate mechanism, a later round). THIS CLASS is only the
- * password/switch lifecycle; there is no log viewer and no capture engine yet, so turning the switch on currently
- * does nothing but remember that it is on (the next round makes it actually watch the network).
+ * <p>The master switch always gets the plain domain/app/time rows, from network-level capture ({@link ActivityVpn}),
+ * regardless of browser or mode. A second, independent toggle ({@link Cfg#activityTitlesWanted}) opts into also
+ * recording a page's own title and full address, best-effort, via a browser-reading Accessibility Service ({@link
+ * ActivityTitleAccess}/{@link BrowserPageInfo}) that stays off until the user switches it on in Android's own
+ * Accessibility settings too — never silently, same rule as everything else this card gates.
  */
 final class ActivityLogCard {
     /** A password shorter than this is refused outright (it is a local vault's own password, not an account's: kept simple). */
@@ -37,6 +40,8 @@ final class ActivityLogCard {
     final LinearLayout view;
     private final Ui.Toggle toggle;
     private final TextView state;
+    private final Ui.Toggle titlesToggle;
+    private final TextView titlesHint;
     private final Button changeBtn;
     private final Button resetBtn;
     private final Button resumeBtn;
@@ -49,12 +54,18 @@ final class ActivityLogCard {
                 "Keeps your own log, on this device, of the sites it visits: the domain and which app, not full pages or pictures. "
                         + "Works the same under any browser or mode, including private/incognito, because it watches the network itself "
                         + "rather than any one browser. Off until you make a password here; that password — not this device's screen "
-                        + "lock — is needed to turn it on or off, or to see what was logged. For now it records only the domain, the "
-                        + "app and the time; page titles and specific pages are not yet built (see HANDOFF.md).");
+                        + "lock — is needed to turn it on or off, or to see what was logged. Optionally, with a supported browser "
+                        + "(Chrome works best) and Android's own Accessibility turned on for it, it can also record the page's title "
+                        + "and full address, not just the domain — below, once a password is made.");
         toggle = new Ui.Toggle(act, "Keep an Activity Log on this device", "", Cfg.activityLogOn(act), (b, want) -> onToggle(want));
         view.addView(toggle.view, Ui.lp(act, 6));
         state = Ui.hint(act, "");
         view.addView(state, Ui.lp(act, 4));
+        titlesToggle = new Ui.Toggle(act, "Also capture page titles and full URLs (Chrome, best effort)", "",
+                Cfg.activityTitlesWanted(act), (b, want) -> onTitlesToggle(want));
+        view.addView(titlesToggle.view, Ui.lp(act, 6));
+        titlesHint = Ui.hint(act, "");
+        view.addView(titlesHint, Ui.lp(act, 4));
         resumeBtn = Ui.quiet(act, "Resume with your password", v -> resume());
         view.addView(resumeBtn, Ui.lp(act, 8));
         viewBtn = Ui.quiet(act, "View the log", v -> viewLog());
@@ -87,6 +98,16 @@ final class ActivityLogCard {
         changeBtn.setVisibility(passwordSet ? View.VISIBLE : View.GONE);
         eraseBtn.setVisibility(passwordSet ? View.VISIBLE : View.GONE);
         resetBtn.setVisibility(passwordSet ? View.VISIBLE : View.GONE);
+
+        boolean titlesWanted = Cfg.activityTitlesWanted(act);
+        titlesToggle.show(titlesWanted, (b, want) -> onTitlesToggle(want));
+        titlesToggle.view.setVisibility(passwordSet ? View.VISIBLE : View.GONE);
+        titlesHint.setVisibility(passwordSet ? View.VISIBLE : View.GONE);
+        titlesHint.setText(!titlesWanted ? "Off: only the plain domain, app and time are recorded."
+                : ActivityTitleAccess.connected()
+                        ? "On: also records the page title and full address while a supported browser is open on screen."
+                        : "Wanted, but Android's Accessibility service for this is not switched on yet. Press the toggle "
+                                + "again, or open Accessibility settings yourself, to finish turning it on.");
     }
 
     /** Opens the viewer: this device's own rows read locally (a key derived here, never the running service's
@@ -162,6 +183,45 @@ final class ActivityLogCard {
             }
             paintSoon();
         });
+    }
+
+    /** The user's own "yes, do this" for the browser-reading round ({@link ActivityTitleAccess}), separate from
+     * Android's own "is the service switched on" (never flips that for them: the same rule {@link FloatingPhoneAccess}
+     * follows). Turning this off only ever touches this flag — Android's Accessibility service, if the user left it
+     * switched on, keeps running (idle: nothing is read without this flag) until they switch it off there too, which
+     * this says plainly rather than leaving them to guess why nothing changed in Settings. */
+    private void onTitlesToggle(boolean want) {
+        Cfg.setActivityTitlesWanted(act, want);
+        if (want) {
+            if (!ActivityTitleAccess.connected()) {
+                promptForTitlesAccess();
+            }
+        } else {
+            Toast.makeText(act, "Turned off here. To also stop Android's Accessibility service itself, switch off "
+                    + "\"LinkMeter Activity Log (page titles and URLs)\" in Accessibility settings.", Toast.LENGTH_LONG).show();
+        }
+        paint();
+    }
+
+    private void promptForTitlesAccess() {
+        new AlertDialog.Builder(act).setTitle("Page titles and URLs need Accessibility")
+                .setMessage("LinkMeter keeps Accessibility off until you switch it on yourself. Once on, it reads only the "
+                        + "address bar and the announced page title of a supported browser (Chrome works best) while it is "
+                        + "open on screen — never any other app, and nothing is written anywhere unless this toggle is "
+                        + "also on and the Activity Log itself is on and unlocked.\n\nPress “Open Accessibility "
+                        + "settings”, open “LinkMeter Activity Log (page titles and URLs)”, switch it on and "
+                        + "allow it, then come back.")
+                .setPositiveButton("Open Accessibility settings", (d, i) -> openAccessibilitySettings())
+                .setNegativeButton("Not now", null)
+                .show();
+    }
+
+    private void openAccessibilitySettings() {
+        try {
+            act.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        } catch (RuntimeException e) {
+            Toast.makeText(act, "Open Settings > Accessibility > LinkMeter Activity Log (page titles and URLs).", Toast.LENGTH_LONG).show();
+        }
     }
 
     /** The switch already says on, but the service holds no key (LinkMeter was restarted since it last ran):
