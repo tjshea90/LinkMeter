@@ -1,0 +1,1274 @@
+package com.tj.linkmeter;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.StandardSocketOptions;
+import java.nio.ByteBuffer;
+import java.nio.channels.ClosedSelectorException;
+import java.nio.channels.DatagramChannel;
+import java.nio.channels.SelectionKey;
+import java.nio.channels.Selector;
+import java.nio.channels.SocketChannel;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.locks.LockSupport;
+
+/**
+ * No Android in here (tested on a REAL Linux tun device by tools/activity_e2e.sh / tools/test/ActivityE2E.java, the same way
+ * TunStack is proven by tools/fast_e2e.sh). Each device's own Activity Log VPN engine (docs/plan/progress/network-activity-log.md,
+ * "Next" point 1): every app's TCP and UDP traffic that reaches this VPN is relayed straight to its REAL destination (a
+ * protect()ed socket opened directly to it, never to any relay — unlike Fast Wi-Fi, there is no second device in this loop), and
+ * the first bytes of a captured port's TCP connection (80 and 443; see {@link ActivityCaptureRules}) are also fed to
+ * {@link TrafficSniffer}, reported through {@link Sink} once a hostname is found. A connection on any OTHER port, and every UDP
+ * datagram (DNS included — dropping it would break DNS, i.e. break the internet, exactly what this whole design exists to avoid),
+ * gets the exact same relay treatment MINUS the sniffing step: a bug in the sniffing/buffering code (the only genuinely new code
+ * here) therefore cannot affect a connection that never enters that code path at all.
+ *
+ * Modeled on {@link TunStack}'s SHAPE (one Conn per flow, states, a selector-driven single engine thread, timers, flow-controlled
+ * ring buffers both ways) because being a believable TCP peer to the app's own kernel TCP stack on the tun side is the same
+ * problem either way. Everything relay-specific is dropped on purpose: {@code FastProto}'s framing (there is no "hello" to send —
+ * a direct connection to the real destination needs no header at all, plain bytes from the first byte), the "known servers,
+ * answer the SYN early" optimization (there is no second hop whose latency is worth hiding), {@code KnownServers}, QUIC-blocking
+ * and DNS-interception (this engine is not clever about DNS/QUIC: it just relays UDP plainly, see above).
+ *
+ * Two threads: one blocks reading the interface and hands packets over; ONE thread does everything else (all state lives there,
+ * no locks), sleeping in the selector when nothing happens. No timer runs while the engine is idle.
+ */
+final class ActivityStack {
+    /** The VPN interface: one whole packet per read and per write. read blocks; it returns -1 once the interface is closed. */
+    interface Tun {
+        int read(byte[] b, int off, int len) throws IOException;
+
+        void write(byte[] b, int off, int len) throws IOException;
+    }
+
+    /** How the engine reaches the real internet. Called on the engine's thread. */
+    interface Link {
+        /** A new TCP socket that will not go through the VPN itself (protected), not connected yet. */
+        SocketChannel tcp() throws IOException;
+
+        /** A new UDP socket the same way. */
+        DatagramChannel udp() throws IOException;
+    }
+
+    /** Called on the engine's thread: return at once. */
+    interface Events {
+        /** The engine stopped by itself (the interface closed, or a fault): the VPN must not stay up without it. */
+        void stopped();
+    }
+
+    /** A captured-port TCP connection's hostname was found. localPort: the app's own source port on the tun interface (what
+     * ConnectivityManager.getConnectionOwnerUid needs for per-app attribution — the caller's job, done right away while it is
+     * still fresh, not this engine's). destIp/destPort: where the connection was going. host: what TrafficSniffer found. */
+    interface Sink {
+        void sniffed(int localPort, int destIp, int destPort, String host);
+    }
+
+    // ------------------------------------------------------------------------------------------- tuning
+
+    static final int MTU = 10000;
+    /** This device's own Activity Log VPN subnet: never shared with Fast Wi-Fi's (10.111.222.x) even though the two can never
+     * both be the active VPN at once (Android allows only one), just to keep the two engines' addresses obviously distinct. */
+    static final int VPN_ADDR = 0x0A6FDF02; // 10.111.223.2
+    static final int VPN_PREFIX = 24;
+    static final int MSS = MTU - Ip4.TCP_HDR;
+    static final int OUR_WS = 5;
+    static final int UP_MAX = 256 * 1024;
+    static final int DOWN_MAX = 256 * 1024;
+    static final long BUDGET = 24L * 1024 * 1024;
+    static final int MAX_CONNS = 1024;
+    static final int MAX_UDP_FLOWS = 512;
+    /** Direct connect, no second hop: a short timeout is enough (contrast TunStack's 25s, which also waits on a relay). */
+    static final long CONNECT_MS = 10_000L;
+    static final int RTO_MIN = 300;
+    static final int RTO_MAX = 4_000;
+    static final int MAX_RETRIES = 10;
+    static final long IDLE_MS = 2L * 60 * 60 * 1000;
+    static final int SLOTS = 64;
+    /** A UDP flow with no traffic either way for this long is torn down (ActivityCaptureRules.FLOW_IDLE_TIMEOUT_MS is for the
+     * TCP sniff decision; this engine checks UDP flows for staleness this often at most, whether or not anything else is due). */
+    static final long UDP_SWEEP_MS = 30_000L;
+
+    private static final int CONNECTING = 0;
+    private static final int SYN_RCVD = 1;
+    private static final int OPEN = 2;
+    private static final int CLOSED = 3;
+
+    private static final int T_NONE = 0;
+    private static final int T_CONNECT = 1;
+    private static final int T_SYNACK = 2;
+    private static final int T_RTX = 3;
+    private static final int T_PERSIST = 4;
+    private static final int T_IDLE = 5;
+
+    private final Tun tun;
+    private final Link link;
+    private final Events events;
+    private final Sink sink;
+    private final Selector selector;
+    private final SecureRandom random = new SecureRandom();
+    private final Map<Long, Conn> conns = new HashMap<>();
+    private final Map<Long, UdpFlow> udpFlows = new HashMap<>();
+    private final List<Conn> ackList = new ArrayList<>();
+    private final Ip4.Pkt pkt = new Ip4.Pkt();
+
+    private final byte[] out = new byte[MTU + 64];
+    private final ByteBuffer udpIn = ByteBuffer.allocate(65536);
+
+    private final byte[][] slots = new byte[SLOTS][];
+    private final ByteBuffer[] slotBB = new ByteBuffer[SLOTS];
+    private final int[] slotLen = new int[SLOTS];
+    private volatile int inHead;
+    private volatile int inTail;
+    private volatile boolean sleeping;
+    private volatile boolean running;
+    private volatile boolean asked;
+    private long nextTimer = Long.MAX_VALUE;
+    private long allocated;
+    private Thread reader;
+    private Thread loop;
+
+    /** Counters for the screen (read from other threads; only the engine writes them). */
+    volatile long tcpUp;
+    volatile long tcpDown;
+    volatile long udpUp;
+    volatile long udpDown;
+    volatile int open;
+    volatile long opened;
+    volatile long refused;
+    volatile long dropped;
+
+    ActivityStack(Tun tun, Link link, Events events, Sink sink) throws IOException {
+        this.tun = tun;
+        this.link = link;
+        this.events = events;
+        this.sink = sink;
+        this.selector = Selector.open();
+        for (int i = 0; i < SLOTS; i++) {
+            slots[i] = new byte[MTU + 64];
+            slotBB[i] = ByteBuffer.wrap(slots[i]);
+        }
+    }
+
+    synchronized void start() {
+        if (running) {
+            return;
+        }
+        running = true;
+        loop = new Thread(this::runLoop, "activity-engine");
+        reader = new Thread(this::runReader, "activity-tun");
+        loop.start();
+        reader.start();
+    }
+
+    /** Stops both threads soon; every open connection is closed (the apps' connections end with the VPN). */
+    void stop() {
+        asked = true;
+        running = false;
+        try {
+            selector.wakeup();
+        } catch (RuntimeException ignored) {
+            // already closed
+        }
+    }
+
+    boolean running() {
+        return running;
+    }
+
+    /** Waits up to ms for the engine thread to end (for tests and for the service's clean stop). */
+    void join(long ms) throws InterruptedException {
+        Thread t = loop;
+        if (t != null) {
+            t.join(ms);
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------- the reader thread
+
+    private void runReader() {
+        try {
+            while (running) {
+                int t = inTail;
+                while (t - inHead >= SLOTS) {
+                    if (!running) {
+                        return;
+                    }
+                    LockSupport.parkNanos(200_000L); // the engine is behind: wait (the apps' TCP slows down by itself)
+                }
+                int s = t % SLOTS;
+                int n = tun.read(slots[s], 0, slots[s].length);
+                if (n < 0) {
+                    break; // the interface was closed
+                }
+                if (n == 0) {
+                    continue;
+                }
+                slotLen[s] = n;
+                inTail = t + 1;
+                if (sleeping) {
+                    selector.wakeup();
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            // the interface is gone: the engine stops with it
+        }
+        running = false;
+        try {
+            selector.wakeup();
+        } catch (RuntimeException ignored) {
+            // closed
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------- the engine thread
+
+    private void runLoop() {
+        try {
+            while (running) {
+                long now = System.currentTimeMillis();
+                long wait = nextTimer == Long.MAX_VALUE ? 0 : Math.max(1, nextTimer - now);
+                if (!udpFlows.isEmpty() && (wait == 0 || wait > UDP_SWEEP_MS)) {
+                    wait = UDP_SWEEP_MS;
+                }
+                sleeping = true;
+                if (inHead == inTail) {
+                    if (wait == 0) {
+                        selector.select();
+                    } else {
+                        selector.select(wait);
+                    }
+                } else {
+                    selector.selectNow();
+                }
+                sleeping = false;
+                drainInbox();
+                Iterator<SelectionKey> it = selector.selectedKeys().iterator();
+                while (it.hasNext()) {
+                    SelectionKey k = it.next();
+                    it.remove();
+                    Object a = k.attachment();
+                    if (a instanceof Conn) {
+                        event((Conn) a, k);
+                    } else if (a instanceof UdpFlow) {
+                        udpEvent((UdpFlow) a, k);
+                    }
+                }
+                now = System.currentTimeMillis();
+                timers(now);
+                sweepUdp(now);
+                flushAcks();
+            }
+        } catch (IOException | ClosedSelectorException e) {
+            // the selector broke: stop
+        } catch (RuntimeException e) {
+            // a bug must not leave the device without internet and without a word: stop, the service sees it and says so
+        } finally {
+            running = false;
+            closeAll();
+            if (!asked) {
+                events.stopped();
+            }
+        }
+    }
+
+    private void drainInbox() {
+        int h = inHead;
+        int t = inTail;
+        while (h != t) {
+            int s = h % SLOTS;
+            packet(s, slots[s], slotLen[s]);
+            h++;
+            inHead = h;
+            if (h == t) {
+                t = inTail;
+            }
+        }
+    }
+
+    private void packet(int slot, byte[] b, int n) {
+        Ip4.Pkt p = pkt;
+        if (!Ip4.parse(b, 0, n, p) || p.src != VPN_ADDR) {
+            dropped++;
+            return;
+        }
+        if (p.fragment) {
+            dropped++; // a fragment: apps do not send them through a 10,000-byte interface; the sender's own timers will notice
+            return;
+        }
+        if (p.proto == Ip4.TCP) {
+            tcp(p, slotBB[slot]);
+        } else if (p.proto == Ip4.UDP) {
+            udp(p);
+        } else {
+            dropped++; // ping and the rest: not carried
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------- TCP: one connection
+
+    private final class Conn {
+        final long id;
+        final int sport;
+        final int dst;
+        final int dport;
+        SocketChannel ch;
+        SelectionKey sk;
+        int state = CONNECTING;
+        // from the app (to the destination)
+        int rcvNxt;
+        final Ring up = new Ring(UP_MAX);
+        boolean appFin;
+        boolean upShut;
+        int ourWs;
+        /** The right edge of the window in our last ACK: a window update is sent when it can move on a good deal. */
+        int advEdge;
+        boolean ackNow;
+        boolean inAckList;
+        // to the app (from the destination)
+        int iss;
+        int sndUna;
+        int sndNxt;
+        int appWnd;
+        int appWs;
+        int appMss;
+        final Ring down = new Ring(DOWN_MAX);
+        boolean destEof;
+        boolean finSent;
+        boolean finAcked;
+        int dupAcks;
+        long connectBy;
+        // the one timer
+        long timerAt;
+        int timerKind;
+        int rto = RTO_MIN;
+        int retries;
+        long lastSeen;
+        // sniffing (only ever allocated for a captured port; null once decided, so a long-lived connection does not keep it)
+        byte[] sniffBuf;
+        int sniffLen;
+        boolean sniffDone;
+
+        Conn(long id, int sport, int dst, int dport) {
+            this.id = id;
+            this.sport = sport;
+            this.dst = dst;
+            this.dport = dport;
+        }
+
+        /** The window we offer the app, in bytes. */
+        int window() {
+            return up.room();
+        }
+
+        /** Bytes after sndNxt that are waiting in down (sent ones are kept until the app acknowledges them). */
+        int unsent() {
+            return down.size() - (sndNxt - sndUna - (finSent ? 1 : 0));
+        }
+    }
+
+    private static long id(int sport, int dst, int dport) {
+        return ((long) sport << 48) | ((dst & 0xFFFFFFFFL) << 16) | dport;
+    }
+
+    private static boolean after(int a, int b) {
+        return a - b > 0;
+    }
+
+    private void tcp(Ip4.Pkt p, ByteBuffer bb) {
+        long id = id(p.sport, p.dst, p.dport);
+        Conn c = conns.get(id);
+        if (c == null) {
+            if ((p.flags & (Ip4.SYN | Ip4.ACK | Ip4.RST | Ip4.FIN)) == Ip4.SYN) {
+                open(id, p);
+            } else if ((p.flags & Ip4.RST) == 0) {
+                rstFor(p); // a connection we do not know (it ended, or the VPN restarted): tell the app at once
+            }
+            return;
+        }
+        c.lastSeen = System.currentTimeMillis();
+        if ((p.flags & Ip4.RST) != 0) {
+            abort(c, false); // the app gave up: the destination side goes too
+            return;
+        }
+        if (c.state == CONNECTING) {
+            return; // the app repeats its SYN while we are still connecting to the destination
+        }
+        if (c.state == SYN_RCVD) {
+            if ((p.flags & Ip4.SYN) != 0) {
+                if ((p.flags & Ip4.ACK) == 0) {
+                    synAck(c); // our answer was lost: say it again
+                }
+                return;
+            }
+            if ((p.flags & Ip4.ACK) == 0 || p.ack != c.iss + 1) {
+                return;
+            }
+            c.state = OPEN;
+            c.sndUna = c.iss + 1;
+            c.sndNxt = c.iss + 1;
+            c.appWnd = scaled(c, p.window);
+            timer(c, T_IDLE, c.lastSeen + IDLE_MS);
+            interest(c);
+        }
+        if ((p.flags & Ip4.ACK) != 0) {
+            ack(c, p);
+            if (c.state == CLOSED) {
+                return;
+            }
+        }
+        if (p.dataLen > 0 || (p.flags & Ip4.FIN) != 0) {
+            data(c, p, bb);
+        }
+        push(c);
+        finish(c);
+    }
+
+    private int scaled(Conn c, int w) {
+        return c.appWs >= 0 ? w << c.appWs : w;
+    }
+
+    private void open(long id, Ip4.Pkt p) {
+        if (conns.size() >= MAX_CONNS) {
+            refused++;
+            rstFor(p);
+            return;
+        }
+        Conn c = new Conn(id, p.sport, p.dst, p.dport);
+        c.rcvNxt = p.seq + 1;
+        c.appMss = p.mss > 0 ? Math.min(p.mss, MSS) : 536;
+        c.appWs = p.wscale;
+        c.ourWs = p.wscale >= 0 ? OUR_WS : -1;
+        c.appWnd = p.window;
+        c.iss = random.nextInt();
+        c.sndUna = c.iss;
+        c.sndNxt = c.iss;
+        c.lastSeen = System.currentTimeMillis();
+        if (ActivityCaptureRules.capturedPort(p.dport)) {
+            c.sniffBuf = new byte[ActivityCaptureRules.MAX_SNIFF_BYTES];
+        } else {
+            c.sniffDone = true; // never sniffed: this port is relayed exactly the same way, just without that extra step
+        }
+        try {
+            SocketChannel ch = link.tcp();
+            c.ch = ch;
+            ch.configureBlocking(false);
+            ch.setOption(StandardSocketOptions.TCP_NODELAY, true);
+            boolean now = ch.connect(new InetSocketAddress(Ip4.str(p.dst), p.dport));
+            c.sk = ch.register(selector, now ? 0 : SelectionKey.OP_CONNECT, c);
+            conns.put(id, c);
+            open = conns.size();
+            opened++;
+            c.connectBy = c.lastSeen + CONNECT_MS;
+            if (now) {
+                connected(c);
+            } else {
+                timer(c, T_CONNECT, c.connectBy);
+            }
+        } catch (IOException | RuntimeException e) {
+            closeQuietly(c);
+            refused++;
+            rstFor(p);
+        }
+    }
+
+    /** The destination is reached (connect() finished, now or later): answer the app's SYN. */
+    private void connected(Conn c) {
+        c.state = SYN_RCVD;
+        c.sndNxt = c.iss + 1;
+        try {
+            if (c.sk.isValid()) {
+                c.sk.interestOps(0);
+            }
+        } catch (RuntimeException ignored) {
+            // cancelled already
+        }
+        timer(c, T_CONNECT, c.connectBy); // still bounded: a connect() that never calls back must not wait forever either
+        synAck(c);
+    }
+
+    /** Socket readiness for one connection. */
+    private void event(Conn c, SelectionKey k) {
+        try {
+            if (!k.isValid()) {
+                return;
+            }
+            if (k.isConnectable()) {
+                if (!c.ch.finishConnect()) {
+                    return;
+                }
+                connected(c);
+                return;
+            }
+            if (c.state == CONNECTING || c.state == SYN_RCVD) {
+                return; // nothing else to do until the app's own ACK (handled in tcp()) opens the connection
+            }
+            if (k.isWritable()) {
+                flushUp(c);
+            }
+            if (c.state != CLOSED && k.isReadable()) {
+                readDown(c);
+            }
+            if (c.state != CLOSED) {
+                finish(c);
+            }
+        } catch (IOException e) {
+            if (c.state == CONNECTING || c.state == SYN_RCVD) {
+                refuse(c); // could not reach the destination: a reset is the honest answer, as a refusing server would give
+            } else {
+                abort(c, true); // the destination reset the connection: the app gets a reset too
+            }
+        }
+    }
+
+    private void synAck(Conn c) {
+        int w = Math.min(0xFFFF, c.window()); // never scaled in a SYN
+        writeTcp(c, c.iss, Ip4.SYN | Ip4.ACK, w, MSS, c.ourWs, 0);
+        c.advEdge = c.rcvNxt + w;
+        c.ackNow = false;
+        if (c.timerKind != T_SYNACK) {
+            c.rto = RTO_MIN;
+            c.retries = 0;
+        }
+        timer(c, T_SYNACK, System.currentTimeMillis() + c.rto);
+    }
+
+    /** The app acknowledged data (and tells its window). */
+    private void ack(Conn c, Ip4.Pkt p) {
+        int a = p.ack;
+        int wnd = scaled(c, p.window);
+        if (after(a, c.sndNxt)) {
+            want(c); // acknowledges what was never sent: answer with where we are
+            return;
+        }
+        if (after(a, c.sndUna)) {
+            int n = a - c.sndUna;
+            if (c.finSent && a == c.sndNxt) {
+                c.finAcked = true;
+                n--;
+            }
+            c.down.drop(Math.min(n, c.down.size()));
+            c.sndUna = a;
+            c.appWnd = wnd;
+            c.dupAcks = 0;
+            c.retries = 0;
+            c.rto = RTO_MIN;
+            if (c.sndUna == c.sndNxt) {
+                timer(c, T_IDLE, c.lastSeen + IDLE_MS);
+            } else {
+                timer(c, T_RTX, System.currentTimeMillis() + c.rto);
+            }
+            interest(c); // room in down again: read from the destination again
+        } else if (a == c.sndUna) {
+            boolean same = wnd == c.appWnd;
+            c.appWnd = wnd;
+            if (same && p.dataLen == 0 && (p.flags & (Ip4.SYN | Ip4.FIN)) == 0 && c.sndNxt != c.sndUna) {
+                if (++c.dupAcks == 3) {
+                    goBack(c); // a segment was lost on the way into the app: send again from the first unacknowledged byte
+                }
+            }
+            if (c.appWnd > 0 && c.timerKind == T_PERSIST) {
+                timer(c, c.sndNxt == c.sndUna ? T_IDLE : T_RTX, System.currentTimeMillis() + c.rto);
+            }
+        }
+    }
+
+    /** Data (and maybe FIN) from the app. Only the next bytes in order are taken; a gap waits for the app to send them again. */
+    private void data(Conn c, Ip4.Pkt p, ByteBuffer bb) {
+        boolean fin = (p.flags & Ip4.FIN) != 0;
+        if (c.appFin) {
+            want(c); // after its FIN anything is a repeat
+            return;
+        }
+        int skip = c.rcvNxt - p.seq;
+        if (skip < 0) {
+            want(c); // a gap: say again what we expect
+            return;
+        }
+        int len = p.dataLen - skip;
+        if (len < 0 || (len == 0 && !fin)) {
+            want(c); // all of it was here already
+            return;
+        }
+        int off = p.data + skip;
+        if (len > 0 && !c.sniffDone) {
+            sniff(c, p.b, off, len);
+        }
+        int took = 0;
+        if (len > 0) {
+            if (c.up.size() == 0 && c.state == OPEN && !c.upShut) {
+                // nothing waits before it: hand it straight to the destination's socket, keep only what does not fit
+                try {
+                    bb.limit(off + len).position(off);
+                    took = c.ch.write(bb);
+                } catch (IOException e) {
+                    abort(c, true);
+                    return;
+                }
+            }
+            if (took < len) {
+                int rest = Math.min(len - took, c.up.room());
+                int grow = c.up.growthFor(c.up.size() + rest);
+                if (grow > 0 && allocated + grow > BUDGET) {
+                    rest = Math.min(rest, c.up.capacity() - c.up.size()); // over the budget: only what fits now
+                } else if (grow > 0) {
+                    allocated += grow;
+                    c.up.grow(c.up.size() + rest);
+                }
+                took += c.up.put(p.b, off + took, rest);
+            }
+            c.rcvNxt += took;
+            tcpUp += took;
+            if (c.up.size() > 0) {
+                interest(c);
+            }
+        }
+        if (fin && took == len) {
+            c.rcvNxt += 1;
+            c.appFin = true;
+            if (c.up.size() == 0) {
+                shutUp(c);
+            }
+        }
+        want(c);
+    }
+
+    /** Copies up to the sniff cap of the app's own OUTGOING bytes (never more than what really was new and in-order) into a
+     * small per-connection buffer and asks {@link TrafficSniffer} and {@link ActivityCaptureRules} whether a hostname is in
+     * there yet. Purely observational: it never changes what gets relayed or when, only whether a row is ever logged. */
+    private void sniff(Conn c, byte[] b, int off, int len) {
+        int room = c.sniffBuf.length - c.sniffLen;
+        int take = Math.min(len, room);
+        if (take > 0) {
+            System.arraycopy(b, off, c.sniffBuf, c.sniffLen, take);
+            c.sniffLen += take;
+        }
+        String host = ActivityCaptureRules.usesTls(c.dport) ? TrafficSniffer.tlsSni(c.sniffBuf, c.sniffLen)
+                : TrafficSniffer.httpHost(c.sniffBuf, c.sniffLen);
+        ActivityCaptureRules.Outcome outcome = ActivityCaptureRules.decide(c.sniffLen, host);
+        if (outcome == ActivityCaptureRules.Outcome.WAIT_FOR_MORE) {
+            return;
+        }
+        if (outcome == ActivityCaptureRules.Outcome.SNIFFED) {
+            sink.sniffed(c.sport, c.dst, c.dport, host);
+        }
+        c.sniffDone = true;
+        c.sniffBuf = null; // nothing more to check: free it rather than carry it for the rest of the connection's life
+    }
+
+    /** Bytes from the destination into down, then on to the app. */
+    private void readDown(Conn c) throws IOException {
+        for (int i = 0; i < 4 && !c.destEof; i++) {
+            int room = c.down.room();
+            if (room <= 0 || !budgetFor(c.down)) {
+                break;
+            }
+            int r = c.down.fill(c.ch, room);
+            if (r < 0) {
+                c.destEof = true;
+                break;
+            }
+            if (r == 0) {
+                break;
+            }
+        }
+        push(c);
+        interest(c);
+    }
+
+    /** Sends what the app's window allows, then FIN once the destination has closed its side and everything is out. */
+    private void push(Conn c) {
+        if (c.state != OPEN) {
+            return;
+        }
+        int inFlight = c.sndNxt - c.sndUna;
+        int unsent = c.unsent();
+        while (unsent > 0) {
+            int left = c.appWnd - inFlight;
+            if (left <= 0) {
+                if (c.appWnd == 0 && inFlight == 0 && c.timerKind != T_PERSIST) {
+                    timer(c, T_PERSIST, System.currentTimeMillis() + c.rto);
+                }
+                break;
+            }
+            int n = Math.min(Math.min(unsent, c.appMss), left);
+            c.down.get(inFlight, out, Ip4.TCP_HDR, n);
+            writeTcp(c, c.sndNxt, Ip4.ACK | (n == unsent ? Ip4.PSH : 0), advertise(c), -1, -1, n);
+            c.sndNxt += n;
+            inFlight += n;
+            unsent -= n;
+            tcpDown += n;
+        }
+        if (c.destEof && unsent == 0 && !c.finSent) {
+            writeTcp(c, c.sndNxt, Ip4.FIN | Ip4.ACK, advertise(c), -1, -1, 0);
+            c.finSent = true;
+            c.sndNxt += 1;
+            inFlight += 1;
+        }
+        if (inFlight > 0 && c.timerKind != T_RTX && c.timerKind != T_PERSIST) {
+            timer(c, T_RTX, System.currentTimeMillis() + c.rto);
+        }
+    }
+
+    /** Go back to the first byte the app has not acknowledged and send from there again (the FIN too, if it was sent). */
+    private void goBack(Conn c) {
+        c.dupAcks = 0;
+        if (c.finSent && !c.finAcked) {
+            c.finSent = false;
+        }
+        c.sndNxt = c.sndUna;
+        push(c);
+    }
+
+    /** Bytes waiting for the destination: write what its socket takes. */
+    private void flushUp(Conn c) throws IOException {
+        if (c.up.size() > 0 && !c.upShut) {
+            c.up.drain(c.ch);
+        }
+        if (c.up.size() == 0 && c.appFin && !c.upShut) {
+            shutUp(c);
+        }
+        interest(c);
+        // the window may have opened a good deal: tell the app so it sends again
+        int edge = c.rcvNxt + c.window();
+        int moved = edge - c.advEdge;
+        if (moved >= Math.min(2 * c.appMss, UP_MAX / 4) || (c.advEdge == c.rcvNxt && moved > 0)) {
+            want(c);
+        }
+    }
+
+    private void shutUp(Conn c) {
+        if (c.upShut) {
+            return;
+        }
+        c.upShut = true;
+        try {
+            c.ch.shutdownOutput(); // the app closed its side: the destination side closes too
+        } catch (IOException ignored) {
+            // the socket is going anyway
+        }
+    }
+
+    /** Both sides closed and everything acknowledged: the connection is done. */
+    private void finish(Conn c) {
+        if (c.state == OPEN && c.appFin && c.upShut && c.finSent && c.finAcked) {
+            if (c.ackNow) {
+                sendAck(c); // the last ACK, for the app's FIN
+            }
+            close(c, false);
+        }
+    }
+
+    /** Could not reach the destination (or it refused at once): the app's SYN is answered with a reset, as a refusing server
+     * would. */
+    private void refuse(Conn c) {
+        refused++;
+        writeTcp(c, 0, Ip4.RST | Ip4.ACK, 0, -1, -1, 0);
+        close(c, false);
+    }
+
+    /** Ends a connection at once: a reset to the app (if asked) and to the destination. */
+    private void abort(Conn c, boolean tellApp) {
+        if (tellApp && c.state != CLOSED) {
+            writeTcp(c, c.sndNxt, Ip4.RST | Ip4.ACK, 0, -1, -1, 0);
+        }
+        close(c, true);
+    }
+
+    private void close(Conn c, boolean reset) {
+        if (c.state == CLOSED) {
+            return;
+        }
+        c.state = CLOSED;
+        if (reset && c.ch != null) {
+            try {
+                c.ch.setOption(StandardSocketOptions.SO_LINGER, 0);
+            } catch (IOException | RuntimeException ignored) {
+                // closing anyway
+            }
+        }
+        closeQuietly(c);
+        allocated -= c.up.release() + c.down.release();
+        conns.remove(c.id);
+        open = conns.size();
+        c.timerKind = T_NONE;
+        c.timerAt = 0;
+    }
+
+    private void closeQuietly(Conn c) {
+        try {
+            if (c.sk != null) {
+                c.sk.cancel();
+            }
+            if (c.ch != null) {
+                c.ch.close();
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // closed
+        }
+    }
+
+    /** Which socket events this connection waits for now. */
+    private void interest(Conn c) {
+        if (c.state != OPEN || c.sk == null || !c.sk.isValid()) {
+            return;
+        }
+        int ops = 0;
+        if (!c.destEof && c.down.room() > 0) {
+            ops |= SelectionKey.OP_READ;
+        }
+        if (c.up.size() > 0 && !c.upShut) {
+            ops |= SelectionKey.OP_WRITE;
+        }
+        if (c.sk.interestOps() != ops) {
+            c.sk.interestOps(ops);
+        }
+    }
+
+    /** May this ring grow? Only within the budget for all connections together. */
+    private boolean budgetFor(Ring r) {
+        int grow = r.growthFor(r.size() + 1);
+        if (grow == 0) {
+            return true;
+        }
+        if (allocated + grow > BUDGET) {
+            return r.capacity() > r.size(); // no growth: what is already there must do
+        }
+        allocated += grow;
+        r.grow(r.size() + 1);
+        return true;
+    }
+
+    // ------------------------------------------------------------------------------------------- TCP: writing
+
+    private int advertise(Conn c) {
+        int w = Math.max(0, c.window());
+        c.advEdge = c.rcvNxt + w;
+        return c.ourWs >= 0 ? Math.min(0xFFFF, w >>> c.ourWs) : Math.min(0xFFFF, w);
+    }
+
+    /** An ACK is owed: it is sent once at the end of this round, unless a data segment carries it first. */
+    private void want(Conn c) {
+        c.ackNow = true;
+        if (!c.inAckList) {
+            c.inAckList = true;
+            ackList.add(c);
+        }
+    }
+
+    private void flushAcks() {
+        for (int i = 0; i < ackList.size(); i++) {
+            Conn c = ackList.get(i);
+            c.inAckList = false;
+            if (c.ackNow && c.state != CLOSED) {
+                sendAck(c);
+            }
+        }
+        ackList.clear();
+    }
+
+    private void sendAck(Conn c) {
+        writeTcp(c, c.sndNxt, Ip4.ACK, advertise(c), -1, -1, 0);
+    }
+
+    /** A segment to the app (payload already at out[40]). Every segment carries our ACK, so a pending one is no longer owed. */
+    private void writeTcp(Conn c, int seq, int flags, int window, int mss, int ws, int len) {
+        int n = Ip4.tcp(out, c.dst, c.dport, VPN_ADDR, c.sport, seq, c.rcvNxt, flags, window, mss, ws, len);
+        if ((flags & Ip4.ACK) != 0) {
+            c.ackNow = false;
+        }
+        write(n);
+    }
+
+    /** A reset for a packet that belongs to no connection (RFC 793's rules for its numbers). */
+    private void rstFor(Ip4.Pkt p) {
+        int n;
+        if ((p.flags & Ip4.ACK) != 0) {
+            n = Ip4.tcp(out, p.dst, p.dport, p.src, p.sport, p.ack, 0, Ip4.RST, 0, -1, -1, 0);
+        } else {
+            int seg = p.dataLen + ((p.flags & Ip4.SYN) != 0 ? 1 : 0) + ((p.flags & Ip4.FIN) != 0 ? 1 : 0);
+            n = Ip4.tcp(out, p.dst, p.dport, p.src, p.sport, 0, p.seq + seg, Ip4.RST | Ip4.ACK, 0, -1, -1, 0);
+        }
+        write(n);
+    }
+
+    private int writeFails;
+
+    private void write(int n) {
+        try {
+            tun.write(out, 0, n);
+            writeFails = 0;
+        } catch (IOException e) {
+            // one lost packet is repaired by TCP; a closed interface fails every time and ends the engine
+            if (++writeFails > 1000) {
+                running = false;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------- timers
+
+    private void timer(Conn c, int kind, long at) {
+        c.timerKind = kind;
+        c.timerAt = at;
+        if (at < nextTimer) {
+            nextTimer = at;
+        }
+    }
+
+    private void timers(long now) {
+        if (now < nextTimer) {
+            return;
+        }
+        long next = Long.MAX_VALUE;
+        List<Conn> due = null;
+        for (Conn c : conns.values()) {
+            if (c.timerKind == T_NONE) {
+                continue;
+            }
+            if (c.timerAt <= now) {
+                if (due == null) {
+                    due = new ArrayList<>();
+                }
+                due.add(c);
+            } else if (c.timerAt < next) {
+                next = c.timerAt;
+            }
+        }
+        nextTimer = next;
+        if (due != null) {
+            for (Conn c : due) {
+                if (c.state != CLOSED) {
+                    fire(c, now);
+                }
+            }
+        }
+    }
+
+    private void fire(Conn c, long now) {
+        switch (c.timerKind) {
+            case T_CONNECT:
+                refuse(c); // did not connect to the destination in time (or connect() itself never called back)
+                break;
+            case T_SYNACK:
+                if (++c.retries > MAX_RETRIES) {
+                    abort(c, true); // the app no longer answers
+                } else {
+                    c.rto = Math.min(RTO_MAX, c.rto * 2);
+                    synAck(c);
+                }
+                break;
+            case T_RTX:
+                if (++c.retries > MAX_RETRIES) {
+                    abort(c, true);
+                } else {
+                    c.rto = Math.min(RTO_MAX, c.rto * 2);
+                    timer(c, T_RTX, now + c.rto);
+                    goBack(c);
+                }
+                break;
+            case T_PERSIST:
+                if (c.appWnd == 0 && c.unsent() > 0) {
+                    // a zero-window probe: an old sequence number makes the app answer with its window now
+                    writeTcp(c, c.sndUna - 1, Ip4.ACK, advertise(c), -1, -1, 0);
+                    c.rto = Math.min(RTO_MAX, c.rto * 2);
+                    timer(c, T_PERSIST, now + c.rto);
+                } else {
+                    timer(c, T_IDLE, c.lastSeen + IDLE_MS);
+                    push(c);
+                }
+                break;
+            case T_IDLE:
+                if (now - c.lastSeen >= IDLE_MS) {
+                    abort(c, true);
+                } else {
+                    timer(c, T_IDLE, c.lastSeen + IDLE_MS);
+                }
+                break;
+            default:
+                c.timerKind = T_NONE;
+                break;
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------- UDP: one flow
+
+    private final class UdpFlow {
+        final long id;
+        final int sport;
+        final int dst;
+        final int dport;
+        DatagramChannel ch;
+        SelectionKey sk;
+        long lastSeen;
+
+        UdpFlow(long id, int sport, int dst, int dport) {
+            this.id = id;
+            this.sport = sport;
+            this.dst = dst;
+            this.dport = dport;
+        }
+    }
+
+    /** A datagram from the app: open a direct, protected socket to its destination the first time this (sport, dst, dport)
+     * is seen, then just relay — not sniffed, not logged (out of scope for this round; see the design notes), but never
+     * silently dropped either, since that would break DNS and anything else over UDP. */
+    private void udp(Ip4.Pkt p) {
+        long id = id(p.sport, p.dst, p.dport);
+        UdpFlow f = udpFlows.get(id);
+        if (f == null) {
+            if (udpFlows.size() >= MAX_UDP_FLOWS) {
+                dropped++;
+                return;
+            }
+            UdpFlow nf = new UdpFlow(id, p.sport, p.dst, p.dport);
+            try {
+                DatagramChannel ch = link.udp();
+                ch.configureBlocking(false);
+                ch.connect(new InetSocketAddress(Ip4.str(p.dst), p.dport));
+                nf.ch = ch;
+                nf.sk = ch.register(selector, SelectionKey.OP_READ, nf);
+            } catch (IOException | RuntimeException e) {
+                dropped++;
+                return;
+            }
+            udpFlows.put(id, nf);
+            f = nf;
+        }
+        f.lastSeen = System.currentTimeMillis();
+        try {
+            ByteBuffer bb = ByteBuffer.wrap(p.b, p.data, p.dataLen);
+            f.ch.write(bb);
+            udpUp += p.dataLen;
+        } catch (IOException | RuntimeException e) {
+            closeUdpFlow(f);
+        }
+    }
+
+    private void udpEvent(UdpFlow f, SelectionKey k) {
+        if (!k.isValid()) {
+            return;
+        }
+        try {
+            for (int i = 0; i < 32; i++) {
+                udpIn.clear();
+                int n = f.ch.read(udpIn);
+                if (n <= 0) {
+                    break;
+                }
+                if (n > MTU - Ip4.UDP_HDR) {
+                    continue; // too big for this interface's MTU: dropped, as a real link would
+                }
+                System.arraycopy(udpIn.array(), 0, out, Ip4.UDP_HDR, n);
+                write(Ip4.udp(out, f.dst, f.dport, VPN_ADDR, f.sport, n));
+                udpDown += n;
+                f.lastSeen = System.currentTimeMillis();
+            }
+        } catch (IOException e) {
+            closeUdpFlow(f);
+        }
+    }
+
+    private void closeUdpFlow(UdpFlow f) {
+        udpFlows.remove(f.id);
+        try {
+            if (f.sk != null) {
+                f.sk.cancel();
+            }
+        } catch (RuntimeException ignored) {
+            // cancelled already
+        }
+        try {
+            if (f.ch != null) {
+                f.ch.close();
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // closed
+        }
+    }
+
+    private void sweepUdp(long now) {
+        if (udpFlows.isEmpty()) {
+            return;
+        }
+        List<UdpFlow> idle = null;
+        for (UdpFlow f : udpFlows.values()) {
+            if (ActivityCaptureRules.flowTimedOut(f.lastSeen, now)) {
+                if (idle == null) {
+                    idle = new ArrayList<>();
+                }
+                idle.add(f);
+            }
+        }
+        if (idle != null) {
+            for (UdpFlow f : idle) {
+                closeUdpFlow(f);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------- the end
+
+    private void closeAll() {
+        for (Conn c : new ArrayList<>(conns.values())) {
+            close(c, true);
+        }
+        for (UdpFlow f : new ArrayList<>(udpFlows.values())) {
+            closeUdpFlow(f);
+        }
+        try {
+            selector.close();
+        } catch (IOException ignored) {
+            // closed
+        }
+        open = 0;
+    }
+
+    // ------------------------------------------------------------------------------------------- the ring buffer
+
+    /**
+     * Bytes waiting in one direction of one connection: a circular buffer that grows (16 KB, 64 KB, then its maximum) only when
+     * a connection really has that much in flight, so the hundreds of quiet connections of a browser cost almost nothing. Same
+     * shape as TunStack's own Ring (copied rather than shared: the two engines are independent on purpose).
+     */
+    static final class Ring {
+        private final int max;
+        private byte[] a;
+        private ByteBuffer bb;
+        private int head;
+        private int size;
+
+        Ring(int max) {
+            this.max = max;
+        }
+
+        int size() {
+            return size;
+        }
+
+        int capacity() {
+            return a == null ? 0 : a.length;
+        }
+
+        /** How many more bytes may come in (it grows to make room). */
+        int room() {
+            return max - size;
+        }
+
+        /** How many bytes the array must grow by to hold need bytes (0: it already can). */
+        int growthFor(int need) {
+            int cap = capacity();
+            if (need <= cap) {
+                return 0;
+            }
+            return target(need) - cap;
+        }
+
+        private int target(int need) {
+            int t = capacity() == 0 ? 16 * 1024 : capacity();
+            while (t < need && t < max) {
+                t = Math.min(max, t * 4);
+            }
+            return t;
+        }
+
+        void grow(int need) {
+            if (need <= capacity()) {
+                return;
+            }
+            byte[] n = new byte[target(need)];
+            if (a != null && size > 0) {
+                get(0, n, 0, size);
+            }
+            a = n;
+            bb = ByteBuffer.wrap(a);
+            head = 0;
+        }
+
+        /** Copies in as much of src as fits in the array as it is (the caller grows it first, within the budget). */
+        int put(byte[] src, int off, int len) {
+            int take = Math.min(len, capacity() - size);
+            if (take <= 0) {
+                return 0;
+            }
+            int tail = (head + size) % a.length;
+            int first = Math.min(take, a.length - tail);
+            System.arraycopy(src, off, a, tail, first);
+            if (take > first) {
+                System.arraycopy(src, off + first, a, 0, take - first);
+            }
+            size += take;
+            return take;
+        }
+
+        /** Reads from the channel into the free space, up to limit bytes (one read). Returns what read() said. */
+        int fill(SocketChannel ch, int limit) throws IOException {
+            if (a == null || size == a.length) {
+                return 0; // the caller grows it first, within the budget
+            }
+            int tail = (head + size) % a.length;
+            int contiguous = Math.min(a.length - size, a.length - tail);
+            int n = Math.min(contiguous, limit);
+            if (n <= 0) {
+                return 0;
+            }
+            bb.limit(tail + n).position(tail);
+            int r = ch.read(bb);
+            if (r > 0) {
+                size += r;
+            }
+            return r;
+        }
+
+        /** Copies len bytes starting at logical position from into dst. */
+        void get(int from, byte[] dst, int off, int len) {
+            int start = (head + from) % a.length;
+            int first = Math.min(len, a.length - start);
+            System.arraycopy(a, start, dst, off, first);
+            if (len > first) {
+                System.arraycopy(a, 0, dst, off + first, len - first);
+            }
+        }
+
+        void drop(int n) {
+            if (n <= 0) {
+                return;
+            }
+            size -= n;
+            head = size == 0 ? 0 : (head + n) % a.length;
+        }
+
+        /** Writes from the front into the channel, as much as it takes; what was written is dropped. */
+        int drain(SocketChannel ch) throws IOException {
+            int total = 0;
+            while (size > 0) {
+                int first = Math.min(size, a.length - head);
+                bb.limit(head + first).position(head);
+                int w = ch.write(bb);
+                if (w <= 0) {
+                    break;
+                }
+                drop(w);
+                total += w;
+                if (w < first) {
+                    break;
+                }
+            }
+            return total;
+        }
+
+        /** Lets the array go; returns how many bytes it held (for the budget). */
+        int release() {
+            int c = capacity();
+            a = null;
+            bb = null;
+            head = 0;
+            size = 0;
+            return c;
+        }
+    }
+}
