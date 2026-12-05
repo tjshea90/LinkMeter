@@ -38,9 +38,10 @@ most reliable on Chrome) — see `docs/plan/progress/network-activity-log.md` fo
 
 ## Status (2026-12-05)
 
-Built and tested: the password/master-switch lifecycle, hostname sniffing, the log's own storage, and now the
-capture engine itself (verified end to end against a real Linux tun device, not just compiled) — everything
-except the Android `VpnService` wrapper around that engine.
+Built and tested, on both devices: the password/master-switch lifecycle, hostname sniffing, the log's own
+storage, the capture engine (verified end to end against a real Linux tun device, not just compiled), and now the
+`VpnService` wrapper around it — turning the switch on actually watches the network now. What is left is the
+sync between devices and the screen that shows the log.
 - `Cfg` (`activityLogOn`, `activityPasswordSet`, `activitySalt`, `activityIterations`, `activityWrappedKey`,
   `setActivityPassword`, `clearActivityPassword`): each device's own master switch (off by default) and the small
   stored blob a password unlocks.
@@ -49,9 +50,11 @@ except the Android `VpnService` wrapper around that engine.
   existing `Sealer`/`AesGcmSealer`.
 - `ActivityLock` (pure): the same "ask again after being away a short while" shape as `TextsLock`, but gated on
   this feature's own password instead of the device's screen lock.
-- `ActivityLogCard`: the Settings/PhoneTab card itself — the switch, the "no password yet" / "on" / "off" line, make
-  a password, change it, and "turn off and erase" (which currently only erases the password; once a real log
-  exists on disk, erasing it there too belongs in the same place — see the comment in `resetAll()`).
+- `ActivityLogCard`: the Settings/PhoneTab card itself — the switch (wired to `ActivityVpn.start`/`stop` through
+  `MainActivity.startActivityLog`'s VPN-consent step), the "no password yet" / "on" / "needs your password again"
+  / "off" line, make a password, change it, "turn off and erase" (also stops the service and deletes the on-disk
+  log), and "Resume with your password" for the one case `needsKeyAgain` covers (see `ActivityVpn`'s own class
+  comment).
 - `TrafficSniffer` (pure): reads a TLS ClientHello's SNI or a plain HTTP `Host:` header from raw connection bytes,
   tested against a real captured ClientHello and a large fuzz; this is what the capture engine will feed each new
   connection's first bytes through.
@@ -68,19 +71,27 @@ except the Android `VpnService` wrapper around that engine.
   never be dropped). Verified against a REAL Linux tun device in this sandbox (root + `/dev/net/tun`), not just
   compiled: `tools/activity_e2e.sh` (`tools/test/ActivityE2E.java` + `tools/test/activity_tun_bridge.py`), 17
   checks, 0 failed.
+- `ActivityVpn` (both devices): the `VpnService` wrapper, modeled on `FastVpn`'s shape (permission request,
+  `Builder`/notification, `AndroidTun`, `onRevoke`) but with no relay and no Wi-Fi dependency — it runs over
+  whatever network is active. The log key lives only in memory for as long as the service runs, handed to it by
+  `ActivityLogCard` at the moment the password derives it, never stored; `ActivityVpn.needsKeyAgain` is the
+  card's cue when the switch is on but the process was restarted and the key is gone (its "Resume with your
+  password" button is the only way back — deliberately, see the class's own comment for why). Per-app
+  attribution: `ConnectivityManager.getConnectionOwnerUid` + `PackageManager` (needs `QUERY_ALL_PACKAGES` on
+  Android 11+, now in the manifest), done off the engine's own thread so a slow lookup never holds up other
+  connections. `NOT RUN ON A DEVICE` (the one part that genuinely cannot be, same as `FastVpn`'s own wrapper at
+  first).
 
-**Not built yet: `ActivityVpn`, the thin `VpnService` wrapper, so turning the switch on currently records
-nothing.** It remembers that it is on, and the next round makes it actually watch the network (a per-device
-observe-only `VpnService` modeled on the existing `FastVpn`, wiring a real tun file descriptor into the
-already-verified `ActivityStack`), plus the sync between devices and the screen that shows the log. Nothing in
-`docs/USER_GUIDE.md` points here yet, on purpose — there is nothing to try on a device until `ActivityVpn` exists.
+**Not built yet: the sync between devices and the screen that shows the log.** Nothing in `docs/USER_GUIDE.md`
+points here yet, on purpose — there is still nothing to try on a device until those exist.
 
 ## Files
 
 Pure (tested by `tools/test.sh`): `ActivityCrypto`, `ActivityLock`, `TrafficSniffer`, `ActivityEntry`,
 `ActivityRecordFile`, `ActivityLog`, `ActivityCaptureRules`, `ActivityStack`.
-Android (built by `./gradlew assembleRelease`, not yet exercised on a device): `ActivityLogCard`; its card is added
-from `SettingsTab.buildActivityLog` (tablet) and `PhoneTab.buildActivityLog` (phone).
+Android (built by `./gradlew assembleRelease`; `ActivityVpn` not yet exercised on a device): `ActivityLogCard`,
+`ActivityVpn`; the card is added from `SettingsTab.buildActivityLog` (tablet) and `PhoneTab.buildActivityLog`
+(phone).
 Tests: `tools/test/ActivityCryptoTest.java`, `tools/test/ActivityLockTest.java`,
 `tools/test/TrafficSnifferTest.java`, `tools/test/ActivityEntryTest.java`, `tools/test/ActivityRecordFileTest.java`,
 `tools/test/ActivityLogTest.java`, `tools/test/ActivityCaptureRulesTest.java`, plus the real end-to-end test

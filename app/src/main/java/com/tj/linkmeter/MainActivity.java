@@ -22,6 +22,7 @@ import android.widget.LinearLayout;
 import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.List;
+import javax.crypto.SecretKey;
 
 /**
  * One activity, built in code (no layout files). Both roles use a row of tabs at the
@@ -671,10 +672,52 @@ public class MainActivity extends Activity {
                 FastVpn.record(this, "You answered No to Android's VPN question: Fast Wi-Fi stays off.");
                 FastVpn.detail = "Fast Wi-Fi needs Android's OK for LinkMeter's VPN; it stays off until then.";
             }
+        } else if (req == REQ_ACTIVITY_VPN) {
+            SecretKey key = pendingActivityKey;
+            pendingActivityKey = null;
+            if (result == RESULT_OK || ActivityVpn.consent(this)) {
+                if (key != null) {
+                    ActivityVpn.start(this, key);
+                }
+            } else {
+                Cfg.setActivityLogOn(this, false);
+                ActivityVpn.detail = "The Activity Log needs Android's OK for LinkMeter's VPN; it stays off until then.";
+            }
         }
     }
 
     private static final int REQ_VPN = 11;
+    private static final int REQ_ACTIVITY_VPN = 12;
+    /** Held only across the brief gap between asking Android's VPN question and {@link #onActivityResult} answering it; never
+     * written to {@code Cfg} or any file (see {@link ActivityVpn}'s own class comment for why the key itself never is). */
+    private SecretKey pendingActivityKey;
+
+    /**
+     * Switches the Activity Log on for this device (docs/ACTIVITY_LOG.md): Android asks once whether LinkMeter may set up this
+     * VPN (a different question from Fast Wi-Fi's own, since they are separate VpnService implementations); after that it starts
+     * at once with {@code logKey}, the log key {@link ActivityLogCard} just unwrapped with the user's password. Both devices.
+     */
+    void startActivityLog(SecretKey logKey) {
+        Intent ask;
+        try {
+            ask = android.net.VpnService.prepare(this);
+        } catch (RuntimeException e) {
+            ActivityVpn.detail = "Android refused LinkMeter's VPN: " + e.getMessage();
+            return;
+        }
+        if (ask == null) {
+            ActivityVpn.start(this, logKey);
+            return;
+        }
+        pendingActivityKey = logKey;
+        try {
+            startActivityForResult(ask, REQ_ACTIVITY_VPN);
+        } catch (RuntimeException e) {
+            pendingActivityKey = null;
+            Cfg.setActivityLogOn(this, false);
+            ActivityVpn.detail = "Android's VPN question could not be shown: " + e.getMessage();
+        }
+    }
 
     /**
      * Switches Fast Wi-Fi on (docs/FAST_WIFI.md): Android asks the user once whether LinkMeter may set up a VPN; after that it starts

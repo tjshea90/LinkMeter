@@ -44,6 +44,7 @@ final class PhoneTab extends Tab {
 
     private LinearLayout col;
     private Ui.ResultBar bar;
+    private ActivityLogCard activityLog;
     private TextView chip;
     private TextView summary;
 
@@ -391,7 +392,8 @@ final class PhoneTab extends Tab {
 
     /** docs/plan/progress/network-activity-log.md: this phone's own card, independent of the tablet's. */
     private void buildActivityLog() {
-        col.addView(new ActivityLogCard(act).view, Ui.lp(act, 12));
+        activityLog = new ActivityLogCard(act);
+        col.addView(activityLog.view, Ui.lp(act, 12));
     }
 
     private void buildBattery() {
@@ -454,6 +456,9 @@ final class PhoneTab extends Tab {
             bg = new Handler(worker.getLooper());
         }
         refresh();
+        if (activityLog != null) {
+            activityLog.refresh(); // the VPN consent question, if any, is answered on its own screen too
+        }
     }
 
     @Override

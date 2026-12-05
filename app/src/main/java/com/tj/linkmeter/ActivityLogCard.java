@@ -39,6 +39,7 @@ final class ActivityLogCard {
     private final TextView state;
     private final Button changeBtn;
     private final Button resetBtn;
+    private final Button resumeBtn;
 
     ActivityLogCard(MainActivity act) {
         this.act = act;
@@ -52,6 +53,8 @@ final class ActivityLogCard {
         view.addView(toggle.view, Ui.lp(act, 6));
         state = Ui.hint(act, "");
         view.addView(state, Ui.lp(act, 4));
+        resumeBtn = Ui.quiet(act, "Resume with your password", v -> resume());
+        view.addView(resumeBtn, Ui.lp(act, 8));
         changeBtn = Ui.quiet(act, "Change the password", v -> changePassword());
         view.addView(changeBtn, Ui.lp(act, 8));
         resetBtn = Ui.danger(act, "Turn off and erase the log", v -> resetAll());
@@ -59,38 +62,92 @@ final class ActivityLogCard {
         paint();
     }
 
+    /** Called when the tab holding this card is shown again: the VPN consent question (if any) is answered on its
+     * own screen, and the service may have changed state since this card was last painted. */
+    void refresh() {
+        paint();
+    }
+
     private void paint() {
         boolean passwordSet = Cfg.activityPasswordSet(act);
         boolean on = Cfg.activityLogOn(act);
+        boolean needsResume = on && ActivityVpn.needsKeyAgain(act);
         toggle.show(on, (b, want) -> onToggle(want));
         state.setText(!passwordSet ? "No password yet: make one below to turn this on."
+                : needsResume ? "On, but needs your password again (LinkMeter was restarted): nothing is being recorded until then."
                 : on ? "On for this device." : "Off. Nothing is recorded, and nothing runs, while it is off.");
+        resumeBtn.setVisibility(needsResume ? View.VISIBLE : View.GONE);
         changeBtn.setVisibility(passwordSet ? View.VISIBLE : View.GONE);
         resetBtn.setVisibility(passwordSet ? View.VISIBLE : View.GONE);
     }
 
+    /** A moment after dispatching a change that may involve Android's own VPN-consent screen (which answers
+     * asynchronously, on its own Activity result, with no callback this card can hook into — the same way
+     * FastCard already copes with FastVpn's own consent flow). */
+    private void paintSoon() {
+        paint();
+        act.ui.postDelayed(this::paint, 800);
+    }
+
     private void onToggle(boolean want) {
         if (want && !Cfg.activityPasswordSet(act)) {
-            createPassword(null, ok -> {
+            createPassword(null, (ok, key) -> {
                 if (ok) {
                     Cfg.setActivityLogOn(act, true);
-                    LOCK.unlocked(SystemClock.elapsedRealtime());
+                    LOCK.unlocked(SystemClock.elapsedRealtime(), key);
+                    act.startActivityLog(key);
                 }
-                paint();
+                paintSoon();
             });
             return;
         }
         if (!LOCK.needsUnlock(SystemClock.elapsedRealtime())) {
-            Cfg.setActivityLogOn(act, want);
-            paint();
+            if (want) {
+                SecretKey key = LOCK.residentKey();
+                if (key == null) {
+                    unlock("to turn the Activity Log on", k -> {
+                        if (k != null) {
+                            LOCK.unlocked(SystemClock.elapsedRealtime(), k);
+                            Cfg.setActivityLogOn(act, true);
+                            act.startActivityLog(k);
+                        }
+                        paintSoon();
+                    });
+                    return;
+                }
+                Cfg.setActivityLogOn(act, true);
+                act.startActivityLog(key);
+            } else {
+                Cfg.setActivityLogOn(act, false);
+                ActivityVpn.stop(act);
+            }
+            paintSoon();
             return;
         }
         unlock("to turn the Activity Log " + (want ? "on" : "off"), key -> {
             if (key != null) {
-                LOCK.unlocked(SystemClock.elapsedRealtime());
+                LOCK.unlocked(SystemClock.elapsedRealtime(), key);
                 Cfg.setActivityLogOn(act, want);
+                if (want) {
+                    act.startActivityLog(key);
+                } else {
+                    ActivityVpn.stop(act);
+                }
             }
-            paint();
+            paintSoon();
+        });
+    }
+
+    /** The switch already says on, but the service holds no key (LinkMeter was restarted since it last ran):
+     * the one case the master switch alone cannot resume, since nothing about this feature works without the
+     * password (see {@link ActivityVpn}'s own class comment for why that is deliberate). */
+    private void resume() {
+        unlock("to resume the Activity Log", key -> {
+            if (key != null) {
+                LOCK.unlocked(SystemClock.elapsedRealtime(), key);
+                act.startActivityLog(key);
+            }
+            paintSoon();
         });
     }
 
@@ -100,8 +157,8 @@ final class ActivityLogCard {
                 paint();
                 return;
             }
-            LOCK.unlocked(SystemClock.elapsedRealtime());
-            createPassword(oldKey, ok -> paint());
+            LOCK.unlocked(SystemClock.elapsedRealtime(), oldKey);
+            createPassword(oldKey, (ok, key) -> paint());
         });
     }
 
@@ -112,10 +169,12 @@ final class ActivityLogCard {
                 return;
             }
             Cfg.clearActivityPassword(act); // also switches the master switch off
+            ActivityVpn.stop(act);
+            //noinspection ResultOfMethodCallIgnored
+            ActivityVpn.file(act).delete();
             LOCK.relock();
-            // the capture engine and its on-disk log do not exist yet; once they do, wipe them here too
-            // (docs/plan/progress/network-activity-log.md, "Next"), the same way TextsVault.wipe() does for Texts.
-            Toast.makeText(act, "The Activity Log password, and the key that sealed the log, are erased.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(act, "The Activity Log password, the key that sealed the log, and the log itself, are erased.",
+                    Toast.LENGTH_SHORT).show();
             paint();
         });
     }
@@ -147,7 +206,8 @@ final class ActivityLogCard {
     }
 
     private interface Created {
-        void done(boolean ok);
+        /** {@code logKey} is the (possibly freshly made) log key the new password now wraps; null when {@code ok} is false. */
+        void done(boolean ok, SecretKey logKey);
     }
 
     private static EditText passwordField(Context c, String hint) {
@@ -262,11 +322,11 @@ final class ActivityLogCard {
                 .setNegativeButton("Cancel", null);
         b.setPositiveButton("Save", null);
         AlertDialog d = TextsViews.show(b);
-        d.setOnCancelListener(dd -> cb.done(false));
+        d.setOnCancelListener(dd -> cb.done(false, null));
         Button cancelBtn = d.getButton(AlertDialog.BUTTON_NEGATIVE);
         cancelBtn.setOnClickListener(v -> {
             d.dismiss();
-            cb.done(false);
+            cb.done(false, null);
         });
         Button saveBtn = d.getButton(AlertDialog.BUTTON_POSITIVE);
         Runnable revalidate = () -> {
@@ -305,7 +365,7 @@ final class ActivityLogCard {
                     if (!finalOk) {
                         Toast.makeText(act, "Could not save the password. Nothing changed.", Toast.LENGTH_LONG).show();
                     }
-                    cb.done(finalOk);
+                    cb.done(finalOk, finalOk ? logKey : null);
                 });
             }).start();
         });

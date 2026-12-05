@@ -1,0 +1,557 @@
+package com.tj.linkmeter;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.graphics.drawable.Icon;
+import android.net.ConnectivityManager;
+import android.net.VpnService;
+import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
+import android.system.StructPollfd;
+import java.io.File;
+import java.io.FileDescriptor;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.UnknownHostException;
+import java.nio.channels.DatagramChannel;
+import java.nio.channels.SocketChannel;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import javax.crypto.SecretKey;
+
+/**
+ * Both devices, each its own instance, each its own log: the thin {@code VpnService} wrapper around the
+ * already-verified {@link ActivityStack} (docs/ACTIVITY_LOG.md, docs/plan/progress/network-activity-log.md "Done
+ * so far" point 6). Unlike {@link FastVpn} there is no relay and no "wait for the phone" dependency: this VPN
+ * connects every TCP connection straight to its own real destination ({@link #protect}ed, bypassing itself for its
+ * own outbound leg, matching {@link ActivityStack.Link}'s own doc comment) and relays all UDP the same way, over
+ * whatever network is currently active (Wi-Fi or cellular, no {@code setUnderlyingNetworks} pin), so there is
+ * nothing to wait for or retry except Android's own VPN consent and the one-VPN-at-a-time conflict below.
+ *
+ * <p>THE LOG KEY IS NEVER STORED UNWRAPPED: {@link Cfg#activityWrappedKey} on disk only opens with the user's own
+ * password ({@link ActivityCrypto}), so this service can only ever write to the log while it holds that key in
+ * memory — handed to {@link #start} at the moment {@link ActivityLogCard} derives it (fresh, or from its own short
+ * grace-window cache), never read back out of {@code Cfg} or any other stored place. If this process dies (Android
+ * reclaiming memory, not merely {@link #onRevoke}) the key dies with it: {@link #onStartCommand} then finds no
+ * resident key and simply stops itself rather than ever running a VPN that cannot write anywhere, or worse,
+ * silently resuming capture after a restart with nobody having typed the password. {@link Cfg#activityLogOn}
+ * stays true either way (it is the user's choice, not a sign the engine is actually running); the card notices the
+ * mismatch and offers to resume with the password again — see its own comment. This is a deliberate difference
+ * from {@link FastVpn#resumeIfWanted}, which resumes Fast Wi-Fi by itself: that choice needs no secret Fast Wi-Fi
+ * does not already have, so nothing stops it coming back silently; Activity Log's whole point is that nothing
+ * about it works without the user's own password, so a cold start asks again rather than guessing.
+ *
+ * <p>CORRECTION 3 (docs/plan/progress/network-activity-log.md): Android allows only one active VPN at a time, and
+ * the tablet's Fast Wi-Fi ({@link FastVpn}) is the other one that might want the slot. {@link #onRevoke} reuses
+ * {@link FastRules#afterRevoke}'s own generic decision (a few quiet retries, then ask rather than fight forever) —
+ * the process did not die, so the resident key is still here and no password is needed to come back.
+ */
+public class ActivityVpn extends VpnService {
+    static final String START = "com.tj.linkmeter.ACTIVITY_START";
+    static final String STOP = "com.tj.linkmeter.ACTIVITY_STOP";
+    private static final String CHANNEL = "activity_log";
+    private static final int NOTE_ID = 9;
+    private static final long RETRY_MS = 10_000L;
+
+    enum State { OFF, WAITING, ON, PERMISSION }
+
+    /** For the card (written by the service's thread). */
+    static volatile State state = State.OFF;
+    static volatile String detail = "";
+    static volatile ActivityStack engine;
+    static volatile long onSince;
+
+    /** Handed from {@link #start} to the next {@link #onStartCommand}: the service's own thread picks it up and
+     * keeps it in {@link #logKey} for as long as it runs. Never put in the Intent's own extras (those are
+     * marshalled even within one process) and never written to {@code Cfg} or any file. */
+    private static volatile SecretKey pendingKey;
+    /** When {@link #start} was last called (elapsedRealtime; 0: not since this process began), for the card. */
+    static volatile long startedAt;
+
+    private HandlerThread worker;
+    private Handler h;
+    private ParcelFileDescriptor pfd;
+    private AndroidTun tun;
+    private SecretKey logKey;
+    private ActivityLog log;
+    private boolean wanted;
+
+    // ------------------------------------------------------------------------------------------- switching
+
+    /** The file the log for this device lives in; also used by the (not yet built) viewer to open the same file. */
+    static File file(Context c) {
+        return new File(c.getFilesDir(), "activity_log.bin");
+    }
+
+    /** Starts it with the log key just derived from the user's password (the caller has made sure Android's VPN
+     * question was answered: {@link VpnService#prepare} gave null). */
+    static void start(Context c, SecretKey logKey) {
+        pendingKey = logKey;
+        startedAt = SystemClock.elapsedRealtime();
+        c.startForegroundService(new Intent(c, ActivityVpn.class).setAction(START));
+    }
+
+    static void stop(Context c) {
+        c.startService(new Intent(c, ActivityVpn.class).setAction(STOP));
+    }
+
+    /** True when Android lets LinkMeter set up this VPN without asking ({@link VpnService#prepare} gave null). */
+    static boolean consent(Context c) {
+        try {
+            return VpnService.prepare(c) == null;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** True once the switch is on (Cfg) but this service holds no key and so cannot actually be capturing — the
+     * card's own cue to offer "resume with your password" rather than claim it is already on. */
+    static boolean needsKeyAgain(Context c) {
+        return Cfg.activityLogOn(c) && state == State.OFF;
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        worker = new HandlerThread("activity-vpn");
+        worker.start();
+        h = new Handler(worker.getLooper());
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        String a = intent == null ? START : intent.getAction(); // null: Android started it again after it had stopped it
+        if (STOP.equals(a)) {
+            Cfg.setActivityLogOn(this, false);
+            h.post(() -> {
+                wanted = false;
+                down(State.OFF, "");
+                stopForeground(true);
+                stopSelf();
+            });
+            return START_NOT_STICKY;
+        }
+        if (!Cfg.activityLogOn(this)) {
+            stopSelf(); // switched off meanwhile (or never really wanted: a stray restart): no reason to run
+            return START_NOT_STICKY;
+        }
+        SecretKey k = pendingKey;
+        pendingKey = null;
+        if (k != null) {
+            logKey = k;
+        }
+        if (logKey == null) {
+            // Android restarted this process without anyone supplying the password again: never guess at the key,
+            // never run a VPN that cannot write anywhere. The card notices (needsKeyAgain) and offers to resume.
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        h.post(() -> {
+            wanted = true;
+            attempt();
+        });
+        return START_STICKY;
+    }
+
+    /** Android's revokes lately (elapsedRealtime), newest last; the service's thread only. */
+    private final List<Long> revokedAt = new ArrayList<>();
+
+    @Override
+    public void onRevoke() {
+        // Android took the VPN away: another VPN app (on the tablet, most likely Fast Wi-Fi) became active, or this
+        // VPN was switched off in Android's VPN settings. That is not the user switching Activity Log off, so the
+        // choice (Cfg.activityLogOn) stays; the process did not die, so logKey is still here and no password is
+        // needed to come back (CORRECTION 3).
+        h.post(() -> {
+            if (!Cfg.activityLogOn(this)) {
+                wanted = false;
+                down(State.OFF, "");
+                stopForeground(true);
+                stopSelf();
+                return;
+            }
+            long now = SystemClock.elapsedRealtime();
+            revokedAt.add(now);
+            while (now - revokedAt.get(0) > FastRules.REVOKE_WINDOW_MS) {
+                revokedAt.remove(0);
+            }
+            boolean kept = consent(this);
+            h.removeCallbacks(retry);
+            if (FastRules.afterRevoke(kept, revokedAt.size()) == FastRules.Revoke.COME_BACK) {
+                down(State.WAITING, "Another app took the VPN; putting the Activity Log back.");
+                h.postDelayed(retry, 2000L); // a moment for the other VPN app to settle
+            } else {
+                down(State.PERMISSION, revokedWords(kept));
+            }
+        });
+    }
+
+    private static String revokedWords(boolean consentKept) {
+        if (consentKept) {
+            return "Another VPN app (on the tablet, most likely Fast Wi-Fi) keeps taking the VPN away from the "
+                    + "Activity Log, so LinkMeter stopped putting it back. Your choice is kept: switch the other one "
+                    + "off, then open the Activity Log card again.";
+        }
+        return "Android turned the Activity Log's VPN off. Your choice is kept: open the Activity Log card again "
+                + "and it comes back.";
+    }
+
+    @Override
+    public void onDestroy() {
+        wanted = false;
+        logKey = null;
+        Handler hh = h;
+        if (hh != null) {
+            hh.removeCallbacksAndMessages(null);
+        }
+        tearDown();
+        if (state != State.PERMISSION) {
+            state = State.OFF;
+        }
+        engine = null;
+        if (worker != null) {
+            worker.quitSafely();
+        }
+        super.onDestroy();
+    }
+
+    // ------------------------------------------------------------------------------------------- up and down (service thread)
+
+    private final Runnable retry = this::attempt;
+    private long retryMs = RETRY_MS;
+
+    private void attempt() {
+        h.removeCallbacks(retry);
+        if (!wanted) {
+            return;
+        }
+        if (!consent(this)) {
+            down(State.PERMISSION, "");
+            return;
+        }
+        try {
+            up();
+            retryMs = RETRY_MS;
+        } catch (IOException e) {
+            down(State.WAITING, "Could not start the Activity Log's VPN (" + e.getMessage() + "); trying again.");
+            h.postDelayed(retry, retryMs);
+            retryMs = Math.min(5 * 60_000L, retryMs * 2);
+        }
+    }
+
+    private void up() throws IOException {
+        Builder b = new Builder();
+        b.setSession("LinkMeter Activity Log");
+        b.setMtu(ActivityStack.MTU);
+        b.addAddress(Ip4.str(ActivityStack.VPN_ADDR), ActivityStack.VPN_PREFIX);
+        b.addRoute(Ip4.str(ActivityStack.VPN_ADDR & (-1 << (32 - ActivityStack.VPN_PREFIX))), ActivityStack.VPN_PREFIX);
+        for (int[] route : FastProto.publicRoutes()) { // all of IPv4 except private/loopback/link-local/multicast
+            b.addRoute(Ip4.str(route[0]), route[1]);
+        }
+        b.setConfigureIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE));
+        ParcelFileDescriptor fd = b.establish();
+        if (fd == null) {
+            down(State.PERMISSION, "");
+            return;
+        }
+        pfd = fd;
+        try {
+            tun = new AndroidTun(fd);
+        } catch (ErrnoException e) {
+            throw new IOException(e.getMessage());
+        }
+        log = new ActivityLog(new ActivityRecordFile(file(this)), new AesGcmSealer(logKey));
+        ActivityStack e = new ActivityStack(tun, link, events, sink);
+        engine = e;
+        e.start();
+        onSince = SystemClock.elapsedRealtime();
+        state = State.ON;
+        detail = "";
+        foreground("Activity Log is on", "LinkMeter is keeping this device's log.");
+    }
+
+    private void down(State s, String why) {
+        tearDown();
+        state = s;
+        detail = why;
+        if (wanted) {
+            foreground(s == State.PERMISSION ? "Activity Log needs your OK" : "Activity Log is starting",
+                    s == State.PERMISSION && why.isEmpty()
+                            ? "Android asks once whether LinkMeter may set up a VPN (that is how the Activity Log watches this "
+                                    + "device's own traffic). Nothing leaves this device."
+                            : why);
+        }
+    }
+
+    private void tearDown() {
+        ActivityStack e = engine;
+        engine = null;
+        AndroidTun t = tun;
+        tun = null;
+        if (e != null) {
+            e.stop();
+        }
+        if (t != null) {
+            t.wake(); // the reader thread leaves its poll
+        }
+        if (e != null) {
+            try {
+                e.join(2000);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        if (t != null) {
+            t.close();
+        }
+        ParcelFileDescriptor fd = pfd;
+        pfd = null;
+        if (fd != null) {
+            try {
+                fd.close(); // the VPN goes away with its descriptor: this device's apps use the network directly again
+            } catch (IOException ignored) {
+                // closed
+            }
+        }
+        log = null;
+    }
+
+    // ------------------------------------------------------------------------------------------- the real internet
+
+    private final ActivityStack.Link link = new ActivityStack.Link() {
+        @Override
+        public SocketChannel tcp(int destIp, int destPort) throws IOException {
+            SocketChannel ch = SocketChannel.open();
+            try {
+                if (!protect(ch.socket())) {
+                    throw new IOException("Android did not let the connection bypass the VPN");
+                }
+                ch.configureBlocking(false);
+                ch.connect(new InetSocketAddress(Ip4.str(destIp), destPort));
+            } catch (IOException | RuntimeException e) {
+                try {
+                    ch.close();
+                } catch (IOException ignored) {
+                    // closed
+                }
+                throw e instanceof IOException ? (IOException) e : new IOException(e.getMessage());
+            }
+            return ch;
+        }
+
+        @Override
+        public DatagramChannel udp(int destIp, int destPort) throws IOException {
+            DatagramChannel ch = DatagramChannel.open();
+            try {
+                if (!protect(ch.socket())) {
+                    throw new IOException("Android did not let the connection bypass the VPN");
+                }
+                ch.configureBlocking(false);
+                ch.connect(new InetSocketAddress(Ip4.str(destIp), destPort));
+            } catch (IOException | RuntimeException e) {
+                try {
+                    ch.close();
+                } catch (IOException ignored) {
+                    // closed
+                }
+                throw e instanceof IOException ? (IOException) e : new IOException(e.getMessage());
+            }
+            return ch;
+        }
+    };
+
+    private final ActivityStack.Events events = () -> h.post(() -> {
+        // the engine ended by itself: a VPN without it would swallow every app's traffic, so it goes down too
+        if (pfd != null) {
+            tearDown();
+            down(State.WAITING, "The Activity Log's engine stopped; putting it back.");
+            h.postDelayed(retry, 2000L);
+        }
+    });
+
+    // ------------------------------------------------------------------------------------------- per-app attribution and the log
+
+    /** Off the engine's own thread, so a slow lookup or disk write never holds up anyone else's connection; still
+     * started at once (no delay), since {@link ActivityStack.Sink}'s own doc says the uid lookup is "the caller's
+     * job, done right away while it is still fresh". A logging failure here must never take the VPN down (the
+     * SAFETY DESIGN is about not breaking traffic, not about never missing a row). */
+    private final ExecutorService sinkWorker = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "activity-sink");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private final ActivityStack.Sink sink = (localPort, destIp, destPort, host) -> {
+        ActivityLog l = log;
+        if (l == null) {
+            return;
+        }
+        sinkWorker.execute(() -> {
+            String app = appFor(localPort, destIp, destPort);
+            try {
+                l.append(new ActivityEntry(System.currentTimeMillis(), destPort, app, host));
+            } catch (IOException ignored) {
+                // a write failure is a missed row, never a reason to touch the VPN
+            }
+        });
+    };
+
+    /** Which app owns the connection whose first bytes were just sniffed, by its tun-side address (the same
+     * VPN_ADDR:localPort -> destIp:destPort the kernel's own conntrack table used when the app opened it): "" when
+     * Android cannot say (a system process, package visibility, or the lookup itself failing). */
+    private String appFor(int localPort, int destIp, int destPort) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            InetSocketAddress local = new InetSocketAddress(InetAddress.getByName(Ip4.str(ActivityStack.VPN_ADDR)), localPort);
+            InetSocketAddress remote = new InetSocketAddress(InetAddress.getByName(Ip4.str(destIp)), destPort);
+            int uid = cm.getConnectionOwnerUid(OsConstants.IPPROTO_TCP, local, remote);
+            if (uid < 0) {
+                return "";
+            }
+            PackageManager pm = getPackageManager();
+            String[] pkgs = pm.getPackagesForUid(uid);
+            if (pkgs == null || pkgs.length == 0) {
+                return "";
+            }
+            try {
+                ApplicationInfo info = pm.getApplicationInfo(pkgs[0], 0);
+                return pm.getApplicationLabel(info).toString();
+            } catch (PackageManager.NameNotFoundException e) {
+                return pkgs[0];
+            }
+        } catch (UnknownHostException | RuntimeException e) {
+            return "";
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------- the notification
+
+    private void foreground(String title, String text) {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Activity Log", NotificationManager.IMPORTANCE_LOW));
+        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent off = PendingIntent.getService(this, 1, new Intent(this, ActivityVpn.class).setAction(STOP),
+                PendingIntent.FLAG_IMMUTABLE);
+        Notification n = new Notification.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.ic_launcher)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setContentIntent(open)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .addAction(new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_launcher), "Turn off", off)
+                        .build())
+                .build();
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        } else {
+            startForeground(NOTE_ID, n);
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------- the interface
+
+    /** The VPN interface for {@link ActivityStack}: a read that waits in poll() for a packet OR for {@link #wake}
+     * (a blocked read of the interface could not be ended otherwise). Deliberately a near-duplicate of
+     * {@link FastVpn.AndroidTun} rather than a shared helper: the two VPNs are independent on purpose (CORRECTION
+     * 3's own tablet-only VPN-slot conflict is the one place they interact at all, and only through Android). */
+    static final class AndroidTun implements ActivityStack.Tun {
+        private final FileInputStream in;
+        private final FileOutputStream out;
+        private final FileDescriptor stopR;
+        private final FileDescriptor stopW;
+        private final StructPollfd[] fds;
+        private volatile boolean closed;
+
+        AndroidTun(ParcelFileDescriptor pfd) throws ErrnoException {
+            FileDescriptor fd = pfd.getFileDescriptor();
+            in = new FileInputStream(fd);
+            out = new FileOutputStream(fd);
+            FileDescriptor[] p = Os.pipe();
+            stopR = p[0];
+            stopW = p[1];
+            StructPollfd t = new StructPollfd();
+            t.fd = fd;
+            t.events = (short) OsConstants.POLLIN;
+            StructPollfd s = new StructPollfd();
+            s.fd = stopR;
+            s.events = (short) OsConstants.POLLIN;
+            fds = new StructPollfd[] {t, s};
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            while (!closed) {
+                try {
+                    Os.poll(fds, -1);
+                } catch (ErrnoException e) {
+                    if (e.errno == OsConstants.EINTR) {
+                        continue;
+                    }
+                    throw new IOException(e.getMessage());
+                }
+                if (fds[1].revents != 0 || closed) {
+                    return -1;
+                }
+                int ev = fds[0].revents;
+                if ((ev & (OsConstants.POLLERR | OsConstants.POLLNVAL)) != 0) {
+                    return -1;
+                }
+                if ((ev & OsConstants.POLLIN) != 0) {
+                    int n = in.read(b, off, len); // non-blocking: 0 when there was nothing after all
+                    if (n != 0) {
+                        return n;
+                    }
+                }
+            }
+            return -1;
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) throws IOException {
+            out.write(b, off, len);
+        }
+
+        void wake() {
+            closed = true;
+            try {
+                Os.write(stopW, new byte[] {1}, 0, 1);
+            } catch (ErrnoException | IOException ignored) {
+                // already closed
+            }
+        }
+
+        void close() {
+            closed = true;
+            try {
+                Os.close(stopR);
+            } catch (ErrnoException ignored) {
+                // closed
+            }
+            try {
+                Os.close(stopW);
+            } catch (ErrnoException ignored) {
+                // closed
+            }
+        }
+    }
+}

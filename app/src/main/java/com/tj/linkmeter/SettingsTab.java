@@ -32,6 +32,7 @@ final class SettingsTab extends Tab {
     /** What the last press of a link button said; kept when the views are rebuilt. */
     private String linkMsg = "";
     private boolean linkBusy;
+    private ActivityLogCard activityLog;
 
     SettingsTab(MainActivity a) {
         super(a);
@@ -65,6 +66,9 @@ final class SettingsTab extends Tab {
     void onShow() {
         paintLink();
         paintFloating(); // Android's permission may have been given on its own screen since this card was drawn
+        if (activityLog != null) {
+            activityLog.refresh(); // the VPN consent question, if any, is answered on its own screen too
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ Bluetooth link
@@ -563,7 +567,8 @@ final class SettingsTab extends Tab {
 
     /** docs/plan/progress/network-activity-log.md: this tablet's own card, independent of the phone's. */
     private void buildActivityLog(LinearLayout col) {
-        col.addView(new ActivityLogCard(act).view, Ui.lp(act, 12));
+        activityLog = new ActivityLogCard(act);
+        col.addView(activityLog.view, Ui.lp(act, 12));
     }
 
     // ------------------------------------------------------------------------------------------------ pairing and app

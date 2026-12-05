@@ -152,6 +152,54 @@ it like that") to the redesign proposed instead:
    done. `./gradlew --no-daemon assembleRelease` and `tools/test.sh` both still pass. What is left is
    `ActivityVpn` (the thin `VpnService` wrapper — genuinely `NOT RUN ON A DEVICE` until tried on a real
    phone/tablet) plus the sync routes and the viewing UI; see "Next" below, now renumbered.
+7. `ActivityVpn` (both devices, each its own `VpnService` instance over the already-verified `ActivityStack`,
+   modeled on `FastVpn`'s shape — permission request, `Builder`/notification, `AndroidTun`, `onRevoke` — but with
+   no relay and no "wait for the phone" dependency, so no Wi-Fi `NetworkCallback` at all: it runs over whatever
+   network is currently active and only needs to wait on Android's own VPN consent and CORRECTION 3's one-VPN-
+   slot conflict). `NOT RUN ON A DEVICE`, as expected (the one part that genuinely cannot be, same as `FastVpn`
+   at first); `./gradlew --no-daemon assembleRelease` and `tools/test.sh` both pass.
+   - **DECISION, not in the original design, found while wiring this up: the log key cannot live in `Cfg` (that
+     is the whole point of a user-made password distinct from the device's screen lock — see "The request, and
+     why it was redesigned" above), but `ActivityVpn` needs it continuously, for as long as it runs, to seal every
+     row.** Resolved as: the key is handed to `ActivityVpn.start(Context, SecretKey)` at the exact moment
+     `ActivityLogCard` derives/has it (fresh from the password, or from `ActivityLock`'s own short grace-window
+     cache — see below), kept in an instance field for exactly as long as the service runs, and never written to
+     `Cfg`, a file, or an Intent extra (same-process `Intent`s are still marshalled through Binder, so a raw key
+     there would not be safe either; a static field the service reads from at the moment it starts is). If the
+     whole process dies (Android reclaiming memory — not merely `onRevoke`, which does not touch this field, since
+     CORRECTION 3's conflict does not kill the process), the key dies with it: `onStartCommand` then finds none
+     and simply `stopSelf()`s rather than ever guessing, resuming silently, or running a VPN that cannot write
+     anywhere. `Cfg.activityLogOn` (the user's own choice) stays true regardless — `ActivityVpn.needsKeyAgain`
+     is the card's own cue that the switch says on but nothing is actually being captured, and its new "Resume
+     with your password" button is the only way back, deliberately: Fast Wi-Fi's own `resumeIfWanted` resumes
+     itself silently after a restart because it has no secret it does not already have; Activity Log's whole
+     point is that nothing about it works without the user's own password, so a cold start asks again rather
+     than quietly picking up where it left off. `ActivityLock` (the card's own "do not ask again for a couple of
+     minutes" grace window) now also caches the just-derived key for that SAME short window, so flipping the
+     switch off and back on quickly does not pay PBKDF2 twice or ask twice — a deliberately SEPARATE, shorter
+     lifetime from the service's own (minutes vs. however long the engine actually runs), on purpose: conflating
+     the two would mean either re-asking for the password every couple of minutes while it is on (wrong) or
+     caching the key for hours in the UI layer for no reason (also wrong). `ActivityLockTest` extended (66 checks,
+     0 failed) for the cached key's own lifetime, separately from the timing checks already there.
+   - Per-app attribution needed one more platform permission not foreseen in the design:
+     `ConnectivityManager.getConnectionOwnerUid` (already planned) only resolves a uid; turning that uid into an
+     app name via `PackageManager.getPackagesForUid`/`getApplicationLabel` needs `QUERY_ALL_PACKAGES` too on
+     Android 11+, which otherwise hides most other apps' package info from this app by default (package
+     visibility filtering). Added to the manifest (a normal permission, granted at install with no prompt; this
+     app is side-loaded, not store-distributed, so no store policy restricts it either). Done on the engine's own
+     single-threaded selector thread would stall every other connection while the Android system-service calls
+     and the sealed disk write ran, so `ActivityStack.Sink.sniffed` hands off at once (no delay) to its own tiny
+     single-thread `ExecutorService`, matching `Sink`'s own doc comment ("done right away while it is still
+     fresh") without blocking the engine.
+   - `ActivityLogCard` wired to the real thing: turning the switch on calls `MainActivity.startActivityLog`
+     (Android's VPN consent question, a different one from Fast Wi-Fi's own since they are separate `VpnService`
+     classes, then `ActivityVpn.start`); turning it off calls `ActivityVpn.stop`; "Turn off and erase" now also
+     stops the service and deletes the on-disk log file (the TODO this comment used to carry); a new "Resume with
+     your password" button appears only in the `needsKeyAgain` state above. Both `SettingsTab` and `PhoneTab` now
+     keep their own `ActivityLogCard` instance and repaint it from `onShow()` (the VPN consent screen answers
+     asynchronously with no callback into the card, the same gap `FastCard` already lives with for Fast Wi-Fi's
+     own consent flow — fixed the same way, a short delayed repaint after dispatching, plus the tab's own
+     `onShow()` repaint catching anything that lands after the tab was last open).
 
 ### How the TrafficSnifferTest fixture was made (so it can be redone, e.g. for a TLS 1.2-only variant)
 A tiny throwaway Java program (`Capture.java`, not committed — it lived in this session's scratch folder) opened a
@@ -162,18 +210,10 @@ ClientHello record, which the server side read and saved raw. This gives a byte-
 since that is what a current JVM sends first) without hand-writing TLS wire format. `base64 -w0` of that file is
 what `REAL_CLIENT_HELLO` in the test decodes.
 
-## Next (in order)
-1. **`ActivityVpn` — the thin `VpnService` wrapper around the now-done, now-verified `ActivityStack` (see "Done
-   so far" point 6). This is the current task.** `ActivityStack` itself — reading tun packets, deciding what to
-   relay and what to also sniff, actually moving the bytes — is finished and proven against a real Linux tun
-   device; what is left is Android glue, not engine logic: a `VpnService` subclass modeled on `FastVpn`'s
-   permission-request and `Builder`/notification scaffolding, wiring a real `ParcelFileDescriptor` into
-   `ActivityStack.Tun` the way `FastVpn.AndroidTun` does, a `Link` implementation that actually calls
-   `protect()` then connects straight to each packet's own destination (production's counterpart to
-   `ActivityE2E`'s loopback-redirecting test `Link`), the per-app attribution lookup
-   (`ConnectivityManager.getConnectionOwnerUid`, API 29+, called from `ActivityStack.Sink.sniffed(...)`) writing
-   rows into `ActivityLog`, its own one-time permission flow wired into `ActivityLogCard`'s "turn on" path, and
-   the revoke/retry/ask handling from CORRECTION 3 below. `TrafficSniffer`
+### Design history: the capture engine's three corrections (ActivityStack + ActivityVpn, both now DONE)
+Kept in full (rather than trimmed once closed) because it explains WHY `ActivityStack`/`ActivityVpn` are shaped
+the way they are — read this before changing either. `ActivityStack` is "Done so far" point 6; `ActivityVpn` is
+point 7. `TrafficSniffer`
    only reads bytes already in memory; actually SEEING a device's own traffic needs a `VpnService` (there is no
    other Android API for this without root). Once a `VpnService` is active, Android routes 100% of the matching
    traffic through this app's TUN file descriptor and NOTHING reaches the internet until this app's code decides
@@ -257,16 +297,25 @@ what `REAL_CLIENT_HELLO` in the test decodes.
      is something to try: on the tablet, only one of Fast Wi-Fi and Activity Log can capture traffic at a time;
      on the phone both can run together since there is nothing there to contend with yet.
    - The per-flow decisions (port gating, when to stop sniffing, idle-flow timeout) are DONE and tested:
-     `ActivityCaptureRules` (see "Done so far" point 5), and so is the engine itself, `ActivityStack` (see "Done
-     so far" point 6). What is left is only the Android glue, `ActivityVpn` — described at the top of this
-     point — plus the sync routes and viewing UI below.
+     `ActivityCaptureRules` (see "Done so far" point 5), and so is everything else: the engine itself,
+     `ActivityStack` (point 6), and the `VpnService` wrapper, `ActivityVpn` (point 7, including this
+     correction's own fix — `onRevoke`/`FastRules.afterRevoke` reused directly, not a new conflict design).
    - Per-app attribution: `ConnectivityManager.getConnectionOwnerUid(...)` (API 29+, both devices have it) on the
      ORIGINAL (tun-side) local port, then `PackageManager.getPackagesForUid`/`getApplicationLabel` for a readable
      app name. Lives in `ActivityVpn` (Android-only), called right when `ActivityStack`'s `Sink` fires.
-2. Then the sync routes (`/activity/*` in `Api.handle`, symmetric poll, see "Architecture" above) and the viewing
-   UI (its own small screen reached only from the unlocked card, not a main tab).
-3. Docs: `docs/USER_GUIDE.md` entry, `docs/APP_REFERENCE.md` "Files" list and protocol section, once there is
+
+## Next (in order)
+1. **The sync routes (`/activity/*` in `Api.handle`, symmetric poll, see "Architecture" above) and the viewing
+   UI — the current task.** Its own small screen reached only from the unlocked card, not a main tab; needs its
+   own password unlock the same way the card does (reuse `ActivityLock`/the `unlock()` dialog shape).
+   `ActivityVpn.file(Context)` is the on-disk log each device already has; `ActivityLog.readAll()` needs the
+   same log key the viewer's own unlock just derived (it is NOT the resident key inside the running
+   `ActivityVpn`, if any — the viewer must be able to read the log even while the switch is off). The sync side
+   is symmetric (unlike Calls/Texts, which only ever go phone-to-tablet): each device generates its own rows and
+   both devices may want to see either device's log, so a poll route needs a `since` cursor each direction, not
+   one.
+2. Docs: `docs/USER_GUIDE.md` entry, `docs/APP_REFERENCE.md` "Files" list and protocol section, once there is
    something on a device to point the user at.
-4. Branch note: this session's branch is `claude/network-traffic-logger-lb99p8` — a `claude/*` name, so pushes start
+3. Branch note: this session's branch is `claude/network-traffic-logger-lb99p8` — a `claude/*` name, so pushes start
    no GitHub run until `tools/pending/claude-branches.patch` is applied (needs the user's yes) or the work is moved
    to a `ccr-*` branch at release time, same as other rounds that started on a `claude/*` branch.

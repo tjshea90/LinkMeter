@@ -118,19 +118,30 @@ i toggle it off"
   untouched (the actual proof the mandatory-UDP-passthrough fix below works), a refused connection refuses at
   once, and the engine holds nothing open afterward. `tools/test.sh` and `./gradlew --no-daemon assembleRelease`
   both still green. Full detail in `docs/plan/progress/network-activity-log.md` "Done so far" point 6.
-- NEXT: `ActivityVpn` — the thin `VpnService` wrapper around the now-verified `ActivityStack`. This is Android
-  glue, not engine logic: a `VpnService` subclass modeled on `FastVpn`'s permission-request and
-  `Builder`/notification scaffolding, wiring a real `ParcelFileDescriptor` into `ActivityStack.Tun` the way
-  `FastVpn.AndroidTun` does, a production `Link` that calls `protect()` then connects straight to each packet's
-  own destination, the per-app attribution lookup (`ConnectivityManager.getConnectionOwnerUid`, called from
-  `ActivityStack.Sink.sniffed(...)`) writing rows into `ActivityLog`, its own one-time permission flow wired into
-  `ActivityLogCard`'s "turn on" path, and the revoke/retry/ask handling from CORRECTION 3 above
-  (`FastRules.afterRevoke`'s mirror). This is the one part that genuinely cannot be run here and stays
-  `NOT RUN ON A DEVICE` until tried on a real phone/tablet, the same as `FastVpn`'s own wrapper was at first.
-  After it: the sync routes + viewing UI, then the user-facing docs (nothing points a user at this feature
-  yet, on purpose: there is still nothing to see on a device).
-  NOT RUN ON A DEVICE: whether the password dialogs look/behave right, whether PBKDF2 at 200,000 rounds feels slow
-  on the Go tablet (if it does, lower `ActivityCrypto.ITERATIONS`, it is per-password so old ones are unaffected).
+- STATUS: `ActivityVpn` (both devices) is DONE: the thin `VpnService` wrapper around `ActivityStack`, modeled on
+  `FastVpn`'s shape (permission request, `Builder`/notification, `AndroidTun`, `onRevoke`) but with no relay and
+  no Wi-Fi dependency, so it just runs over whatever network is active. `ActivityLogCard` now calls the real
+  thing (`MainActivity.startActivityLog` → Android's VPN consent → `ActivityVpn.start`/`stop`); "Turn off and
+  erase" also deletes the on-disk log; a new "Resume with your password" button covers the one case below.
+  DECISION (not in the original design): the log key lives only in memory, handed to `ActivityVpn.start` at the
+  moment the card derives it, never in `Cfg`/a file/an Intent extra — so if the whole process dies, the service
+  finds no key and simply stops rather than ever guessing or resuming silently; the switch staying "on" in `Cfg`
+  then means "the user's choice is on," not "this is actually running," and the card's new button is the only
+  way back (deliberately unlike `FastVpn.resumeIfWanted`, which DOES resume itself — see `ActivityVpn`'s class
+  comment for why that difference is intentional here). Also added: `QUERY_ALL_PACKAGES` (needed on Android 11+
+  to turn a uid from `getConnectionOwnerUid` into an app name) and the manifest `<service>` entry. Full detail in
+  `docs/plan/progress/network-activity-log.md` "Done so far" point 7. `./gradlew --no-daemon assembleRelease` and
+  `tools/test.sh` both pass (incl. `ActivityLockTest` extended to 66 checks for the grace-window key cache).
+  `NOT RUN ON A DEVICE`, same as `FastVpn`'s own wrapper was at first: whether the password dialogs and the new
+  "Resume" button look/behave right, whether PBKDF2 at 200,000 rounds feels slow on the Go tablet (if it does,
+  lower `ActivityCrypto.ITERATIONS`, it is per-password so old ones are unaffected), and the real end-to-end
+  thing this cannot test — Android actually handing LinkMeter a VPN interface and `getConnectionOwnerUid`
+  actually resolving a real app's uid.
+- NEXT: the sync routes (`/activity/*` in `Api.handle`, symmetric poll — unlike Calls/Texts this is two-way, since
+  each device makes its own log and either may want to see the other's) and the viewing UI (its own small screen
+  reached only from the unlocked card, not a main tab; needs its own unlock the same way the card does). Then the
+  user-facing docs (nothing points a user at this feature yet, on purpose: there is still nothing to see on a
+  device).
 
 **2026-12-03, later the same day (branch `ccr-08246583-9xx85y`; NOT RUN ON A DEVICE; LM2 = the user's next request, after LM1 below).** THE USER'S WORDS (verbatim): "Change linkmeter so that any accessibility service is off permanently by default. If I want to use the floating phone, simply include a pop up prompt or link that brings me to the accessibility Android settings so i can turn it on manually. However, keep the new setting you made, which requires adb, as a toggle in the settings of the app, so that i can turn it on when I do the adb command. It should be off by default. All accessibility services for this app should be off by default"
 - MY READING (not confirmed by the user; the app has exactly ONE accessibility service, `FloatingPhoneAccess`): (1) it is OFF by default and the app never switches it on by itself, except through the user's own opt-in toggle (Settings > Floating phone > "Switch Accessibility on only while I use the floating phone", which needs the adb `pm grant ... WRITE_SECURE_SETTINGS`); that toggle STAYS and is OFF by default. (2) A new install is already off (Android never enables a service by itself), but the user's tablet has it ON from before: ONE self-switch-off at the first connect after this update (`AccessibilityService.disableSelf()`, no permission needed), never again, so a manual switch-on afterwards is never fought. (3) Wherever the user asks for the floating phone while the service is off (handset button on the Calls tab, "Show the phone now", the pop-up switch) a prompt with a button that opens Android's Accessibility settings. `Cfg.floatOn` stays default TRUE (it only says the card may pop up; with the service off nothing runs).

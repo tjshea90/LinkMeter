@@ -68,6 +68,13 @@
          "Display over other apps" screen; nothing is drawn without it. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- Activity Log (docs/ACTIVITY_LOG.md): a VPN app may ask Android which app owns a connection through its own
+         tunnel (ConnectivityManager.getConnectionOwnerUid), but turning that uid into an app name/label needs this
+         too on Android 11+, which otherwise hides most other apps' package info by default. A normal permission,
+         granted at install with no prompt; this app is side-loaded, not distributed through a store whose policy
+         would otherwise restrict it. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
+
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
     </queries>
@@ -140,6 +147,20 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Carries the user's own tablet's internet traffic over Wi-Fi to the user's own phone, which relays it" />
+        </service>
+
+        <!-- Both devices: the Activity Log's VPN (docs/ACTIVITY_LOG.md). Only the system may bind it (BIND_VPN_SERVICE). -->
+        <service
+            android:name=".ActivityVpn"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps this device's own Activity Log of the sites it visits, password-gated" />
         </service>
 
         <!-- Tablet: the floating phone (docs/FLOATING_PHONE.md), a small window over other apps that shows a ringing or current call with
