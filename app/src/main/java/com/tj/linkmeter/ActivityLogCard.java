@@ -41,6 +41,7 @@ final class ActivityLogCard {
     private final Button resetBtn;
     private final Button resumeBtn;
     private final Button viewBtn;
+    private final Button eraseBtn;
 
     ActivityLogCard(MainActivity act) {
         this.act = act;
@@ -60,6 +61,8 @@ final class ActivityLogCard {
         view.addView(viewBtn, Ui.lp(act, 8));
         changeBtn = Ui.quiet(act, "Change the password", v -> changePassword());
         view.addView(changeBtn, Ui.lp(act, 8));
+        eraseBtn = Ui.quiet(act, "Erase the log (keep it on)", v -> eraseLog());
+        view.addView(eraseBtn, Ui.lp(act, 8));
         resetBtn = Ui.danger(act, "Turn off and erase the log", v -> resetAll());
         view.addView(resetBtn, Ui.lp(act, 4));
         paint();
@@ -82,6 +85,7 @@ final class ActivityLogCard {
         resumeBtn.setVisibility(needsResume ? View.VISIBLE : View.GONE);
         viewBtn.setVisibility(passwordSet ? View.VISIBLE : View.GONE);
         changeBtn.setVisibility(passwordSet ? View.VISIBLE : View.GONE);
+        eraseBtn.setVisibility(passwordSet ? View.VISIBLE : View.GONE);
         resetBtn.setVisibility(passwordSet ? View.VISIBLE : View.GONE);
     }
 
@@ -196,6 +200,31 @@ final class ActivityLogCard {
             ActivityVpn.file(act).delete();
             LOCK.relock();
             Toast.makeText(act, "The Activity Log password, the key that sealed the log, and the log itself, are erased.",
+                    Toast.LENGTH_SHORT).show();
+            paint();
+        });
+    }
+
+    /** Empties the log's own stored history but touches nothing else: the password, the switch and the capture engine (if
+     * running) are all left exactly as they were. Goes through the running {@link ActivityVpn}'s own live {@link ActivityLog}
+     * object when there is one, rather than deleting the file out from under it — that object caches the file's length
+     * ({@code ActivityRecordFile.knownGoodLength}) and a delete behind its back would desync that cache, corrupting the next
+     * row appended after this call. */
+    private void eraseLog() {
+        unlock("to erase it", key -> {
+            if (key == null) {
+                paint();
+                return;
+            }
+            LOCK.unlocked(SystemClock.elapsedRealtime(), key); // the password was just checked; keep the grace window
+            ActivityLog live = ActivityVpn.runningLog;
+            if (live != null) {
+                live.wipe();
+            } else {
+                //noinspection ResultOfMethodCallIgnored
+                ActivityVpn.file(act).delete();
+            }
+            Toast.makeText(act, "The Activity Log's stored history is erased. The password and the switch are unchanged.",
                     Toast.LENGTH_SHORT).show();
             paint();
         });
