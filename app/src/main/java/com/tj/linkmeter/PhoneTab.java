@@ -240,6 +240,7 @@ final class PhoneTab extends Tab {
         buildPermissions();
         buildTexts();
         buildCalls();
+        buildActivityLog();
         buildBattery();
         buildRestart();
         buildApp();
@@ -386,6 +387,11 @@ final class PhoneTab extends Tab {
         card.addView(bTexts, Ui.lp(act, 6));
         card.addView(Ui.hint(act, PhoneScreenRules.TEXTS_RCS), Ui.lp(act, 6));
         col.addView(card, Ui.lp(act, 12));
+    }
+
+    /** docs/plan/progress/network-activity-log.md: this phone's own card, independent of the tablet's. */
+    private void buildActivityLog() {
+        col.addView(new ActivityLogCard(act).view, Ui.lp(act, 12));
     }
 
     private void buildBattery() {

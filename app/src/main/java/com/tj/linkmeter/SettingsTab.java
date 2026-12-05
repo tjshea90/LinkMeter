@@ -56,6 +56,7 @@ final class SettingsTab extends Tab {
         buildTablet(col);
         buildFloating(col);
         buildFast(col);
+        buildActivityLog(col);
         buildPairing(col);
         return Ui.scroll(act, col);
     }
@@ -556,6 +557,13 @@ final class SettingsTab extends Tab {
             card.addView(Ui.hint(act, lately), Ui.lp(act, 4));
         }
         col.addView(card, Ui.lp(act, 12));
+    }
+
+    // ------------------------------------------------------------------------------------------------ Activity Log
+
+    /** docs/plan/progress/network-activity-log.md: this tablet's own card, independent of the phone's. */
+    private void buildActivityLog(LinearLayout col) {
+        col.addView(new ActivityLogCard(act).view, Ui.lp(act, 12));
     }
 
     // ------------------------------------------------------------------------------------------------ pairing and app

@@ -52,10 +52,19 @@ i toggle it off"
   PBKDF2-derived key wraps/unwraps a random AES-256 "log key" via the existing `Sealer`/`AesGcmSealer` — changing the
   password re-wraps the same log key, never touches the log itself; wrong password/salt/rounds/damaged bytes never
   open it); `ActivityLock` (pure: same grace-window shape as `TextsLock`, but its own password, never the device's
-  screen lock). NO UI YET, NO CAPTURE ENGINE YET, NOT CHECKPOINTED YET AS OF WRITING THIS LINE (about to be).
-- NEXT: the password-creation/unlock screen (Settings card) wired to the `Cfg`/`ActivityCrypto`/`ActivityLock`
-  pieces above; then the per-device capture engine (`ActivityVpn` + SNI/Host parser + UID lookup, see "Next" in the
-  design notes file); then the sync routes + viewing UI; then docs.
+  screen lock). Checkpointed `3902e6f`.
+- STATUS: the password/switch UI DONE and tested (`tools/test.sh` still green, `./gradlew --no-daemon
+  assembleRelease` OK): new `ActivityLogCard` (one card, used by both `SettingsTab.buildActivityLog` (tablet) and
+  `PhoneTab.buildActivityLog` (phone) — same class, each device's own instance, never both in one process). The
+  switch, make/change/erase the password (own dialogs, EditText + AlertDialog, PBKDF2 checked off the main thread so
+  it never freezes the UI), the "no password yet / on / off" line. Turning the switch on currently records nothing
+  yet (no capture engine exists): it only remembers that it is on. `docs/ACTIVITY_LOG.md` written (what exists, what
+  does not, why the feature looks the way it does). `docs/USER_GUIDE.md` and `docs/APP_REFERENCE.md` "Files" NOT
+  updated yet (nothing a user can try on a device yet; do this once the capture engine + viewer exist).
+- NEXT: the per-device capture engine (`ActivityVpn` + SNI/Host parser + UID lookup, see "Next" in the design notes
+  file, `docs/plan/progress/network-activity-log.md`); then the sync routes + viewing UI; then the user-facing docs.
+  NOT RUN ON A DEVICE: whether the password dialogs look/behave right, whether PBKDF2 at 200,000 rounds feels slow
+  on the Go tablet (if it does, lower `ActivityCrypto.ITERATIONS`, it is per-password so old ones are unaffected).
 
 **2026-12-03, later the same day (branch `ccr-08246583-9xx85y`; NOT RUN ON A DEVICE; LM2 = the user's next request, after LM1 below).** THE USER'S WORDS (verbatim): "Change linkmeter so that any accessibility service is off permanently by default. If I want to use the floating phone, simply include a pop up prompt or link that brings me to the accessibility Android settings so i can turn it on manually. However, keep the new setting you made, which requires adb, as a toggle in the settings of the app, so that i can turn it on when I do the adb command. It should be off by default. All accessibility services for this app should be off by default"
 - MY READING (not confirmed by the user; the app has exactly ONE accessibility service, `FloatingPhoneAccess`): (1) it is OFF by default and the app never switches it on by itself, except through the user's own opt-in toggle (Settings > Floating phone > "Switch Accessibility on only while I use the floating phone", which needs the adb `pm grant ... WRITE_SECURE_SETTINGS`); that toggle STAYS and is OFF by default. (2) A new install is already off (Android never enables a service by itself), but the user's tablet has it ON from before: ONE self-switch-off at the first connect after this update (`AccessibilityService.disableSelf()`, no permission needed), never again, so a manual switch-on afterwards is never fought. (3) Wherever the user asks for the floating phone while the service is off (handset button on the Calls tab, "Show the phone now", the pop-up switch) a prompt with a button that opens Android's Accessibility settings. `Cfg.floatOn` stays default TRUE (it only says the card may pop up; with the service off nothing runs).
