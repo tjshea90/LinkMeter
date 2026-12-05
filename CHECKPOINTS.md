@@ -311,3 +311,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-05T07:29:05Z Activity Log v1 (domain-level): docs — USER_GUIDE entry, APP_REFERENCE protocol/files. Password/switch, capture, sync and viewer are all written and tested offline; closes the v1 design
 - 2026-12-05T08:05:03Z CI: let claude/* session branches build too (tools/pending/claude-branches.patch applied; branch still needs the user's yes before a hand-merge to main)
 - 2026-12-05T08:06:06Z docs: note the claude/* branch CI gap is fixed; still need the user's yes before hand-merging tools/pending/claude-branches.patch into main
+- 2026-12-05T08:45:01Z claude/* branch CI fix merged to main and released as v0.2.220 (user's yes, twice); tools/pending/ deleted, its patch now lives in main. Activity Log v1 is live but not yet run on a device

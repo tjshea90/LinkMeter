@@ -376,17 +376,19 @@ point 7. `TrafficSniffer`
     offline. Nothing Claude-owned is open for v1.
 
 ## Next (in order)
-1. **Branch note — FIXED, one step still needs the user.** This session's branch,
-   `claude/network-traffic-logger-lb99p8`, had no GitHub run at all (a `claude/*` name the pipeline didn't know).
-   The user said "Fix it" (2026-12-05): applied `tools/pending/claude-branches.patch`, its 30-case
-   `test_release_decision.py` and the rest of `tools/test.sh` green, `./gradlew assembleRelease` OK, checkpointed
-   `NO_RELEASE=1` (`951ea1d`), confirmed via `gh run list` that a run now fires on this branch. Still open: this
-   touches `.github/`, so the pipeline will never merge it into `main` by itself (its own safety rule) — a NEW
-   session must ask the user for an explicit yes, then once this branch's run is green, `git push origin
-   HEAD:main` by hand, then delete `tools/pending/` per that folder's own README.
-2. Once this reaches a real device: confirm the viewer's polling is not too heavy on the Go tablet, and check the
-   dialog's layout actually looks right (this was built from the app's own existing UI idioms but never rendered
-   on a real screen outside the Robolectric preview suite).
+1. **Branch note — DONE, closed.** `claude/network-traffic-logger-lb99p8` had no GitHub run at all (a `claude/*`
+   name the pipeline didn't know). The user said "Fix it" (2026-12-05): applied
+   `tools/pending/claude-branches.patch`, confirmed a run fires on the branch, then said yes twice more — to hand
+   -merge the whole branch into `main` (`git push origin HEAD:main`, fast-forward), and then to force a release
+   since the merged commit's `[no-release]` tag had suppressed one. Result: **v0.2.220 is live**
+   (https://github.com/tjshea90/LinkMeter/releases/tag/v0.2.220), containing all of Activity Log v1 plus the CI
+   fix. `tools/pending/` deleted (its patch is merged). Nothing left to flag about this branch.
+2. **Now the real gate: a device report.** v0.2.220 has never run outside this sandbox. Wait for the user to
+   install it on the phone and tablet and try Activity Log for real (password/switch, the VPN capture, the sync
+   routes, the viewer — the testing ask is already in `docs/USER_GUIDE.md` section 5, "Round of 2026-12-05");
+   confirm the viewer's polling is not too heavy on the Go tablet, and that the dialog's layout actually looks
+   right (built from the app's own existing UI idioms but never rendered on a real screen outside the Robolectric
+   preview suite). WHAT THE DEVICES SHOW OUTRANKS EVERYTHING ELSE HERE.
 3. Titles/specific URLs (the capability this v1 deliberately left out, see "THE GAP" above) were deferred to a
    later round by the user's own answer ("domain-level v1 first"). Ask before starting that round, or wait for a
    device report on v1 first — not decided which.
