@@ -96,12 +96,35 @@ it like that") to the redesign proposed instead:
 2. `028137c`: the Settings/Phone-tab card. `ActivityLogCard` (one class, used by both `SettingsTab` and `PhoneTab`):
    the visible master switch, make/change/erase the password, all gated the same way. Turning the switch on records
    nothing yet. `docs/ACTIVITY_LOG.md` written. Tested, builds.
-3. (this commit): `TrafficSniffer` (pure): reads a TLS ClientHello's SNI (RFC 6066) or a plain HTTP request's
+3. `TrafficSniffer` (pure): reads a TLS ClientHello's SNI (RFC 6066) or a plain HTTP request's
    `Host:` header from whatever bytes of a connection have been seen so far, never throwing on short/truncated/
    unrelated bytes. Tested against a REAL captured TLS 1.3 ClientHello (see "How the test fixture was made" below),
    every truncation point before the hostname, a ClientHello with the SNI extension removed, and a 400,000-round
    fuzz (plain random bytes, and bytes biased to look TLS/HTTP-shaped) that must never throw. This is the one piece
    of the capture engine that is genuinely low-risk and fully testable without a device; the next piece is not.
+4. (this commit): the persistent storage layer the capture engine will write into, so it exists and is tested
+   BEFORE anything touches a tun socket. `ActivityEntry` (pure: one row — `whenMs`, `port`, `app`, `host` — as a
+   tab-separated line, cleaned of stray tabs/newlines, `decode` always an `IOException` on bad input, never a
+   crash). `ActivityRecordFile` (pure: one growing file of opaque length-prefixed byte records — append, read-all,
+   replace-all, wipe; a half-written tail from a crash is detected and dropped, not mistaken for a real record).
+   `ActivityLog` (pure: seals each `ActivityEntry` on its own via `Sealer`/`AesGcmSealer` — one row at a time, never
+   the whole file, unlike `SealedBlobStore` — and trims the oldest rows once the file passes `MAX_BYTES` (2 MiB),
+   per the user's own words "it doesn't need to save large files"; a row sealed under a different key, e.g. after a
+   password change elsewhere, is skipped on read rather than losing the rest of the log). All three have their own
+   `tools/test/*Test.java`, wired into `tools/test.sh`.
+   - **Bug found and fixed while testing this round, worth remembering for the capture engine next:**
+     `ActivityRecordFile.append()` originally rescanned the ENTIRE file from byte 0 on every single call, to
+     detect and drop a crash-tail. That is O(n²) over n appends — harmless for a few rows in a unit test, but it is
+     exactly the kind of bug a capture engine appending one row per site visited, all day, would hit for real on a
+     device. Caught here because a 30,000-row stress test (for the trim behavior, below) hung past the sandbox's
+     foreground timeout. Fixed with a `knownGoodLength` field: the full rescan now runs only ONCE per object's
+     lifetime (the first `append()` call — the only time a crash-tail from an earlier process could exist), and
+     every call after that is an O(1) seek-and-append, with `replaceAll`/`wipe` keeping the cached length in step.
+     The lesson for `ActivityVpn`/`ActivityFlow`: anything that runs per-packet or per-connection, all day, must be
+     checked for an accidental full-rescan-per-call before it is called "done," not just for a hang in a big enough
+     test. (A second, unrelated slip: the first version of the 30,000-row trim test undercounted how big a sealed
+     row actually is — about 60-65 bytes, not the ~100 guessed — so the file never actually crossed `MAX_BYTES` and
+     the trim path went untested; fixed by raising the test to 60,000 rows, comfortably past the cap.)
 
 ### How the TrafficSnifferTest fixture was made (so it can be redone, e.g. for a TLS 1.2-only variant)
 A tiny throwaway Java program (`Capture.java`, not committed — it lived in this session's scratch folder) opened a

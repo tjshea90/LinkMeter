@@ -66,6 +66,18 @@ i toggle it off"
   ClientHello (how it was captured is written down in the design notes, so it can be redone), every truncation
   point, a ClientHello with no SNI extension, and a 400,000-round fuzz. `tools/test.sh` green, `./gradlew
   assembleRelease` OK. Checkpointed (see the commit after this HANDOFF edit).
+- STATUS: the log's own storage DONE and tested, built BEFORE the capture engine so the engine has somewhere to
+  write from its first line of code. `ActivityEntry` (pure: one row — when/port/app/host — as a cleaned
+  tab-separated line, `decode` always an `IOException` on bad input, never a crash). `ActivityRecordFile` (pure:
+  one growing length-prefixed file; append/read-all/replace-all/wipe; a crash-mid-write tail is detected once and
+  dropped, never mistaken for a real record). `ActivityLog` (pure: seals each row on its own via the existing
+  `Sealer`/`AesGcmSealer` — never the whole file at once — and trims the oldest rows once the file passes 2 MiB,
+  per the user's own words "it doesn't need to save large files"). Found and fixed an O(n²) bug in
+  `ActivityRecordFile.append()` (it was rescanning the whole file on every call) while testing this — see the
+  design notes "Done so far" point 4 for the fix and why it matters for the capture engine next (anything
+  per-packet/per-connection must never hide an accidental full rescan). `tools/test.sh` green (new
+  `ActivityEntryTest` 10 checks, `ActivityRecordFileTest` 15 checks, `ActivityLogTest` 13 checks, all wired into
+  `tools/test.sh`; full suite still green end to end), `./gradlew --no-daemon assembleRelease` OK.
 - NEXT, AND READ THE DESIGN NOTES' "Next" SECTION FIRST: the actual capture engine (`ActivityVpn`, a `VpnService`)
   is the riskiest remaining piece — once it is on, this app's code is briefly the whole device's router for the
   traffic it matches, so a bug there can break connectivity, not just logging, if it is not written carefully. The

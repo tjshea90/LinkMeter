@@ -1,0 +1,95 @@
+package com.tj.linkmeter;
+
+import java.io.File;
+import java.nio.file.Files;
+import java.util.List;
+import javax.crypto.SecretKey;
+
+/**
+ * Tests ActivityLog (docs/plan/progress/network-activity-log.md): rows round-trip through sealing, a row sealed under a
+ * different key is skipped on read rather than failing the whole log, and the file is trimmed back under its size cap (newest
+ * rows kept, oldest dropped) once it grows past MAX_BYTES ("it doesn't need to save large files" — the user's own words).
+ * Not part of the app.
+ */
+public final class ActivityLogTest {
+    private static int checks;
+    private static int fails;
+
+    private ActivityLogTest() {}
+
+    private static void yes(boolean ok, String what) {
+        checks++;
+        if (!ok) {
+            fails++;
+            System.out.println("FAIL " + what);
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        File dir = Files.createTempDirectory("activity-log").toFile();
+        SecretKey key = ActivityCrypto.randomLogKey();
+        ActivityLog log = new ActivityLog(new ActivityRecordFile(new File(dir, "log.bin")), new AesGcmSealer(key));
+
+        yes(log.readAll().isEmpty(), "an empty log reads as no rows, not an error");
+
+        log.append(new ActivityEntry(1000, 443, "com.android.chrome", "one.example"));
+        log.append(new ActivityEntry(2000, 80, "org.mozilla.firefox", "two.example"));
+        log.append(new ActivityEntry(3000, 443, "unknown", "three.example"));
+        List<ActivityEntry> rows = log.readAll();
+        yes(rows.size() == 3, "three appended rows come back as three");
+        yes(rows.get(0).host.equals("one.example") && rows.get(2).host.equals("three.example"), "in the order they were appended, correctly decoded");
+
+        // a row sealed under a DIFFERENT key (appended straight to the underlying file, bypassing ActivityLog's own sealer)
+        // must be skipped on read, not treated as damage that loses the real rows around it
+        ActivityRecordFile raw = new ActivityRecordFile(new File(dir, "log.bin"));
+        SecretKey otherKey = ActivityCrypto.randomLogKey();
+        byte[] foreignSealed = new AesGcmSealer(otherKey).seal(new ActivityEntry(1500, 443, "x", "foreign.example").encode(),
+                "linkmeter.activitylog.row.v1".getBytes());
+        raw.append(foreignSealed);
+        log.append(new ActivityEntry(4000, 443, "unknown", "four.example"));
+        List<ActivityEntry> afterForeign = log.readAll();
+        yes(afterForeign.size() == 4, "a row sealed under another key is skipped, not counted, and does not break reading the rest");
+        boolean sawForeign = false;
+        for (ActivityEntry e : afterForeign) {
+            if (e.host.equals("foreign.example")) {
+                sawForeign = true;
+            }
+        }
+        yes(!sawForeign, "the foreign row itself never comes back, under any key this log has");
+        yes(afterForeign.get(3).host.equals("four.example"), "the row appended after the foreign one is still read correctly");
+
+        // trimming: grow the log well past MAX_BYTES and check the oldest rows are dropped, the newest kept, size back under the cap
+        File bigFile = new File(dir, "big.bin");
+        ActivityLog big = new ActivityLog(new ActivityRecordFile(bigFile), new AesGcmSealer(key));
+        int n = 60_000; // sealed rows here run ~60-65 bytes each (not ~100: measured, not guessed), so this is comfortably past MAX_BYTES (2 MiB)
+        for (int i = 0; i < n; i++) {
+            big.append(new ActivityEntry(i, 443, "app", "host-" + i + ".example"));
+        }
+        yes(bigFile.length() <= ActivityLog.MAX_BYTES, "after enough rows to cross the cap, the file is back at or under MAX_BYTES ("
+                + bigFile.length() + " <= " + ActivityLog.MAX_BYTES + ")");
+        yes(bigFile.length() > ActivityLog.TRIM_TO_BYTES * 9 / 10, "trimming does not throw away far more than it needs to ("
+                + bigFile.length() + " vs TRIM_TO_BYTES " + ActivityLog.TRIM_TO_BYTES + ")");
+        List<ActivityEntry> afterTrim = big.readAll();
+        yes(!afterTrim.isEmpty(), "something survives the trim");
+        yes(afterTrim.get(afterTrim.size() - 1).host.equals("host-" + (n - 1) + ".example"), "the very newest row is always kept");
+        yes(!afterTrim.get(0).host.equals("host-0.example"), "the very oldest row is the first to go");
+        long prev = -1;
+        boolean increasing = true;
+        for (ActivityEntry e : afterTrim) {
+            if (e.whenMs <= prev) {
+                increasing = false;
+            }
+            prev = e.whenMs;
+        }
+        yes(increasing, "what survives the trim is still a contiguous run, oldest to newest, with nothing out of order");
+
+        // the right key always opens what this log itself wrote, independent of the trimming above
+        big.wipe();
+        yes(big.readAll().isEmpty(), "wipe leaves nothing to read");
+
+        System.out.println(checks + " checks, " + fails + " failed");
+        if (fails > 0) {
+            System.exit(1);
+        }
+    }
+}

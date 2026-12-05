@@ -1,0 +1,169 @@
+package com.tj.linkmeter;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * No Android in here (tested in tools/test/ActivityRecordFileTest.java). One growing file of opaque byte records, each stored as
+ * a 4-byte big-endian length then that many bytes, appended one at a time so that adding an entry never has to rewrite what came
+ * before it (unlike {@link BlobStore}, which rewrites the whole blob on every write: fine for Texts' choices, wrong for a log
+ * that may grow one row at a time all day). {@link ActivityLog} is what actually seals and makes sense of each record; this class
+ * only ever sees opaque bytes.
+ *
+ * <p>A record half-written when the process died (the length was written but not all of the bytes, or not even the length) is
+ * never mistaken for a real one: {@link #readAll} stops at the first record it cannot read whole, the same way a truncated tail
+ * of ANY append-only log is handled, and the first {@link #append} after that quietly drops the unreadable tail before adding
+ * the new record, so one bad shutdown costs at most the records after the last complete one, never the whole file. That check
+ * runs only ONCE per {@code ActivityRecordFile} object (cached in {@link #knownGoodLength}), not on every append: a capture
+ * engine that appends one row per site visited, all day, needs this to cost O(1), not a full rescan of a file that may hold tens
+ * of thousands of earlier rows by then.
+ */
+final class ActivityRecordFile {
+    private final File file;
+    /** -1 until the first append (or an explicit {@link #lengthOfCompleteRecords} call) has settled it; from then on, kept in
+     * step by every method that changes the file, so append() never has to rescan the whole file to find its own end. */
+    private long knownGoodLength = -1;
+
+    ActivityRecordFile(File file) {
+        this.file = file;
+    }
+
+    /** Every complete record in the file, oldest first. Stops (without throwing) at the first incomplete or malformed length it
+     * finds, which can only be an unfinished write at the very end. */
+    synchronized List<byte[]> readAll() throws IOException {
+        List<byte[]> out = new ArrayList<>();
+        if (!file.isFile()) {
+            return out;
+        }
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] lenBuf = new byte[4];
+            while (true) {
+                int got = readFully(in, lenBuf, 4);
+                if (got < 4) {
+                    break; // a trailing partial length: nothing more to read
+                }
+                int len = ((lenBuf[0] & 0xFF) << 24) | ((lenBuf[1] & 0xFF) << 16) | ((lenBuf[2] & 0xFF) << 8) | (lenBuf[3] & 0xFF);
+                if (len < 0 || len > 16 * 1024 * 1024) { // a sealed Activity Log entry is tiny; this only guards against reading garbage as a huge length
+                    break;
+                }
+                byte[] data = new byte[len];
+                if (readFully(in, data, len) < len) {
+                    break; // the length was written but the body never finished
+                }
+                out.add(data);
+            }
+        }
+        return out;
+    }
+
+    /** Appends one record. The FIRST call (per object) drops a half-written tail first, if there is one (see {@link #readAll});
+     * every call after that is a plain, cheap append, trusting what this object has already written itself. */
+    synchronized void append(byte[] record) throws IOException {
+        if (knownGoodLength < 0) {
+            long good = lengthOfCompleteRecords(); // one scan, only ever the first time this object appends anything
+            if (file.isFile() && file.length() != good) {
+                try (RandomAccessFile raf = new RandomAccessFile(file, "rw")) {
+                    raf.setLength(good); // drop a half-written tail, once, before this object ever appends to the file
+                }
+            }
+            knownGoodLength = good;
+        }
+        try (RandomAccessFile raf = new RandomAccessFile(file, "rw")) {
+            raf.seek(knownGoodLength);
+            raf.write(new byte[]{(byte) (record.length >>> 24), (byte) (record.length >>> 16), (byte) (record.length >>> 8), (byte) record.length});
+            raf.write(record);
+        }
+        knownGoodLength += 4L + record.length;
+    }
+
+    /** How many bytes at the start of the file are complete, readable records (used by {@link #append} to drop a half-written
+     * tail, and by callers deciding whether the file has grown past a size cap). */
+    synchronized long lengthOfCompleteRecords() throws IOException {
+        if (!file.isFile()) {
+            return 0;
+        }
+        try (InputStream in = new FileInputStream(file)) {
+            long pos = 0;
+            byte[] lenBuf = new byte[4];
+            while (true) {
+                int got = readFully(in, lenBuf, 4);
+                if (got < 4) {
+                    return pos;
+                }
+                int len = ((lenBuf[0] & 0xFF) << 24) | ((lenBuf[1] & 0xFF) << 16) | ((lenBuf[2] & 0xFF) << 8) | (lenBuf[3] & 0xFF);
+                if (len < 0 || len > 16 * 1024 * 1024) {
+                    return pos;
+                }
+                long skipped = skipFully(in, len);
+                if (skipped < len) {
+                    return pos;
+                }
+                pos += 4 + len;
+            }
+        }
+    }
+
+    /** Replaces the file's contents with just these records (oldest first), used to trim old entries once the file has grown
+     * past the Activity Log's size cap. All or nothing: a crash mid-write leaves the OLD file in place, never a half-new one. */
+    synchronized void replaceAll(List<byte[]> records) throws IOException {
+        File dir = file.getParentFile();
+        if (dir != null && !dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
+            throw new IOException("cannot make " + dir);
+        }
+        File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
+        long total = 0;
+        try (OutputStream out = new FileOutputStream(tmp)) {
+            for (byte[] r : records) {
+                out.write(new byte[]{(byte) (r.length >>> 24), (byte) (r.length >>> 16), (byte) (r.length >>> 8), (byte) r.length});
+                out.write(r);
+                total += 4L + r.length;
+            }
+        }
+        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        knownGoodLength = total; // this object just wrote every byte itself: nothing left to rescan for
+    }
+
+    synchronized void wipe() {
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+        knownGoodLength = 0;
+    }
+
+    synchronized long sizeBytes() {
+        return file.isFile() ? file.length() : 0;
+    }
+
+    private static int readFully(InputStream in, byte[] buf, int len) throws IOException {
+        int off = 0;
+        while (off < len) {
+            int n = in.read(buf, off, len - off);
+            if (n < 0) {
+                break;
+            }
+            off += n;
+        }
+        return off;
+    }
+
+    private static long skipFully(InputStream in, long len) throws IOException {
+        long skipped = 0;
+        byte[] scratch = new byte[4096];
+        while (skipped < len) {
+            int n = in.read(scratch, 0, (int) Math.min(scratch.length, len - skipped));
+            if (n < 0) {
+                break;
+            }
+            skipped += n;
+        }
+        return skipped;
+    }
+}

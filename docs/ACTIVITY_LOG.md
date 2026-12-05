@@ -38,18 +38,26 @@ most reliable on Chrome) — see `docs/plan/progress/network-activity-log.md` fo
 
 ## Status (2026-12-05)
 
-Built and tested: the password/master-switch lifecycle only.
+Built and tested: the password/master-switch lifecycle, hostname sniffing, and the log's own storage — everything
+the capture engine needs underneath it, but not the capture engine itself.
 - `Cfg` (`activityLogOn`, `activityPasswordSet`, `activitySalt`, `activityIterations`, `activityWrappedKey`,
   `setActivityPassword`, `clearActivityPassword`): each device's own master switch (off by default) and the small
   stored blob a password unlocks.
 - `ActivityCrypto` (pure): a random AES-256 "log key" is wrapped under a PBKDF2-derived key made from the user's
-  password; checking or changing the password only ever touches this small wrapped copy, never a log (there is no
-  log yet to touch). Reuses the existing `Sealer`/`AesGcmSealer`.
+  password; checking or changing the password only ever touches this small wrapped copy, never a log. Reuses the
+  existing `Sealer`/`AesGcmSealer`.
 - `ActivityLock` (pure): the same "ask again after being away a short while" shape as `TextsLock`, but gated on
   this feature's own password instead of the device's screen lock.
 - `ActivityLogCard`: the Settings/PhoneTab card itself — the switch, the "no password yet" / "on" / "off" line, make
   a password, change it, and "turn off and erase" (which currently only erases the password; once a real log
   exists on disk, erasing it there too belongs in the same place — see the comment in `resetAll()`).
+- `TrafficSniffer` (pure): reads a TLS ClientHello's SNI or a plain HTTP `Host:` header from raw connection bytes,
+  tested against a real captured ClientHello and a large fuzz; this is what the capture engine will feed each new
+  connection's first bytes through.
+- `ActivityEntry`/`ActivityRecordFile`/`ActivityLog` (pure): the log's own storage — one sealed row per visited
+  site, appended to a crash-safe file, trimmed back under a 2 MiB cap (oldest rows first) once it grows past that,
+  since the user asked for a log, not a growing archive ("it doesn't need to save large files"). This is where the
+  capture engine will write each row it observes.
 
 **Not built yet: the capture engine, so turning the switch on currently records nothing.** It remembers that it is
 on, and the next round makes it actually watch the network (a per-device observe-only `VpnService` modeled on the
@@ -59,9 +67,12 @@ capture engine exists.
 
 ## Files
 
-Pure (tested by `tools/test.sh`): `ActivityCrypto`, `ActivityLock`.
+Pure (tested by `tools/test.sh`): `ActivityCrypto`, `ActivityLock`, `TrafficSniffer`, `ActivityEntry`,
+`ActivityRecordFile`, `ActivityLog`.
 Android (built by `./gradlew assembleRelease`, not yet exercised on a device): `ActivityLogCard`; its card is added
 from `SettingsTab.buildActivityLog` (tablet) and `PhoneTab.buildActivityLog` (phone).
-Tests: `tools/test/ActivityCryptoTest.java`, `tools/test/ActivityLockTest.java`.
+Tests: `tools/test/ActivityCryptoTest.java`, `tools/test/ActivityLockTest.java`,
+`tools/test/TrafficSnifferTest.java`, `tools/test/ActivityEntryTest.java`, `tools/test/ActivityRecordFileTest.java`,
+`tools/test/ActivityLogTest.java`.
 Design/plan notes: `docs/plan/progress/network-activity-log.md` (read with
 `tools/progress.sh --show network-activity-log`).

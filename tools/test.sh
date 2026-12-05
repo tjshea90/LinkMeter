@@ -195,6 +195,15 @@ java -cp "$out" com.tj.linkmeter.ActivityLockTest || fail=1
 echo "== Activity Log traffic sniffer (TrafficSniffer: a real TLS 1.3 ClientHello's SNI is read, every truncation before the hostname ends gives up nothing, no server_name extension gives up nothing, an HTTP request's Host: header is read and its port stripped, a cut-off header line gives up nothing, a large fuzz of random and TLS/HTTP-shaped bytes never throws)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/TrafficSniffer.java tools/test/TrafficSnifferTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.TrafficSnifferTest || fail=1
+echo "== Activity Log entry format (ActivityEntry: encode/decode round-trips, a stray tab or newline in the app name is cleaned instead of corrupting the host field, too few fields/non-numeric when or port/empty/random binary all fail as an IOException, never a crash)"
+javac -proc:none -encoding UTF-8 -d "$out" $FM/ActivityEntry.java tools/test/ActivityEntryTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.ActivityEntryTest || fail=1
+echo "== Activity Log append-only file (ActivityRecordFile: records come back in the order they were appended, a half-written tail from a crash is excluded from reading and dropped by the next append, that drop happens once per object even on a brand new object's very first append, a bogus huge length stops reading cleanly, replaceAll holds exactly what it is given, wipe really removes the file)"
+javac -proc:none -encoding UTF-8 -d "$out" $FM/ActivityRecordFile.java tools/test/ActivityRecordFileTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.ActivityRecordFileTest || fail=1
+echo "== Activity Log storage (ActivityLog: rows round-trip through sealing, a row sealed under a different key is skipped on read without losing the rest, the file trims back under its size cap once it grows past it, keeping the newest rows and dropping the oldest)"
+javac -proc:none -encoding UTF-8 -d "$out" $FM/Sealer.java $FM/AesGcmSealer.java $FM/ActivityCrypto.java $FM/ActivityEntry.java $FM/ActivityRecordFile.java $FM/ActivityLog.java tools/test/ActivityLogTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.ActivityLogTest || fail=1
 echo "== Pocket return for the Launcher app (PocketRules: the phone's six steps in a fixed order, a phone that cannot be reached ends the run at once, one failing step never stops the next, the tablet's Wi-Fi is released only for an accepted sleep order and before any waiting, 'done' only when the status showed hotspot off + airplane on + screen off, the wait is bounded; LauncherIdentity: only com.tj.launcher with its pinned certificate may ask; every combination against simulated phones)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/PocketRules.java $FM/SystemSaver.java $FM/SaverPlan.java $FM/LauncherIdentity.java tools/test/PocketRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.PocketRulesTest || fail=1
