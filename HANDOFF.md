@@ -97,6 +97,15 @@ i toggle it off"
   (`tools/fast_e2e.sh` already proves it, running `TunStack` end to end against the Linux kernel's own TCP/UDP),
   so the new engine does NOT have to be `NOT RUN ON A DEVICE` the way first assumed — it gets the same real
   end-to-end test treatment `TunStack` gets, before anything waits on an actual phone/tablet.
+- CORRECTION 3 (same pass, a real platform conflict, TABLET ONLY): Android allows only ONE active VPN at a time,
+  and the tablet already has Fast Wi-Fi's own VPN (`FastVpn`) — if `ActivityVpn` sets up its own separate VPN too,
+  the two would fight over the single slot every time both are switched on. The phone has no existing VPN, so this
+  does not apply there. FIX: reuse the pattern `FastVpn` already has for "another VPN app took the slot"
+  (`FastRules.afterRevoke`: a few quiet retries, then ask the user for the OK again, never fight forever) —
+  `ActivityVpn` gets the mirror of that same behavior, since from Android's point of view one app's second VPN
+  feature taking the slot is no different from a stranger's VPN app doing it. Whichever was turned on more
+  recently keeps the slot; worth telling the user plainly once there is something to try (on the tablet, Fast
+  Wi-Fi and Activity Log cannot both capture traffic at the same time; on the phone both can).
 - NEXT: the actual capture engine is still the riskiest remaining piece — once it is on, this app's code is
   briefly the whole device's router for the traffic it matches, so a bug there can break connectivity, not just
   logging, if it is not written carefully. Per the corrected design: a new `ActivityStack` class (no Android in

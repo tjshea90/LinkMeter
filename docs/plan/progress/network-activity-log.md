@@ -204,6 +204,24 @@ what `REAL_CLIENT_HELLO` in the test decodes.
      framing, the "known servers, answer the SYN early" optimization (no second hop to a relay to hide the latency
      of, so there is nothing to optimize away), `KnownServers`, QUIC-blocking and DNS-interception (this engine
      does not try to be clever about DNS/QUIC at all — it just relays UDP plainly, see above).
+   - **CORRECTION 3 (found at the same time, a real platform conflict on the TABLET only): Android allows only
+     ONE active VPN at a time, system-wide.** The tablet already has Fast Wi-Fi's own VPN (`FastVpn`); if
+     `ActivityVpn` calls `Builder.establish()` for its OWN separate VPN while Fast Wi-Fi is on, Android revokes
+     whichever VPN was there first to give the new one the slot — the two would otherwise fight over it (each
+     coming back and shoving the other off in turn) every time the user has both features switched on at once.
+     The PHONE has no existing VPN feature today, so this conflict does not exist there at all; it is tablet-only.
+     THE FIX, reusing a pattern this app already has and already trusts rather than inventing a new one: `FastVpn`
+     already treats "another VPN app took the slot" as an ordinary, survivable event (`onRevoke`,
+     `FastRules.afterRevoke`/`revokedWords`: a few quiet retries, then it asks the user for the OK again rather
+     than fighting forever) — because from Android's point of view, `ActivityVpn` revoking `FastVpn` IS exactly
+     that case, whether the "other VPN app" is a stranger's app or this app's own second feature makes no
+     difference to the platform or to the existing logic. So `ActivityVpn` needs the MIRROR of that same
+     already-tested behavior (retry a few times on being revoked, then ask, never fight forever) rather than any
+     new conflict-resolution design — whichever of the two the user turned on more recently keeps the slot, and
+     the other one says plainly that another VPN (Fast Wi-Fi) has it right now, with the usual "give the OK to
+     come back" the user already recognizes from Fast Wi-Fi's own card. Worth telling the user plainly once there
+     is something to try: on the tablet, only one of Fast Wi-Fi and Activity Log can capture traffic at a time;
+     on the phone both can run together since there is nothing there to contend with yet.
    - The per-flow decisions (port gating, when to stop sniffing, idle-flow timeout) are DONE and tested:
      `ActivityCaptureRules` (see "Done so far" point 5). What is left is a new engine class (tentatively
      `ActivityStack`, mirroring `TunStack`'s shape) and the Android glue around it.
