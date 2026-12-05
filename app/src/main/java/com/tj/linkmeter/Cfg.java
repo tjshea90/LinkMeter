@@ -530,4 +530,64 @@ final class Cfg {
     static void setEcoSystem(Context c, boolean on) {
         sp(c).edit().putBoolean("ecoSystem", on).apply();
     }
+
+    // ------------------------------------------------------------ Activity Log (docs/ACTIVITY_LOG.md)
+
+    /**
+     * This device's own master switch for the Activity Log. Off by default: off means nothing starts, nothing polls, nothing
+     * wakes, on this device (the other device's switch is its own, independent choice). Can only be turned on once a password
+     * has been made ({@link #activityPasswordSet}); the Settings card enforces that, this flag does not.
+     */
+    static boolean activityLogOn(Context c) {
+        return sp(c).getBoolean("activityLogOn", false);
+    }
+
+    static void setActivityLogOn(Context c, boolean on) {
+        sp(c).edit().putBoolean("activityLogOn", on).apply();
+    }
+
+    /** Has this device's Activity Log password been made yet? */
+    static boolean activityPasswordSet(Context c) {
+        return sp(c).contains("activityWrappedKey");
+    }
+
+    /** The PBKDF2 salt for this device's Activity Log password, Base64, "" if no password has been made yet. */
+    static String activitySalt(Context c) {
+        return sp(c).getString("activitySalt", "");
+    }
+
+    /** How many PBKDF2 rounds the stored key was derived with (so a later version can raise it without breaking old installs). */
+    static int activityIterations(Context c) {
+        return sp(c).getInt("activityIterations", ActivityCrypto.ITERATIONS);
+    }
+
+    /** The log's own key, sealed under the password-derived key (Base64), "" if no password has been made yet. */
+    static String activityWrappedKey(Context c) {
+        return sp(c).getString("activityWrappedKey", "");
+    }
+
+    /**
+     * Creates or replaces this device's Activity Log password: a fresh salt and iteration count, and the log's key wrapped
+     * under the new password-derived key (made by {@link ActivityCrypto}). Does not touch the master switch.
+     */
+    static void setActivityPassword(Context c, byte[] salt, int iterations, String wrappedKey) {
+        sp(c).edit()
+                .putString("activitySalt", ActivityCrypto.toBase64(salt))
+                .putInt("activityIterations", iterations)
+                .putString("activityWrappedKey", wrappedKey)
+                .apply();
+    }
+
+    /**
+     * Erases this device's Activity Log password and switches the feature off. The sealed log already on disk becomes
+     * unreadable from this point on: losing the password loses the log, by design, the same as Texts' own vault.
+     */
+    static void clearActivityPassword(Context c) {
+        sp(c).edit()
+                .remove("activitySalt")
+                .remove("activityIterations")
+                .remove("activityWrappedKey")
+                .putBoolean("activityLogOn", false)
+                .apply();
+    }
 }
