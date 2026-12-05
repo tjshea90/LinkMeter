@@ -83,20 +83,32 @@ i toggle it off"
   says which sniffer a port uses), `decide` says WAIT_FOR_MORE/SNIFFED/GIVE_UP against a 16 KiB sniff cap, and
   `flowTimedOut` says when an idle connection (2 minutes) is torn down. `tools/test.sh` green (new
   `ActivityCaptureRulesTest`, 21 checks, wired in), `./gradlew --no-daemon assembleRelease` OK.
-- NEXT, AND READ THE DESIGN NOTES' "Next" SECTION FIRST: the actual capture engine (`ActivityVpn`, a `VpnService`)
-  is the riskiest remaining piece — once it is on, this app's code is briefly the whole device's router for the
-  traffic it matches, so a bug there can break connectivity, not just logging, if it is not written carefully. The
-  design notes now carry a specific safety design for this (fail closed, narrow scope: TCP only, ports 80/443 only
-  at first) — read `docs/plan/progress/network-activity-log.md`, "Next", point 1, before writing it. The per-flow
-  DECISIONS are already done and tested (`ActivityCaptureRules`, above); what is left is the Android glue that
-  calls into it: `ActivityVpn` (the `VpnService` itself, permission flow, notification) and `ActivityFlow`/
-  `ActivityRelay` (one object per TCP connection: buffer the first bytes for `TrafficSniffer`, call
-  `ActivityCaptureRules.decide`, then splice the rest of the connection to a `protect()`ed socket to the real
-  destination). This part CANNOT be tested in this sandbox (no device, no real network interface to `protect()`
-  against) — it will be `NOT RUN ON A DEVICE` the same as Fast Wi-Fi's own VPN code was at first; compile it and
-  trust the already-tested decision logic underneath it. After that: the sync routes + viewing UI, then the
-  user-facing docs (nothing points a user at this feature yet, on purpose: there is still nothing to see on a
-  device).
+- CORRECTION (found while starting to write the capture engine, before any of it was written — read the design
+  notes' "Next" point 1 in full, both corrections): the earlier plan to keep non-80/443 traffic safe by "excluding
+  it from the VPN's routes" is not something Android's `VpnService.Builder` can actually do — routes are IP/CIDR
+  only, with no port dimension, so a route that catches "any website" catches EVERY port and EVERY protocol (TCP,
+  UDP, ICMP) to that destination, no matter how it is written. Built as first described, UDP (DNS lookups, QUIC)
+  would have entered the tun device with no code to handle it and been silently dropped — breaking DNS, i.e.
+  breaking the internet, the one outcome this whole safety design exists to prevent. THE FIX: "only 80/443 is
+  sniffed/logged" is an ENGINE decision, not a routing one — every TCP connection gets the same direct-connect-
+  and-splice treatment regardless of port, and only a captured port also gets buffered and run through
+  `TrafficSniffer` first; every UDP datagram (DNS included) gets a plain, unsniffed, unlogged relay, which is not
+  optional. SEPARATELY, GOOD NEWS found at the same time: this sandbox has a real `/dev/net/tun` and root
+  (`tools/fast_e2e.sh` already proves it, running `TunStack` end to end against the Linux kernel's own TCP/UDP),
+  so the new engine does NOT have to be `NOT RUN ON A DEVICE` the way first assumed — it gets the same real
+  end-to-end test treatment `TunStack` gets, before anything waits on an actual phone/tablet.
+- NEXT: the actual capture engine is still the riskiest remaining piece — once it is on, this app's code is
+  briefly the whole device's router for the traffic it matches, so a bug there can break connectivity, not just
+  logging, if it is not written carefully. Per the corrected design: a new `ActivityStack` class (no Android in
+  it, mirrors `TunStack`'s shape — one `Conn` per flow, states, timers — but connects directly to each
+  connection's own destination, no relay, no `FastProto` framing) plus a real end-to-end test on this sandbox's own
+  `/dev/net/tun` (new `tools/activity_e2e.sh`/`tools/test/ActivityE2E.java`, modeled on
+  `tools/fast_e2e.sh`/`tools/test/FastE2E.java`/`tools/test/fast_tun_bridge.py`) BEFORE the thin `ActivityVpn`
+  (`VpnService`) wrapper, which is the one part that genuinely cannot be run here and stays `NOT RUN ON A DEVICE`
+  until tried on a real phone/tablet, the same as `FastVpn`'s own wrapper was at first. The per-flow DECISIONS
+  (port gating, when to stop sniffing, idle timeout) are already done and tested (`ActivityCaptureRules`, above).
+  After the engine: the sync routes + viewing UI, then the user-facing docs (nothing points a user at this feature
+  yet, on purpose: there is still nothing to see on a device).
   NOT RUN ON A DEVICE: whether the password dialogs look/behave right, whether PBKDF2 at 200,000 rounds feels slow
   on the Go tablet (if it does, lower `ActivityCrypto.ITERATIONS`, it is per-password so old ones are unaffected).
 

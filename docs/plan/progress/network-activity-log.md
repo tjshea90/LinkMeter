@@ -157,34 +157,81 @@ what `REAL_CLIENT_HELLO` in the test decodes.
    - SAFETY DESIGN (non-negotiable, matches this app's existing ethos — `Guard`, `FastRules.pauseWhy`, etc. — of
      never leaving the user's network worse off): any error inside this engine (the tun read loop, a relay thread,
      a malformed packet) must tear the VPN down and stop, never partially forward or block traffic. The worst case
-     of a bug must be "logging silently stopped," never "the internet is broken" or "a connection hangs." Narrow
-     the scope to reduce the attack surface: TCP only to start (UDP, meaning most DNS and all of QUIC/HTTP3, is a
-     later, separate decision — HTTP/3 over QUIC is also why some sites may simply not be seen yet even once this
-     works, since it is not plain TLS-over-TCP; this is a real, current limitation to tell the user about, not a
-     bug to chase down first), and only ports 80/443 to start (anything else passes through unlogged, not unrouted
-     — i.e. exclude it from the VPN's routes entirely rather than relay-and-ignore it, so it is never at risk from
-     this engine's own bugs).
+     of a bug must be "logging silently stopped," never "the internet is broken" or "a connection hangs."
+   - **CORRECTION (found while actually starting to write this, 2026-12-05): the "exclude anything but 80/443 from
+     the VPN's routes" idea above does not exist as a real Android capability, and the fix matters a lot, so it is
+     written out in full here rather than quietly patched.** `VpnService.Builder.addRoute(address, prefixLength)`
+     only understands destination IP/CIDR; there is no "route this IP, but only this port" — routing has no L4
+     (port) dimension at all, and a route captures EVERY protocol to that destination (TCP, UDP, ICMP) alike. Since
+     catching "any website" means routing broad, arbitrary destination IPs (there is no fixed list), narrowing by
+     PORT at the routing layer is simply not possible — the Builder cannot do it, no matter how the routes are
+     written.
+     - The real consequence if this had been built as first described: UDP (DNS lookups, QUIC on 443) to the same
+       routed destinations would ALSO enter the tun device (routing does not know or care that it is UDP, not
+       TCP), and with no engine code written to handle non-TCP packets, every one of them would be silently
+       dropped — which breaks DNS resolution for the device, i.e. breaks the internet, exactly the one outcome
+       this whole safety design exists to prevent. This would not have shown up by reading the design: it would
+       have shown up as "the phone's internet stopped working" the first time someone actually tried it.
+     - THE FIX: "only ports 80/443 are sniffed/logged" is an ENGINE-LEVEL decision, not a routing-level one.
+       Every TCP connection that enters the tun device — whatever its port — gets the SAME direct-connect-and-splice
+       treatment (open a `protect()`ed socket straight to the packet's real destination, copy bytes both ways);
+       only for a captured port (`ActivityCaptureRules.capturedPort`) does the engine ALSO buffer the first bytes
+       and run them through `TrafficSniffer` before starting to splice. A bug in that extra buffering/sniffing step
+       (the only genuinely new code) therefore cannot affect a connection on any other port, because that
+       connection never enters the buffering code path at all — the safety property the original plan wanted is
+       still achieved, just at the right layer. Every UDP datagram that enters the tun device (DNS to a public
+       resolver IP, QUIC, anything else) gets a plain, unsniffed, unlogged `protect()`ed datagram relay the same
+       way — not optional, not "a later decision": without it DNS breaks. "No capture for UDP yet" (the real,
+       user-facing limitation from the original plan) still holds; it just means no sniffing/logging of UDP
+       traffic, not "UDP packets vanish."
+   - **CORRECTION 2 (found at the same time, GOOD news): this sandbox genuinely has `/dev/net/tun` and root**
+     (`tools/fast_e2e.sh` proves it: it already runs `TunStack` end to end against the Linux kernel's own TCP/UDP
+     as "the app" and real local test servers as "the internet"). So the new engine does NOT have to be
+     `NOT RUN ON A DEVICE` the way this note first assumed — it can and should get the SAME real end-to-end test
+     treatment as `TunStack` (`tools/test/FastE2E.java` + `tools/test/fast_tun_bridge.py` + `tools/fast_e2e.sh`),
+     proving real TCP/UDP traffic really is captured, sniffed and spliced correctly, before anything is left
+     waiting on an actual Android device. Only the thin `VpnService` wrapper itself (`ActivityVpn`: permission
+     request, `Builder`, notification, wiring a real `ParcelFileDescriptor` into the engine) stays genuinely
+     untestable here, exactly like `FastVpn`'s own wrapper around `TunStack`.
    - Reuse `Ip4.java` as-is for IPv4/TCP header parsing and checksums (already written, already tested). Do NOT
-     reuse `TunStack`'s relay-to-phone logic itself (wrong destination model); look at it only for the shape of its
-     connection-tracking (one Java object per flow, timeouts, teardown) since that part of the problem is the same.
+     reuse `TunStack`'s relay-to-phone logic itself (wrong destination model: it connects to a FIXED relay address
+     and sends a `FastProto` "hello" header once connected, telling the relay the real destination; this engine
+     has no relay, so every connection target is the packet's OWN destination IP:port, with no header of any kind
+     — plain bytes from the very first byte); look at `TunStack` only for the SHAPE of its connection-tracking
+     (one `Conn` object per flow, states, a selector-driven event loop, timers for idle/connect, flow control
+     windows both ways) since that part of the problem — be a believable TCP peer to the app's own kernel TCP
+     stack on the tun side — is genuinely the same. Drop what is relay-specific and not needed here: `FastProto`'s
+     framing, the "known servers, answer the SYN early" optimization (no second hop to a relay to hide the latency
+     of, so there is nothing to optimize away), `KnownServers`, QUIC-blocking and DNS-interception (this engine
+     does not try to be clever about DNS/QUIC at all — it just relays UDP plainly, see above).
    - The per-flow decisions (port gating, when to stop sniffing, idle-flow timeout) are DONE and tested:
-     `ActivityCaptureRules` (see "Done so far" point 5). What is left is the Android glue that calls into it.
-   - New classes (not yet written): `ActivityVpn` (the `VpnService`, modeled on `FastVpn`'s permission-request and
-     builder scaffolding, but with its own narrow routes — see above — and its own notification/foreground state,
-     independent of Fast Wi-Fi's), something like `ActivityFlow`/`ActivityRelay` (one object per TCP connection: a
-     small buffer of the first bytes fed to `TrafficSniffer`, then a plain bidirectional byte splice to a
-     `protect()`ed `SocketChannel` opened to the real destination). Needs its own permission flow (`VpnService`
-     needs the user to approve "LinkMeter wants to create a VPN connection" ONCE per device; wire this into
-     `ActivityLogCard`'s "turn on" path, since the master switch is exactly when this should be asked for).
+     `ActivityCaptureRules` (see "Done so far" point 5). What is left is a new engine class (tentatively
+     `ActivityStack`, mirroring `TunStack`'s shape) and the Android glue around it.
+   - New classes (not yet written):
+     - `ActivityStack` (the engine itself, no Android in it, same as `TunStack`): reads tun packets via the same
+       `Tun` interface shape, tracks one `Conn` per flow, for TCP connects directly to the destination (a `Link`
+       interface's job — `protect()`ed in production, redirected to a local test server in the e2e test, same
+       trick `FastE2E`'s `Dialer` uses for `TunStack`), buffers+sniffs only on a captured port then splices, plainly
+       relays everything else (any other TCP port, and all UDP) unsniffed. Reports a found hostname through a
+       `Sink` callback carrying the tun-side local port (so the caller can attribute it to an app) and the
+       destination; nothing is logged for a port that was never sniffed.
+     - `ActivityVpn` (the `VpnService`, modeled on `FastVpn`'s permission-request and `Builder`/notification
+       scaffolding, independent of Fast Wi-Fi's own instance of the same pattern): broad routes (since there is no
+       fixed address list for "every website"), builds `ActivityStack`, wires a real tun file descriptor into it
+       the same way `FastVpn.AndroidTun` does, does the per-app lookup
+       (`ConnectivityManager.getConnectionOwnerUid`) when `ActivityStack`'s `Sink` reports a hostname, and writes
+       the row into `ActivityLog`. Needs its own permission flow (`VpnService` needs the user to approve "LinkMeter
+       wants to create a VPN connection" ONCE per device; wire this into `ActivityLogCard`'s "turn on" path, since
+       the master switch is exactly when this should be asked for).
    - Per-app attribution: `ConnectivityManager.getConnectionOwnerUid(...)` (API 29+, both devices have it) on the
      ORIGINAL (tun-side) local port, then `PackageManager.getPackagesForUid`/`getApplicationLabel` for a readable
-     app name.
-   - Testing reality: the tun-I/O and real-socket-relay parts cannot be exercised in this sandbox (no device, no
-     real network interface to protect() against) — they will be `NOT RUN ON A DEVICE` the same as Fast Wi-Fi's
-     own VPN code was at first. What CAN and MUST be tested here first: the per-flow state machine's pure DECISIONS
-     (when to start buffering, when to give up and pass through untouched, when a flow is "sniffed" vs "unknown"),
-     kept in their own pure class the same way `FastRules` holds `FastVpn`'s decisions, so most of the logic is
-     covered before anything touches a real socket.
+     app name. Lives in `ActivityVpn` (Android-only), called right when `ActivityStack`'s `Sink` fires.
+   - Testing reality, corrected per above: `ActivityStack` itself — the real engine logic — CAN and MUST be tested
+     here with a real Linux tun device, modeled closely on `tools/fast_e2e.sh`/`tools/test/FastE2E.java`/
+     `tools/test/fast_tun_bridge.py` (new `tools/activity_e2e.sh`/`tools/test/ActivityE2E.java`, the bridge script
+     can likely be reused almost as-is with a different tun device name/test address). Only `ActivityVpn` itself —
+     the thin `VpnService` wrapper — is genuinely `NOT RUN ON A DEVICE` until a real phone/tablet tries it, the
+     same as `FastVpn`'s own wrapper around `TunStack` was at first.
 2. Then the sync routes (`/activity/*` in `Api.handle`, symmetric poll, see "Architecture" above) and the viewing
    UI (its own small screen reached only from the unlocked card, not a main tab).
 3. Docs: `docs/USER_GUIDE.md` entry, `docs/APP_REFERENCE.md` "Files" list and protocol section, once there is
