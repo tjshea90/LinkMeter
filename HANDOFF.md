@@ -206,14 +206,22 @@ follow-up the v1 entry above flagged as deferred — the user wants it now, not 
   optional title/path fields, backward-compatible with a 4-field line from before this round. `ActivityLogView`'s
   rows show them when present. New tests: `BrowserPageInfoTest`, `ActivityTitleAccessConfigTest`, plus title/path
   cases added to `ActivityEntryTest`.
-- NEXT: run `tools/preview.sh` to confirm the card's two new rows render cleanly (in progress as this is written —
-  check its result before the closing checkpoint), then checkpoint and let the pipeline publish the release (no
-  `.github/` touched this round, so unlike the branch-fix round, nothing should hold the auto-release back). Then
-  fold into the SAME device-testing ask as v1 (one combined round, not two): password/switch, VPN capture, erase-
-  while-on, sync routes, viewer, AND — genuinely unknown without a device — whether Android's Accessibility
-  settings actually lists and lets the user switch on "LinkMeter Activity Log (page titles and URLs)", and
-  critically what Chrome's own address-bar accessibility text actually contains on a real phone/tablet: the real
-  full address, or just the domain. Nothing here can promise which; a device report is the only way to know.
+- STATUS: `tools/preview.sh --tests "com.tj.linkmeter.PreviewTest"` ran clean (gradle `testDebugUnitTest`, 0
+  failures — a failure would have stopped the script under `set -e` before it listed any PNG), and
+  `tablet-settings-5.png` shows the card's updated description text rendering correctly ("Optionally, with a
+  supported browser... it can also record the page's title and full address..."). The erase button and titles
+  toggle themselves only paint once a password exists (same conditional-visibility pattern the change/turn-off
+  buttons already used before this round), so they do not appear in the no-password preview state — expected, not
+  a gap. Full offline suite re-run clean right before the closing checkpoint (`tools/test.sh`: every Activity Log
+  block 0 failed, including `BrowserPageInfoTest` 28 checks and `ActivityTitleAccessConfigTest` 8 checks;
+  `./gradlew --no-daemon assembleRelease` BUILD SUCCESSFUL).
+- NEXT: closing checkpoint done this session (plain `tools/checkpoint.sh`, no `.github/` touched this round so the
+  pipeline should both auto-merge and auto-release). Then fold into the SAME device-testing ask as v1 (one combined
+  round, not two): password/switch, VPN capture, erase-while-on, sync routes, viewer, AND — genuinely unknown
+  without a device — whether Android's Accessibility settings actually lists and lets the user switch on "LinkMeter
+  Activity Log (page titles and URLs)", and critically what Chrome's own address-bar accessibility text actually
+  contains on a real phone/tablet: the real full address, or just the domain. Nothing here can promise which; a
+  device report is the only way to know.
 
 **2026-12-03, later the same day (branch `ccr-08246583-9xx85y`; NOT RUN ON A DEVICE; LM2 = the user's next request, after LM1 below).** THE USER'S WORDS (verbatim): "Change linkmeter so that any accessibility service is off permanently by default. If I want to use the floating phone, simply include a pop up prompt or link that brings me to the accessibility Android settings so i can turn it on manually. However, keep the new setting you made, which requires adb, as a toggle in the settings of the app, so that i can turn it on when I do the adb command. It should be off by default. All accessibility services for this app should be off by default"
 - MY READING (not confirmed by the user; the app has exactly ONE accessibility service, `FloatingPhoneAccess`): (1) it is OFF by default and the app never switches it on by itself, except through the user's own opt-in toggle (Settings > Floating phone > "Switch Accessibility on only while I use the floating phone", which needs the adb `pm grant ... WRITE_SECURE_SETTINGS`); that toggle STAYS and is OFF by default. (2) A new install is already off (Android never enables a service by itself), but the user's tablet has it ON from before: ONE self-switch-off at the first connect after this update (`AccessibilityService.disableSelf()`, no permission needed), never again, so a manual switch-on afterwards is never fought. (3) Wherever the user asks for the floating phone while the service is off (handset button on the Calls tab, "Show the phone now", the pop-up switch) a prompt with a button that opens Android's Accessibility settings. `Cfg.floatOn` stays default TRUE (it only says the card may pop up; with the service off nothing runs).
