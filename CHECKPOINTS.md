@@ -309,3 +309,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-05T07:13:08Z Activity Log: the /activity/* sync routes (ActivityApi/ActivityJson/RemoteActivity/ActivityService), symmetric on both devices
 - 2026-12-05T07:21:33Z Activity Log: the viewer (ActivityLogView) — this device locally, the other device over the sync route
 - 2026-12-05T07:29:05Z Activity Log v1 (domain-level): docs — USER_GUIDE entry, APP_REFERENCE protocol/files. Password/switch, capture, sync and viewer are all written and tested offline; closes the v1 design
+- 2026-12-05T08:05:03Z CI: let claude/* session branches build too (tools/pending/claude-branches.patch applied; branch still needs the user's yes before a hand-merge to main)
