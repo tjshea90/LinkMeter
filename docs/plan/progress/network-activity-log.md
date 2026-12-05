@@ -132,6 +132,27 @@ it like that") to the redesign proposed instead:
    (not yet written) call into this for every decision; nothing about deciding WHAT to do is left to be figured out
    inline in the Android code once it exists.
 
+6. `ActivityStack` (pure, no Android): the capture engine itself, modeled on `TunStack`'s shape (one `Conn` per
+   flow, a selector-driven event loop, timers) but with every relay-specific piece removed and a passive sniff
+   side-channel added — see the three corrections under "Next" point 1 (kept there since they still explain
+   WHY it is shaped this way) for the port-gating/UDP-passthrough fix and the VPN-slot conflict `ActivityVpn`
+   still needs to handle. Verified for real, not just compiled: `tools/test/ActivityE2E.java` +
+   `tools/test/activity_tun_bridge.py` + `tools/activity_e2e.sh` run the engine against a REAL Linux tun device
+   in this sandbox (root + `/dev/net/tun`, confirmed working the same way `tools/fast_e2e.sh` already proved for
+   `TunStack`), with the Linux kernel's own TCP/UDP as the "app" and loopback test servers (on the real ports 80
+   and 443, since this script already needs root) as the "internet". 17 checks, 0 failed: an HTTP `Host:` header
+   on port 80 is sniffed; a real `SSLSocket`-generated TLS ClientHello's SNI on port 443 is sniffed; a captured
+   port that never shows a hostname within `MAX_SNIFF_BYTES` gives up cleanly without inventing one; 5
+   simultaneous port-80 connections each keep their own, correct hostname (proves per-flow sniff buffers don't
+   cross-contaminate); an uncaptured port is relayed byte for byte (small + 20 MB download, 10 MB upload, half-
+   close, reset, reset-while-only-waiting) but is NEVER sniffed, however much data crosses it (the actual proof
+   that the port-gating fix in CORRECTION 1 below works); UDP goes there and back untouched (standing in for
+   DNS/QUIC — the actual proof that the mandatory-UDP-passthrough fix in CORRECTION 1 works); a refused
+   connection is refused at once; and the engine holds no connection and reports no trouble once everything is
+   done. `./gradlew --no-daemon assembleRelease` and `tools/test.sh` both still pass. What is left is
+   `ActivityVpn` (the thin `VpnService` wrapper — genuinely `NOT RUN ON A DEVICE` until tried on a real
+   phone/tablet) plus the sync routes and the viewing UI; see "Next" below, now renumbered.
+
 ### How the TrafficSnifferTest fixture was made (so it can be redone, e.g. for a TLS 1.2-only variant)
 A tiny throwaway Java program (`Capture.java`, not committed — it lived in this session's scratch folder) opened a
 plain loopback `ServerSocket`, then had `SSLSocketFactory.getDefault().createSocket()` connect to it with
@@ -142,7 +163,17 @@ since that is what a current JVM sends first) without hand-writing TLS wire form
 what `REAL_CLIENT_HELLO` in the test decodes.
 
 ## Next (in order)
-1. **The capture engine itself — the riskiest remaining piece, read this before writing it.** `TrafficSniffer`
+1. **`ActivityVpn` — the thin `VpnService` wrapper around the now-done, now-verified `ActivityStack` (see "Done
+   so far" point 6). This is the current task.** `ActivityStack` itself — reading tun packets, deciding what to
+   relay and what to also sniff, actually moving the bytes — is finished and proven against a real Linux tun
+   device; what is left is Android glue, not engine logic: a `VpnService` subclass modeled on `FastVpn`'s
+   permission-request and `Builder`/notification scaffolding, wiring a real `ParcelFileDescriptor` into
+   `ActivityStack.Tun` the way `FastVpn.AndroidTun` does, a `Link` implementation that actually calls
+   `protect()` then connects straight to each packet's own destination (production's counterpart to
+   `ActivityE2E`'s loopback-redirecting test `Link`), the per-app attribution lookup
+   (`ConnectivityManager.getConnectionOwnerUid`, API 29+, called from `ActivityStack.Sink.sniffed(...)`) writing
+   rows into `ActivityLog`, its own one-time permission flow wired into `ActivityLogCard`'s "turn on" path, and
+   the revoke/retry/ask handling from CORRECTION 3 below. `TrafficSniffer`
    only reads bytes already in memory; actually SEEING a device's own traffic needs a `VpnService` (there is no
    other Android API for this without root). Once a `VpnService` is active, Android routes 100% of the matching
    traffic through this app's TUN file descriptor and NOTHING reaches the internet until this app's code decides
@@ -153,7 +184,9 @@ what `REAL_CLIENT_HELLO` in the test decodes.
    much simpler version on EACH device (the phone has no VPN at all today) that relays each TCP connection straight
    to its REAL destination (a `protect()`ed socket, bypassing the VPN for the app's own outbound leg) rather than to
    any relay, peeking at only the first bytes of each connection via `TrafficSniffer` before passing the rest
-   through untouched.
+   through untouched. The corrections below are kept in full because `ActivityVpn` still has to honor all three
+   (1 and 2 by construction — `ActivityStack` already does the right thing, `ActivityVpn` just must not re-add
+   port-based routes or skip UDP; 3 is the one `ActivityVpn` itself still has to implement).
    - SAFETY DESIGN (non-negotiable, matches this app's existing ethos — `Guard`, `FastRules.pauseWhy`, etc. — of
      never leaving the user's network worse off): any error inside this engine (the tun read loop, a relay thread,
      a malformed packet) must tear the VPN down and stop, never partially forward or block traffic. The worst case
@@ -184,15 +217,16 @@ what `REAL_CLIENT_HELLO` in the test decodes.
        way — not optional, not "a later decision": without it DNS breaks. "No capture for UDP yet" (the real,
        user-facing limitation from the original plan) still holds; it just means no sniffing/logging of UDP
        traffic, not "UDP packets vanish."
-   - **CORRECTION 2 (found at the same time, GOOD news): this sandbox genuinely has `/dev/net/tun` and root**
-     (`tools/fast_e2e.sh` proves it: it already runs `TunStack` end to end against the Linux kernel's own TCP/UDP
-     as "the app" and real local test servers as "the internet"). So the new engine does NOT have to be
-     `NOT RUN ON A DEVICE` the way this note first assumed — it can and should get the SAME real end-to-end test
-     treatment as `TunStack` (`tools/test/FastE2E.java` + `tools/test/fast_tun_bridge.py` + `tools/fast_e2e.sh`),
-     proving real TCP/UDP traffic really is captured, sniffed and spliced correctly, before anything is left
-     waiting on an actual Android device. Only the thin `VpnService` wrapper itself (`ActivityVpn`: permission
-     request, `Builder`, notification, wiring a real `ParcelFileDescriptor` into the engine) stays genuinely
-     untestable here, exactly like `FastVpn`'s own wrapper around `TunStack`.
+   - **CORRECTION 2 (found at the same time, GOOD news, now DONE — see "Done so far" point 6): this sandbox
+     genuinely has `/dev/net/tun` and root** (`tools/fast_e2e.sh` proves it: it already runs `TunStack` end to
+     end against the Linux kernel's own TCP/UDP as "the app" and real local test servers as "the internet"). So
+     the new engine did NOT have to be `NOT RUN ON A DEVICE` the way this note first assumed — it got the SAME
+     real end-to-end test treatment as `TunStack` (`tools/test/ActivityE2E.java` + `tools/test/activity_tun_bridge.py`
+     + `tools/activity_e2e.sh`, modeled on `tools/test/FastE2E.java`/`tools/test/fast_tun_bridge.py`/
+     `tools/fast_e2e.sh`), proving real TCP/UDP traffic really is captured, sniffed and spliced correctly, before
+     anything is left waiting on an actual Android device. Only the thin `VpnService` wrapper itself
+     (`ActivityVpn`: permission request, `Builder`, notification, wiring a real `ParcelFileDescriptor` into the
+     engine) stays genuinely untestable here, exactly like `FastVpn`'s own wrapper around `TunStack`.
    - Reuse `Ip4.java` as-is for IPv4/TCP header parsing and checksums (already written, already tested). Do NOT
      reuse `TunStack`'s relay-to-phone logic itself (wrong destination model: it connects to a FIXED relay address
      and sends a `FastProto` "hello" header once connected, telling the relay the real destination; this engine
@@ -223,33 +257,12 @@ what `REAL_CLIENT_HELLO` in the test decodes.
      is something to try: on the tablet, only one of Fast Wi-Fi and Activity Log can capture traffic at a time;
      on the phone both can run together since there is nothing there to contend with yet.
    - The per-flow decisions (port gating, when to stop sniffing, idle-flow timeout) are DONE and tested:
-     `ActivityCaptureRules` (see "Done so far" point 5). What is left is a new engine class (tentatively
-     `ActivityStack`, mirroring `TunStack`'s shape) and the Android glue around it.
-   - New classes (not yet written):
-     - `ActivityStack` (the engine itself, no Android in it, same as `TunStack`): reads tun packets via the same
-       `Tun` interface shape, tracks one `Conn` per flow, for TCP connects directly to the destination (a `Link`
-       interface's job — `protect()`ed in production, redirected to a local test server in the e2e test, same
-       trick `FastE2E`'s `Dialer` uses for `TunStack`), buffers+sniffs only on a captured port then splices, plainly
-       relays everything else (any other TCP port, and all UDP) unsniffed. Reports a found hostname through a
-       `Sink` callback carrying the tun-side local port (so the caller can attribute it to an app) and the
-       destination; nothing is logged for a port that was never sniffed.
-     - `ActivityVpn` (the `VpnService`, modeled on `FastVpn`'s permission-request and `Builder`/notification
-       scaffolding, independent of Fast Wi-Fi's own instance of the same pattern): broad routes (since there is no
-       fixed address list for "every website"), builds `ActivityStack`, wires a real tun file descriptor into it
-       the same way `FastVpn.AndroidTun` does, does the per-app lookup
-       (`ConnectivityManager.getConnectionOwnerUid`) when `ActivityStack`'s `Sink` reports a hostname, and writes
-       the row into `ActivityLog`. Needs its own permission flow (`VpnService` needs the user to approve "LinkMeter
-       wants to create a VPN connection" ONCE per device; wire this into `ActivityLogCard`'s "turn on" path, since
-       the master switch is exactly when this should be asked for).
+     `ActivityCaptureRules` (see "Done so far" point 5), and so is the engine itself, `ActivityStack` (see "Done
+     so far" point 6). What is left is only the Android glue, `ActivityVpn` — described at the top of this
+     point — plus the sync routes and viewing UI below.
    - Per-app attribution: `ConnectivityManager.getConnectionOwnerUid(...)` (API 29+, both devices have it) on the
      ORIGINAL (tun-side) local port, then `PackageManager.getPackagesForUid`/`getApplicationLabel` for a readable
      app name. Lives in `ActivityVpn` (Android-only), called right when `ActivityStack`'s `Sink` fires.
-   - Testing reality, corrected per above: `ActivityStack` itself — the real engine logic — CAN and MUST be tested
-     here with a real Linux tun device, modeled closely on `tools/fast_e2e.sh`/`tools/test/FastE2E.java`/
-     `tools/test/fast_tun_bridge.py` (new `tools/activity_e2e.sh`/`tools/test/ActivityE2E.java`, the bridge script
-     can likely be reused almost as-is with a different tun device name/test address). Only `ActivityVpn` itself —
-     the thin `VpnService` wrapper — is genuinely `NOT RUN ON A DEVICE` until a real phone/tablet tries it, the
-     same as `FastVpn`'s own wrapper around `TunStack` was at first.
 2. Then the sync routes (`/activity/*` in `Api.handle`, symmetric poll, see "Architecture" above) and the viewing
    UI (its own small screen reached only from the unlocked card, not a main tab).
 3. Docs: `docs/USER_GUIDE.md` entry, `docs/APP_REFERENCE.md` "Files" list and protocol section, once there is

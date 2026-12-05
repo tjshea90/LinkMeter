@@ -38,8 +38,9 @@ most reliable on Chrome) — see `docs/plan/progress/network-activity-log.md` fo
 
 ## Status (2026-12-05)
 
-Built and tested: the password/master-switch lifecycle, hostname sniffing, and the log's own storage — everything
-the capture engine needs underneath it, but not the capture engine itself.
+Built and tested: the password/master-switch lifecycle, hostname sniffing, the log's own storage, and now the
+capture engine itself (verified end to end against a real Linux tun device, not just compiled) — everything
+except the Android `VpnService` wrapper around that engine.
 - `Cfg` (`activityLogOn`, `activityPasswordSet`, `activitySalt`, `activityIterations`, `activityWrappedKey`,
   `setActivityPassword`, `clearActivityPassword`): each device's own master switch (off by default) and the small
   stored blob a password unlocks.
@@ -61,21 +62,29 @@ the capture engine needs underneath it, but not the capture engine itself.
 - `ActivityCaptureRules` (pure): the capture engine's own per-flow decisions (which ports are captured, when to
   give up looking for a hostname, when an idle connection times out), written and tested before any of the
   Android/`VpnService` code that will call into it.
+- `ActivityStack` (pure, no Android): the capture engine itself — reads tun packets, relays every TCP connection
+  straight to its own destination regardless of port, and additionally buffers+sniffs only a captured port
+  (80/443) through `TrafficSniffer` before splicing; relays all UDP plainly and unconditionally (DNS/QUIC must
+  never be dropped). Verified against a REAL Linux tun device in this sandbox (root + `/dev/net/tun`), not just
+  compiled: `tools/activity_e2e.sh` (`tools/test/ActivityE2E.java` + `tools/test/activity_tun_bridge.py`), 17
+  checks, 0 failed.
 
-**Not built yet: the capture engine, so turning the switch on currently records nothing.** It remembers that it is
-on, and the next round makes it actually watch the network (a per-device observe-only `VpnService` modeled on the
-existing `FastVpn`/`TunStack`, see the design notes), plus the sync between devices and the screen that shows the
-log. Nothing in `docs/USER_GUIDE.md` points here yet, on purpose — there is nothing to try on a device until the
-capture engine exists.
+**Not built yet: `ActivityVpn`, the thin `VpnService` wrapper, so turning the switch on currently records
+nothing.** It remembers that it is on, and the next round makes it actually watch the network (a per-device
+observe-only `VpnService` modeled on the existing `FastVpn`, wiring a real tun file descriptor into the
+already-verified `ActivityStack`), plus the sync between devices and the screen that shows the log. Nothing in
+`docs/USER_GUIDE.md` points here yet, on purpose — there is nothing to try on a device until `ActivityVpn` exists.
 
 ## Files
 
 Pure (tested by `tools/test.sh`): `ActivityCrypto`, `ActivityLock`, `TrafficSniffer`, `ActivityEntry`,
-`ActivityRecordFile`, `ActivityLog`, `ActivityCaptureRules`.
+`ActivityRecordFile`, `ActivityLog`, `ActivityCaptureRules`, `ActivityStack`.
 Android (built by `./gradlew assembleRelease`, not yet exercised on a device): `ActivityLogCard`; its card is added
 from `SettingsTab.buildActivityLog` (tablet) and `PhoneTab.buildActivityLog` (phone).
 Tests: `tools/test/ActivityCryptoTest.java`, `tools/test/ActivityLockTest.java`,
 `tools/test/TrafficSnifferTest.java`, `tools/test/ActivityEntryTest.java`, `tools/test/ActivityRecordFileTest.java`,
-`tools/test/ActivityLogTest.java`, `tools/test/ActivityCaptureRulesTest.java`.
+`tools/test/ActivityLogTest.java`, `tools/test/ActivityCaptureRulesTest.java`, plus the real end-to-end test
+`tools/test/ActivityE2E.java` (run by `tools/activity_e2e.sh`, not by `tools/test.sh` — it needs root and
+`/dev/net/tun`, same as `tools/fast_e2e.sh`).
 Design/plan notes: `docs/plan/progress/network-activity-log.md` (read with
 `tools/progress.sh --show network-activity-log`).

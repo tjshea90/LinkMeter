@@ -106,17 +106,28 @@ i toggle it off"
   feature taking the slot is no different from a stranger's VPN app doing it. Whichever was turned on more
   recently keeps the slot; worth telling the user plainly once there is something to try (on the tablet, Fast
   Wi-Fi and Activity Log cannot both capture traffic at the same time; on the phone both can).
-- NEXT: the actual capture engine is still the riskiest remaining piece — once it is on, this app's code is
-  briefly the whole device's router for the traffic it matches, so a bug there can break connectivity, not just
-  logging, if it is not written carefully. Per the corrected design: a new `ActivityStack` class (no Android in
-  it, mirrors `TunStack`'s shape — one `Conn` per flow, states, timers — but connects directly to each
-  connection's own destination, no relay, no `FastProto` framing) plus a real end-to-end test on this sandbox's own
-  `/dev/net/tun` (new `tools/activity_e2e.sh`/`tools/test/ActivityE2E.java`, modeled on
-  `tools/fast_e2e.sh`/`tools/test/FastE2E.java`/`tools/test/fast_tun_bridge.py`) BEFORE the thin `ActivityVpn`
-  (`VpnService`) wrapper, which is the one part that genuinely cannot be run here and stays `NOT RUN ON A DEVICE`
-  until tried on a real phone/tablet, the same as `FastVpn`'s own wrapper was at first. The per-flow DECISIONS
-  (port gating, when to stop sniffing, idle timeout) are already done and tested (`ActivityCaptureRules`, above).
-  After the engine: the sync routes + viewing UI, then the user-facing docs (nothing points a user at this feature
+- STATUS: the capture engine itself, `ActivityStack` (pure, no Android — mirrors `TunStack`'s shape minus
+  everything relay-specific, plus a passive sniff side-channel), is DONE and genuinely VERIFIED, not just
+  compiled: `tools/activity_e2e.sh` runs it against a REAL Linux tun device in this sandbox (root + `/dev/net/tun`,
+  the same way `tools/fast_e2e.sh` already does for `TunStack`), with the Linux kernel's own TCP/UDP as the "app"
+  and loopback test servers as the "internet". `tools/test/ActivityE2E.java` + `tools/test/activity_tun_bridge.py`:
+  17 checks, 0 failed — HTTP `Host:` sniffed on port 80, a real `SSLSocket` ClientHello's SNI sniffed on port 443,
+  a captured port with no findable hostname gives up cleanly at the 16 KiB cap without inventing one, 5 parallel
+  port-80 connections each keep their own hostname, an uncaptured port relays byte for byte (download/upload/
+  half-close/reset) but is NEVER sniffed (the actual proof the port-gating fix below works), UDP passes through
+  untouched (the actual proof the mandatory-UDP-passthrough fix below works), a refused connection refuses at
+  once, and the engine holds nothing open afterward. `tools/test.sh` and `./gradlew --no-daemon assembleRelease`
+  both still green. Full detail in `docs/plan/progress/network-activity-log.md` "Done so far" point 6.
+- NEXT: `ActivityVpn` — the thin `VpnService` wrapper around the now-verified `ActivityStack`. This is Android
+  glue, not engine logic: a `VpnService` subclass modeled on `FastVpn`'s permission-request and
+  `Builder`/notification scaffolding, wiring a real `ParcelFileDescriptor` into `ActivityStack.Tun` the way
+  `FastVpn.AndroidTun` does, a production `Link` that calls `protect()` then connects straight to each packet's
+  own destination, the per-app attribution lookup (`ConnectivityManager.getConnectionOwnerUid`, called from
+  `ActivityStack.Sink.sniffed(...)`) writing rows into `ActivityLog`, its own one-time permission flow wired into
+  `ActivityLogCard`'s "turn on" path, and the revoke/retry/ask handling from CORRECTION 3 above
+  (`FastRules.afterRevoke`'s mirror). This is the one part that genuinely cannot be run here and stays
+  `NOT RUN ON A DEVICE` until tried on a real phone/tablet, the same as `FastVpn`'s own wrapper was at first.
+  After it: the sync routes + viewing UI, then the user-facing docs (nothing points a user at this feature
   yet, on purpose: there is still nothing to see on a device).
   NOT RUN ON A DEVICE: whether the password dialogs look/behave right, whether PBKDF2 at 200,000 rounds feels slow
   on the Go tablet (if it does, lower `ActivityCrypto.ITERATIONS`, it is per-password so old ones are unaffected).

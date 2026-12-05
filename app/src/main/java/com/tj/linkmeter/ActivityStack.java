@@ -1,7 +1,6 @@
 package com.tj.linkmeter;
 
 import java.io.IOException;
-import java.net.InetSocketAddress;
 import java.net.StandardSocketOptions;
 import java.nio.ByteBuffer;
 import java.nio.channels.ClosedSelectorException;
@@ -46,13 +45,16 @@ final class ActivityStack {
         void write(byte[] b, int off, int len) throws IOException;
     }
 
-    /** How the engine reaches the real internet. Called on the engine's thread. */
+    /** How the engine reaches the real internet. Called on the engine's thread. destIp/destPort: the packet's own
+     * destination, exactly as the app addressed it — production connects there for real (protected, bypassing the VPN
+     * itself); a test harness may redirect it to a local test server instead, the same trick FastE2E's Dialer uses for
+     * TunStack, without needing any OS-level address aliasing to make a fake "internet" address bindable. */
     interface Link {
-        /** A new TCP socket that will not go through the VPN itself (protected), not connected yet. */
-        SocketChannel tcp() throws IOException;
+        /** A new TCP socket, already told to connect (non-blocking: may finish later). */
+        SocketChannel tcp(int destIp, int destPort) throws IOException;
 
-        /** A new UDP socket the same way. */
-        DatagramChannel udp() throws IOException;
+        /** A new UDP socket, already told to connect the same way. */
+        DatagramChannel udp(int destIp, int destPort) throws IOException;
     }
 
     /** Called on the engine's thread: return at once. */
@@ -454,11 +456,9 @@ final class ActivityStack {
             c.sniffDone = true; // never sniffed: this port is relayed exactly the same way, just without that extra step
         }
         try {
-            SocketChannel ch = link.tcp();
+            SocketChannel ch = link.tcp(p.dst, p.dport); // already told to connect; may have finished already (e.g. loopback)
             c.ch = ch;
-            ch.configureBlocking(false);
-            ch.setOption(StandardSocketOptions.TCP_NODELAY, true);
-            boolean now = ch.connect(new InetSocketAddress(Ip4.str(p.dst), p.dport));
+            boolean now = ch.isConnected();
             c.sk = ch.register(selector, now ? 0 : SelectionKey.OP_CONNECT, c);
             conns.put(id, c);
             open = conns.size();
@@ -1027,9 +1027,7 @@ final class ActivityStack {
             }
             UdpFlow nf = new UdpFlow(id, p.sport, p.dst, p.dport);
             try {
-                DatagramChannel ch = link.udp();
-                ch.configureBlocking(false);
-                ch.connect(new InetSocketAddress(Ip4.str(p.dst), p.dport));
+                DatagramChannel ch = link.udp(p.dst, p.dport); // already told to connect
                 nf.ch = ch;
                 nf.sk = ch.register(selector, SelectionKey.OP_READ, nf);
             } catch (IOException | RuntimeException e) {
