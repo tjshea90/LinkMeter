@@ -376,11 +376,14 @@ point 7. `TrafficSniffer`
     offline. Nothing Claude-owned is open for v1.
 
 ## Next (in order)
-1. **Branch note — flag to the user before anything else.** This session's branch is
-   `claude/network-traffic-logger-lb99p8` — a `claude/*` name, so pushes start no GitHub run until
-   `tools/pending/claude-branches.patch` is applied (needs the user's yes) or the work is moved to a `ccr-*`
-   branch at release time, same as other rounds that started on a `claude/*` branch. Nothing on this branch
-   builds or releases by itself until that is resolved.
+1. **Branch note — FIXED, one step still needs the user.** This session's branch,
+   `claude/network-traffic-logger-lb99p8`, had no GitHub run at all (a `claude/*` name the pipeline didn't know).
+   The user said "Fix it" (2026-12-05): applied `tools/pending/claude-branches.patch`, its 30-case
+   `test_release_decision.py` and the rest of `tools/test.sh` green, `./gradlew assembleRelease` OK, checkpointed
+   `NO_RELEASE=1` (`951ea1d`), confirmed via `gh run list` that a run now fires on this branch. Still open: this
+   touches `.github/`, so the pipeline will never merge it into `main` by itself (its own safety rule) — a NEW
+   session must ask the user for an explicit yes, then once this branch's run is green, `git push origin
+   HEAD:main` by hand, then delete `tools/pending/` per that folder's own README.
 2. Once this reaches a real device: confirm the viewer's polling is not too heavy on the Go tablet, and check the
    dialog's layout actually looks right (this was built from the app's own existing UI idioms but never rendered
    on a real screen outside the Robolectric preview suite).

@@ -167,12 +167,17 @@ i toggle it off"
   lists every Activity Log class. This closes v1 (domain-level) of the feature as DESIGNED: password/switch,
   capture, sync, viewer, docs — all written and tested offline (`tools/test.sh`, `./gradlew assembleRelease`).
   `NOT RUN ON A DEVICE` anywhere in it yet; the user tries it from here per the USER_GUIDE round above.
-- NEXT: nothing Claude-owned is open for v1. The `claude/*` branch note still applies (see "Rules for this
-  project" above — this branch starts no GitHub run until `tools/pending/claude-branches.patch` is approved or
-  the work moves to a `ccr-*` branch, so nothing on this branch builds or releases by itself yet); a NEW session
-  should flag that to the user before anything else. After that: titles/specific URLs were deferred to a tracked
-  follow-up (the user's own answer, "domain-level v1 first" — see the OPEN QUESTION entry above) — ask the user
-  whether they still want that round, or whether to wait for a device report on this one first.
+- NEXT: nothing Claude-owned is open for v1. The `claude/*` branch gap is FIXED on this branch (the user said "Fix
+  it" after I flagged it, 2026-12-05): `tools/pending/claude-branches.patch` applied (`git apply`), its 30-case
+  `test_release_decision.py` suite and the rest of `tools/test.sh` both green, `./gradlew --no-daemon
+  assembleRelease` OK, checkpointed with `NO_RELEASE=1` (commit `951ea1d`), and a GitHub Actions run now fires on
+  this branch (confirmed via `gh run list` — it did not before). STILL OPEN, do not skip: this is a change to
+  `.github/`, so per `tools/pending/README.md` and CLAUDE.md's own pipeline rule it CANNOT be merged into `main` by
+  the pipeline or by a session on its own — a NEW session must ask the user for an explicit yes before running
+  `git push origin HEAD:main`, and only after this branch's run is green. After that hand merge: delete
+  `tools/pending/` per the README's own closing instruction. After that: titles/specific URLs were deferred to a
+  tracked follow-up (the user's own answer, "domain-level v1 first" — see the OPEN QUESTION entry above) — ask the
+  user whether they still want that round, or whether to wait for a device report on this one first.
 
 **2026-12-03, later the same day (branch `ccr-08246583-9xx85y`; NOT RUN ON A DEVICE; LM2 = the user's next request, after LM1 below).** THE USER'S WORDS (verbatim): "Change linkmeter so that any accessibility service is off permanently by default. If I want to use the floating phone, simply include a pop up prompt or link that brings me to the accessibility Android settings so i can turn it on manually. However, keep the new setting you made, which requires adb, as a toggle in the settings of the app, so that i can turn it on when I do the adb command. It should be off by default. All accessibility services for this app should be off by default"
 - MY READING (not confirmed by the user; the app has exactly ONE accessibility service, `FloatingPhoneAccess`): (1) it is OFF by default and the app never switches it on by itself, except through the user's own opt-in toggle (Settings > Floating phone > "Switch Accessibility on only while I use the floating phone", which needs the adb `pm grant ... WRITE_SECURE_SETTINGS`); that toggle STAYS and is OFF by default. (2) A new install is already off (Android never enables a service by itself), but the user's tablet has it ON from before: ONE self-switch-off at the first connect after this update (`AccessibilityService.disableSelf()`, no permission needed), never again, so a manual switch-on afterwards is never fought. (3) Wherever the user asks for the floating phone while the service is off (handset button on the Calls tab, "Show the phone now", the pop-up switch) a prompt with a button that opens Android's Accessibility settings. `Cfg.floatOn` stays default TRUE (it only says the card may pop up; with the service off nothing runs).
