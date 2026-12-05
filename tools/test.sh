@@ -207,6 +207,10 @@ java -cp "$out" com.tj.linkmeter.ActivityLogTest || fail=1
 echo "== Activity Log capture decisions (ActivityCaptureRules: only ports 80/443 are captured, which sniffer each uses, sniffing waits/succeeds/gives up correctly against the byte cap, an idle flow's timeout)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/ActivityCaptureRules.java tools/test/ActivityCaptureRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.ActivityCaptureRulesTest || fail=1
+echo "== Activity Log sync routes (ActivityApi: a device with no key resident answers locked instead of an error or an empty-looking history, since filters correctly and in order, MAX_ROWS caps one answer without losing anything, the long poll wakes on a new row, an unknown route and a stranger are told apart; the real server and client code over a real socket)"
+javac -proc:none -encoding UTF-8 -cp "$out" -d "$out" $FM/ChangeGate.java $FM/Sealer.java $FM/AesGcmSealer.java $FM/ActivityCrypto.java $FM/ActivityEntry.java $FM/ActivityRecordFile.java \
+  $FM/ActivityLog.java $FM/ActivityJson.java $FM/ActivityApi.java $FM/RemoteActivity.java tools/test/ActivityApiTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.ActivityApiTest || fail=1
 echo "== Pocket return for the Launcher app (PocketRules: the phone's six steps in a fixed order, a phone that cannot be reached ends the run at once, one failing step never stops the next, the tablet's Wi-Fi is released only for an accepted sleep order and before any waiting, 'done' only when the status showed hotspot off + airplane on + screen off, the wait is bounded; LauncherIdentity: only com.tj.launcher with its pinned certificate may ask; every combination against simulated phones)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/PocketRules.java $FM/SystemSaver.java $FM/SaverPlan.java $FM/LauncherIdentity.java tools/test/PocketRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.PocketRulesTest || fail=1

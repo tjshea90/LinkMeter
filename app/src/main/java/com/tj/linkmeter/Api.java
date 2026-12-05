@@ -150,6 +150,8 @@ final class Api {
                     } else {
                         Http.err(out, 404, "not a phone");
                     }
+                } else if (r.path.startsWith("/activity/")) {
+                    ActivityService.serve(c, r, out); // activity log: symmetric, both devices (see ActivityApi)
                 } else {
                     Http.err(out, 404, "unknown request");
                 }

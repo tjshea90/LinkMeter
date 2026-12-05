@@ -306,3 +306,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-05T05:54:38Z WORK IN PROGRESS (not finished, not built): Activity Log: ActivityStack (the direct-connect capture engine, no Android), modeled on TunStack's shape minus the relay. Compiles standalone, NOT YET TESTED against anything real -- next step is the real Linux tun e2e harness (tools/activity_e2e.sh).
 - 2026-12-05T06:12:57Z Activity Log: capture engine (ActivityStack) built and verified end to end on a real tun device
 - 2026-12-05T06:34:52Z Activity Log: ActivityVpn (the VpnService wrapper), wired into the card, both devices
+- 2026-12-05T07:13:08Z Activity Log: the /activity/* sync routes (ActivityApi/ActivityJson/RemoteActivity/ActivityService), symmetric on both devices

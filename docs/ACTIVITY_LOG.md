@@ -39,9 +39,9 @@ most reliable on Chrome) — see `docs/plan/progress/network-activity-log.md` fo
 ## Status (2026-12-05)
 
 Built and tested, on both devices: the password/master-switch lifecycle, hostname sniffing, the log's own
-storage, the capture engine (verified end to end against a real Linux tun device, not just compiled), and now the
-`VpnService` wrapper around it — turning the switch on actually watches the network now. What is left is the
-sync between devices and the screen that shows the log.
+storage, the capture engine (verified end to end against a real Linux tun device, not just compiled), the
+`VpnService` wrapper around it — turning the switch on actually watches the network now — and now the sync
+routes between devices. What is left is the screen that shows the log.
 - `Cfg` (`activityLogOn`, `activityPasswordSet`, `activitySalt`, `activityIterations`, `activityWrappedKey`,
   `setActivityPassword`, `clearActivityPassword`): each device's own master switch (off by default) and the small
   stored blob a password unlocks.
@@ -81,21 +81,30 @@ sync between devices and the screen that shows the log.
   Android 11+, now in the manifest), done off the engine's own thread so a slow lookup never holds up other
   connections. `NOT RUN ON A DEVICE` (the one part that genuinely cannot be, same as `FastVpn`'s own wrapper at
   first).
+- `ActivityApi`/`ActivityJson`/`RemoteActivity`/`ActivityService` (sync): the `/activity/*` routes, symmetric —
+  unlike Calls/Texts this runs on both devices, since each generates its own log and either may ask the other.
+  One route hands back a device's own rows newer than a cursor, oldest first, long-polled for near-real-time news
+  the same way `/call/now` already is. A device answers `locked:true` instead of its rows whenever it holds no
+  decrypt key right now (its own capture is actually running, the only source of one without someone unlocking it
+  locally) — the password and the key never cross this link, by design, so there is no other way for it to
+  answer. `NOT RUN ON A DEVICE` (the wire protocol is proven against a real socket; a real poll between two real
+  devices is not).
 
-**Not built yet: the sync between devices and the screen that shows the log.** Nothing in `docs/USER_GUIDE.md`
-points here yet, on purpose — there is still nothing to try on a device until those exist.
+**Not built yet: the screen that shows the log.** Nothing in `docs/USER_GUIDE.md` points here yet, on purpose —
+there is still nothing to try on a device until it exists.
 
 ## Files
 
 Pure (tested by `tools/test.sh`): `ActivityCrypto`, `ActivityLock`, `TrafficSniffer`, `ActivityEntry`,
-`ActivityRecordFile`, `ActivityLog`, `ActivityCaptureRules`, `ActivityStack`.
-Android (built by `./gradlew assembleRelease`; `ActivityVpn` not yet exercised on a device): `ActivityLogCard`,
-`ActivityVpn`; the card is added from `SettingsTab.buildActivityLog` (tablet) and `PhoneTab.buildActivityLog`
+`ActivityRecordFile`, `ActivityLog`, `ActivityCaptureRules`, `ActivityStack`, `ActivityApi`, `ActivityJson`,
+`RemoteActivity`.
+Android (built by `./gradlew assembleRelease`; not yet exercised on a device): `ActivityLogCard`, `ActivityVpn`,
+`ActivityService`; the card is added from `SettingsTab.buildActivityLog` (tablet) and `PhoneTab.buildActivityLog`
 (phone).
 Tests: `tools/test/ActivityCryptoTest.java`, `tools/test/ActivityLockTest.java`,
 `tools/test/TrafficSnifferTest.java`, `tools/test/ActivityEntryTest.java`, `tools/test/ActivityRecordFileTest.java`,
-`tools/test/ActivityLogTest.java`, `tools/test/ActivityCaptureRulesTest.java`, plus the real end-to-end test
-`tools/test/ActivityE2E.java` (run by `tools/activity_e2e.sh`, not by `tools/test.sh` — it needs root and
-`/dev/net/tun`, same as `tools/fast_e2e.sh`).
+`tools/test/ActivityLogTest.java`, `tools/test/ActivityCaptureRulesTest.java`, `tools/test/ActivityApiTest.java`,
+plus the real end-to-end test `tools/test/ActivityE2E.java` (run by `tools/activity_e2e.sh`, not by
+`tools/test.sh` — it needs root and `/dev/net/tun`, same as `tools/fast_e2e.sh`).
 Design/plan notes: `docs/plan/progress/network-activity-log.md` (read with
 `tools/progress.sh --show network-activity-log`).

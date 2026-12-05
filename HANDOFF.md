@@ -137,9 +137,24 @@ i toggle it off"
   lower `ActivityCrypto.ITERATIONS`, it is per-password so old ones are unaffected), and the real end-to-end
   thing this cannot test — Android actually handing LinkMeter a VPN interface and `getConnectionOwnerUid`
   actually resolving a real app's uid.
-- NEXT: the sync routes (`/activity/*` in `Api.handle`, symmetric poll — unlike Calls/Texts this is two-way, since
-  each device makes its own log and either may want to see the other's) and the viewing UI (its own small screen
-  reached only from the unlocked card, not a main tab; needs its own unlock the same way the card does). Then the
+- STATUS: the sync routes are DONE: `/activity/*` in `Api.handle`, symmetric (works on BOTH devices, un-gated by
+  `if (phone)`, unlike Calls/Texts) since each device runs its own capture and either may ask the other for it.
+  `ActivityApi` (pure, one route: `/activity/log?since=&wait=`, this device's own rows newer than `since`, oldest
+  first, capped at 500 so one answer is never unbounded, a long poll via the existing `ChangeGate` so a poller sees
+  near-real-time news instead of only its own timeout); `ActivityJson` (wire shape); `RemoteActivity` (the client
+  side, one method, asks the peer the same way). DECISION: a device can only answer with its OWN rows, decrypted
+  locally first — the key and the password never cross this link, so a device with no key resident right now (its
+  own capture is actually running, the only source of a key without someone unlocking it there) answers
+  `locked:true` rather than an error or a quietly-empty history; see `docs/plan/progress/network-activity-log.md`
+  "Done so far" point 8 for the full reasoning (it is a real, and good, security property, not just a limitation).
+  `ActivityVpn.runningLog`/`ActivityVpn.onRowAppended` (new, static) are the only two seams this needed in
+  `ActivityVpn` itself. `tools/test/ActivityApiTest.java`: 15 checks, 0 failed, over a real socket like Calls'/
+  Texts' own protocol tests. `./gradlew --no-daemon assembleRelease` and `tools/test.sh` both pass (35,593 checks).
+  `NOT RUN ON A DEVICE` (the wire protocol is proven; a real poll between two real devices and the UI are not).
+- NEXT: the viewing UI — its own small screen reached only from the unlocked card, not a main tab; needs its own
+  unlock the same way the card does. "This device" reads the log locally with the viewer's own freshly-derived key
+  (not the service's resident one, so it works even while the switch is off); "the other device" uses the now-done
+  `RemoteActivity`, showing its `locked`/`wanted` flags plainly rather than an empty-looking history. Then the
   user-facing docs (nothing points a user at this feature yet, on purpose: there is still nothing to see on a
   device).
 

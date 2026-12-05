@@ -86,6 +86,13 @@ public class ActivityVpn extends VpnService {
     /** When {@link #start} was last called (elapsedRealtime; 0: not since this process began), for the card. */
     static volatile long startedAt;
 
+    /** For {@link ActivityService}/{@link ActivityApi}: this device's own log while it is running, so a peer's
+     * /activity/log request can be answered — null exactly when this service holds no key (see the class comment),
+     * which is also when a peer cannot be answered either, since the key and the password never cross that link. */
+    static volatile ActivityLog runningLog;
+    /** For {@link ActivityService}: called once after each row is appended, so a peer's long-poll wakes at once. */
+    static volatile Runnable onRowAppended;
+
     private HandlerThread worker;
     private Handler h;
     private ParcelFileDescriptor pfd;
@@ -279,6 +286,7 @@ public class ActivityVpn extends VpnService {
             throw new IOException(e.getMessage());
         }
         log = new ActivityLog(new ActivityRecordFile(file(this)), new AesGcmSealer(logKey));
+        runningLog = log;
         ActivityStack e = new ActivityStack(tun, link, events, sink);
         engine = e;
         e.start();
@@ -332,6 +340,7 @@ public class ActivityVpn extends VpnService {
             }
         }
         log = null;
+        runningLog = null;
     }
 
     // ------------------------------------------------------------------------------------------- the real internet
@@ -408,6 +417,10 @@ public class ActivityVpn extends VpnService {
             String app = appFor(localPort, destIp, destPort);
             try {
                 l.append(new ActivityEntry(System.currentTimeMillis(), destPort, app, host));
+                Runnable onRow = onRowAppended;
+                if (onRow != null) {
+                    onRow.run();
+                }
             } catch (IOException ignored) {
                 // a write failure is a missed row, never a reason to touch the VPN
             }

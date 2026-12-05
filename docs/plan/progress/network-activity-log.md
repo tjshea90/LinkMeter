@@ -304,16 +304,54 @@ point 7. `TrafficSniffer`
      ORIGINAL (tun-side) local port, then `PackageManager.getPackagesForUid`/`getApplicationLabel` for a readable
      app name. Lives in `ActivityVpn` (Android-only), called right when `ActivityStack`'s `Sink` fires.
 
+## Done so far (continued)
+8. The sync routes, `/activity/*` in `Api.handle` — symmetric, unlike Calls/Texts (which only ever go phone-to-
+   tablet): this one route runs on BOTH devices, un-gated by `if (phone)`, because both devices generate their own
+   log and either may ask the other for it. `ActivityApi` (pure, modeled on `CallApi`'s shape — a `Backend`
+   interface so it is tested over a real socket with a fake device, `ChangeGate` for the long poll): one route,
+   `/activity/log?since=<lastWhenMsSeen>&wait=<secs>`, answers this device's OWN rows newer than `since`, oldest
+   first, capped at `MAX_ROWS` (500) so one answer can never be unbounded — a poller that falls behind still
+   catches up in order on the next request (`since` = the last row's own `whenMs`) rather than jumping to the
+   newest and silently skipping a gap. `ActivityJson` (pure) is the wire shape. `RemoteActivity` (pure, modeled on
+   `RemoteCalls`) is the client side, one method, used to ask the PEER for its log the exact same way.
+   - **DECISION (not in the original design, found while wiring this): what a device can even answer with.** The
+     architecture note below ("what crosses the link is log rows, not the password or the key") means the
+     SERVING device must decrypt its OWN rows locally before anything crosses the wire — there is no way for a
+     device to hand over sealed bytes the other device could ever open (each device's log key is independently
+     random, `ActivityCrypto`, not derived from the password the same way on both devices even if the user picks
+     the same password for both). The only key a serving device ever has without a person physically unlocking it
+     there is `ActivityVpn`'s own resident one (see "Done so far" point 7) — so a route answers with the real
+     rows when that device's capture is actually running, and `locked:true` (not an error, not a quietly empty
+     list) the moment it is not, rather than ever accepting a password or a key over this link to make up the
+     difference. In the normal case (the point of this whole feature: log both devices, view either from either)
+     both devices run their capture continuously, so `locked` is simply "that device turned its own logging off
+     right now" — a real, and good, security property: nobody can read a device's history remotely unless that
+     device is actively choosing to run its own logging (or someone unlocks it there), the same floor local
+     viewing already has. `ActivityVpn.runningLog` (new, static, set in `up()`/cleared in `tearDown()` right next
+     to the existing `log` field it mirrors) and `ActivityVpn.onRowAppended` (new, static, called once right
+     after `sink` appends a row, wiring the gate without the server-side code needing to know anything about the
+     engine) are the only two seams `ActivityService` (new, the Android glue, modeled on `CallService`/
+     `SmsService`) needed to add to `ActivityVpn` for this.
+   - `tools/test/ActivityApiTest.java` (new, wired into `tools/test.sh`): 15 checks, 0 failed — locked while off,
+     locked-but-wanted in the needsKeyAgain state, rows filtered and ordered correctly by `since`, the `MAX_ROWS`
+     cap keeps the OLDEST of what is new (so paging forward never loses a row) and the very next poll (`since` =
+     the last `whenMs` returned) gets exactly the rest, the long poll wakes on a new row well before its own
+     timeout and otherwise holds for close to the full wait, an unknown `/activity/` route is a 404, a wrong token
+     is refused the same way every other route already is.
+   - `./gradlew --no-daemon assembleRelease` and `tools/test.sh` both still pass (35,593 checks total, 0 failed).
+   - `NOT RUN ON A DEVICE`: whether a poll from one real device actually reaches the other over the hotspot link
+     and the UI (not yet built) actually repaints from it — the wire protocol itself is proven against a real
+     socket, the same way Calls'/Texts' own protocol tests are.
+
 ## Next (in order)
-1. **The sync routes (`/activity/*` in `Api.handle`, symmetric poll, see "Architecture" above) and the viewing
-   UI — the current task.** Its own small screen reached only from the unlocked card, not a main tab; needs its
-   own password unlock the same way the card does (reuse `ActivityLock`/the `unlock()` dialog shape).
-   `ActivityVpn.file(Context)` is the on-disk log each device already has; `ActivityLog.readAll()` needs the
-   same log key the viewer's own unlock just derived (it is NOT the resident key inside the running
-   `ActivityVpn`, if any — the viewer must be able to read the log even while the switch is off). The sync side
-   is symmetric (unlike Calls/Texts, which only ever go phone-to-tablet): each device generates its own rows and
-   both devices may want to see either device's log, so a poll route needs a `since` cursor each direction, not
-   one.
+1. **The viewing UI — the current task.** Its own small screen reached only from the unlocked card, not a main
+   tab; needs its own password unlock the same way the card does (reuse `ActivityLock`/the `unlock()` dialog
+   shape). "This device" reads `ActivityVpn.file(Context)` via `ActivityLog.readAll()` using the key the
+   VIEWER'S OWN unlock just derived (it is NOT the resident key inside the running `ActivityVpn`, if any — the
+   viewer must be able to read the log even while the switch is off). "The other device" calls the now-done
+   `RemoteActivity.rows(since, wait)` against the peer and shows its `locked`/`wanted` flags plainly when it has
+   nothing to show rather than looking like an empty history. Near-real-time: poll each side the way `CallWatch`
+   already long-polls `/call/now`, only while the screen is actually open.
 2. Docs: `docs/USER_GUIDE.md` entry, `docs/APP_REFERENCE.md` "Files" list and protocol section, once there is
    something on a device to point the user at.
 3. Branch note: this session's branch is `claude/network-traffic-logger-lb99p8` — a `claude/*` name, so pushes start
