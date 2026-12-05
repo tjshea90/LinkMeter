@@ -192,6 +192,9 @@ java -cp "$out" com.tj.linkmeter.ActivityCryptoTest || fail=1
 echo "== Activity Log screen lock (ActivityLock: asks the first time, not again within the grace window after leaving, asks again once it has passed, relock() always asks at once)"
 javac -proc:none -d "$out" $FM/ActivityLock.java tools/test/ActivityLockTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.ActivityLockTest || fail=1
+echo "== Activity Log traffic sniffer (TrafficSniffer: a real TLS 1.3 ClientHello's SNI is read, every truncation before the hostname ends gives up nothing, no server_name extension gives up nothing, an HTTP request's Host: header is read and its port stripped, a cut-off header line gives up nothing, a large fuzz of random and TLS/HTTP-shaped bytes never throws)"
+javac -proc:none -encoding UTF-8 -d "$out" $FM/TrafficSniffer.java tools/test/TrafficSnifferTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.TrafficSnifferTest || fail=1
 echo "== Pocket return for the Launcher app (PocketRules: the phone's six steps in a fixed order, a phone that cannot be reached ends the run at once, one failing step never stops the next, the tablet's Wi-Fi is released only for an accepted sleep order and before any waiting, 'done' only when the status showed hotspot off + airplane on + screen off, the wait is bounded; LauncherIdentity: only com.tj.launcher with its pinned certificate may ask; every combination against simulated phones)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/PocketRules.java $FM/SystemSaver.java $FM/SaverPlan.java $FM/LauncherIdentity.java tools/test/PocketRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.PocketRulesTest || fail=1

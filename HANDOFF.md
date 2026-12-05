@@ -61,8 +61,18 @@ i toggle it off"
   yet (no capture engine exists): it only remembers that it is on. `docs/ACTIVITY_LOG.md` written (what exists, what
   does not, why the feature looks the way it does). `docs/USER_GUIDE.md` and `docs/APP_REFERENCE.md` "Files" NOT
   updated yet (nothing a user can try on a device yet; do this once the capture engine + viewer exist).
-- NEXT: the per-device capture engine (`ActivityVpn` + SNI/Host parser + UID lookup, see "Next" in the design notes
-  file, `docs/plan/progress/network-activity-log.md`); then the sync routes + viewing UI; then the user-facing docs.
+- STATUS: `TrafficSniffer` (pure) DONE and tested: reads a TLS ClientHello's SNI or a plain HTTP `Host:` header from
+  whatever bytes of a connection have been seen so far, never throws. Tested against a REAL captured TLS 1.3
+  ClientHello (how it was captured is written down in the design notes, so it can be redone), every truncation
+  point, a ClientHello with no SNI extension, and a 400,000-round fuzz. `tools/test.sh` green, `./gradlew
+  assembleRelease` OK. Checkpointed (see the commit after this HANDOFF edit).
+- NEXT, AND READ THE DESIGN NOTES' "Next" SECTION FIRST: the actual capture engine (`ActivityVpn`, a `VpnService`)
+  is the riskiest remaining piece — once it is on, this app's code is briefly the whole device's router for the
+  traffic it matches, so a bug there can break connectivity, not just logging, if it is not written carefully. The
+  design notes now carry a specific safety design for this (fail closed, narrow scope: TCP only, ports 80/443 only
+  at first) — read `docs/plan/progress/network-activity-log.md`, "Next", point 1, before writing it. After that:
+  the sync routes + viewing UI, then the user-facing docs (nothing points a user at this feature yet, on purpose:
+  there is still nothing to see on a device).
   NOT RUN ON A DEVICE: whether the password dialogs look/behave right, whether PBKDF2 at 200,000 rounds feels slow
   on the Go tablet (if it does, lower `ActivityCrypto.ITERATIONS`, it is per-password so old ones are unaffected).
 

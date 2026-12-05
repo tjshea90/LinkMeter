@@ -89,16 +89,75 @@ it like that") to the redesign proposed instead:
   disguised name would reintroduce the concealment problem the redesign was meant to solve). Default OFF. The card
   explains in one line what it does and that a password you make gates it.
 
+## Done so far (checkpoints on `claude/network-traffic-logger-lb99p8`)
+1. `3902e6f`: the password/encryption layer. `Cfg` (master switch + password storage), `ActivityCrypto` (pure:
+   PBKDF2 wraps/unwraps a random AES-256 log key via `Sealer`/`AesGcmSealer`), `ActivityLock` (pure: grace-window
+   lock, own password). Tested, builds.
+2. `028137c`: the Settings/Phone-tab card. `ActivityLogCard` (one class, used by both `SettingsTab` and `PhoneTab`):
+   the visible master switch, make/change/erase the password, all gated the same way. Turning the switch on records
+   nothing yet. `docs/ACTIVITY_LOG.md` written. Tested, builds.
+3. (this commit): `TrafficSniffer` (pure): reads a TLS ClientHello's SNI (RFC 6066) or a plain HTTP request's
+   `Host:` header from whatever bytes of a connection have been seen so far, never throwing on short/truncated/
+   unrelated bytes. Tested against a REAL captured TLS 1.3 ClientHello (see "How the test fixture was made" below),
+   every truncation point before the hostname, a ClientHello with the SNI extension removed, and a 400,000-round
+   fuzz (plain random bytes, and bytes biased to look TLS/HTTP-shaped) that must never throw. This is the one piece
+   of the capture engine that is genuinely low-risk and fully testable without a device; the next piece is not.
+
+### How the TrafficSnifferTest fixture was made (so it can be redone, e.g. for a TLS 1.2-only variant)
+A tiny throwaway Java program (`Capture.java`, not committed — it lived in this session's scratch folder) opened a
+plain loopback `ServerSocket`, then had `SSLSocketFactory.getDefault().createSocket()` connect to it with
+`SSLParameters.setServerNames(List.of(new SNIHostName("example.com")))` and call `startHandshake()`. The server side
+never answers like a real TLS server, so the handshake fails — but by then the client has already written its
+ClientHello record, which the server side read and saved raw. This gives a byte-for-byte real ClientHello (TLS 1.3,
+since that is what a current JVM sends first) without hand-writing TLS wire format. `base64 -w0` of that file is
+what `REAL_CLIENT_HELLO` in the test decodes.
+
 ## Next (in order)
-1. Get the user's answer on the open question above (v1 domain-only vs. building the accessibility title-capture
-   alongside it) before writing capture code — it changes the size of the task a lot.
-2. Once answered: `Cfg` flag + the password-creation/unlock UI + `ActivityStore` (pure + tests) first, since
-   everything else depends on it compiling. Checkpoint (`NO_RELEASE=1`) once that alone builds and tests pass.
-3. Then the per-device capture engine (`ActivityVpn` + SNI/Host parser + UID lookup), pure parser covered by
-   `tools/test.sh`, VPN glue covered the way `FastVpn`/`TunStack` already are (`tools/fast_e2e.sh`-style, adapted).
-4. Then the sync routes + the viewing UI (new tab or a Settings sub-screen; not decided which — probably its own
-   small screen reached only from the unlocked Settings card, not a main tab, to stay out of the way of normal use).
-5. Docs (`docs/ACTIVITY_LOG.md`, `docs/USER_GUIDE.md` entry), `docs/APP_REFERENCE.md` "Files" list entry.
-6. Branch note: this session's branch is `claude/network-traffic-logger-lb99p8` — a `claude/*` name, so pushes start
+1. **The capture engine itself — the riskiest remaining piece, read this before writing it.** `TrafficSniffer`
+   only reads bytes already in memory; actually SEEING a device's own traffic needs a `VpnService` (there is no
+   other Android API for this without root). Once a `VpnService` is active, Android routes 100% of the matching
+   traffic through this app's TUN file descriptor and NOTHING reaches the internet until this app's code decides
+   what to do with each packet — this is a fundamentally bigger responsibility than "just peek at headers": it
+   means briefly being the device's own user-space router for all matching traffic, with this app standing between
+   every connection and the real network. `FastVpn`/`TunStack` already do this on the tablet, but for a DIFFERENT
+   job (relay everything to the phone over `FastProto`, for Fast Wi-Fi); this feature needs a NEW, independent,
+   much simpler version on EACH device (the phone has no VPN at all today) that relays each TCP connection straight
+   to its REAL destination (a `protect()`ed socket, bypassing the VPN for the app's own outbound leg) rather than to
+   any relay, peeking at only the first bytes of each connection via `TrafficSniffer` before passing the rest
+   through untouched.
+   - SAFETY DESIGN (non-negotiable, matches this app's existing ethos — `Guard`, `FastRules.pauseWhy`, etc. — of
+     never leaving the user's network worse off): any error inside this engine (the tun read loop, a relay thread,
+     a malformed packet) must tear the VPN down and stop, never partially forward or block traffic. The worst case
+     of a bug must be "logging silently stopped," never "the internet is broken" or "a connection hangs." Narrow
+     the scope to reduce the attack surface: TCP only to start (UDP, meaning most DNS and all of QUIC/HTTP3, is a
+     later, separate decision — HTTP/3 over QUIC is also why some sites may simply not be seen yet even once this
+     works, since it is not plain TLS-over-TCP; this is a real, current limitation to tell the user about, not a
+     bug to chase down first), and only ports 80/443 to start (anything else passes through unlogged, not unrouted
+     — i.e. exclude it from the VPN's routes entirely rather than relay-and-ignore it, so it is never at risk from
+     this engine's own bugs).
+   - Reuse `Ip4.java` as-is for IPv4/TCP header parsing and checksums (already written, already tested). Do NOT
+     reuse `TunStack`'s relay-to-phone logic itself (wrong destination model); look at it only for the shape of its
+     connection-tracking (one Java object per flow, timeouts, teardown) since that part of the problem is the same.
+   - New classes (not yet written): `ActivityVpn` (the `VpnService`, modeled on `FastVpn`'s permission-request and
+     builder scaffolding, but with its own narrow routes — see above — and its own notification/foreground state,
+     independent of Fast Wi-Fi's), something like `ActivityFlow`/`ActivityRelay` (one object per TCP connection: a
+     small buffer of the first bytes fed to `TrafficSniffer`, then a plain bidirectional byte splice to a
+     `protect()`ed `SocketChannel` opened to the real destination). Needs its own permission flow (`VpnService`
+     needs the user to approve "LinkMeter wants to create a VPN connection" ONCE per device; wire this into
+     `ActivityLogCard`'s "turn on" path, since the master switch is exactly when this should be asked for).
+   - Per-app attribution: `ConnectivityManager.getConnectionOwnerUid(...)` (API 29+, both devices have it) on the
+     ORIGINAL (tun-side) local port, then `PackageManager.getPackagesForUid`/`getApplicationLabel` for a readable
+     app name.
+   - Testing reality: the tun-I/O and real-socket-relay parts cannot be exercised in this sandbox (no device, no
+     real network interface to protect() against) — they will be `NOT RUN ON A DEVICE` the same as Fast Wi-Fi's
+     own VPN code was at first. What CAN and MUST be tested here first: the per-flow state machine's pure DECISIONS
+     (when to start buffering, when to give up and pass through untouched, when a flow is "sniffed" vs "unknown"),
+     kept in their own pure class the same way `FastRules` holds `FastVpn`'s decisions, so most of the logic is
+     covered before anything touches a real socket.
+2. Then the sync routes (`/activity/*` in `Api.handle`, symmetric poll, see "Architecture" above) and the viewing
+   UI (its own small screen reached only from the unlocked card, not a main tab).
+3. Docs: `docs/USER_GUIDE.md` entry, `docs/APP_REFERENCE.md` "Files" list and protocol section, once there is
+   something on a device to point the user at.
+4. Branch note: this session's branch is `claude/network-traffic-logger-lb99p8` — a `claude/*` name, so pushes start
    no GitHub run until `tools/pending/claude-branches.patch` is applied (needs the user's yes) or the work is moved
    to a `ccr-*` branch at release time, same as other rounds that started on a `claude/*` branch.
