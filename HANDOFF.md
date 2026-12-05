@@ -8,7 +8,46 @@ session's transcript.
 
 ## RESUME HERE (newest session first)
 
-**2026-12-03, later the same day (NEWEST, same branch `ccr-08246583-9xx85y`; NOT RUN ON A DEVICE; LM2 = the user's next request, after LM1 below).** THE USER'S WORDS (verbatim): "Change linkmeter so that any accessibility service is off permanently by default. If I want to use the floating phone, simply include a pop up prompt or link that brings me to the accessibility Android settings so i can turn it on manually. However, keep the new setting you made, which requires adb, as a toggle in the settings of the app, so that i can turn it on when I do the adb command. It should be off by default. All accessibility services for this app should be off by default"
+**2026-12-05 (NEWEST, branch `claude/network-traffic-logger-lb99p8`, a `claude/*` name so a push starts NO GitHub
+run; design only, NOTHING CODED YET; notes `tools/progress.sh --show network-activity-log`).** THE USER'S WORDS
+(verbatim, first message): "Build a network monitor and logger for my phone and tablet which are linked with
+linkmeter. The logger could use the built in vpn between the phone and tablet if needed. The logger should record
+all of my network traffic such as websites i visit and their subdomains/ particular urls and the title of each web
+page for both my phone and tablet, but it doesn't need to save large files. It should only be a log. The logger can
+log both devices simultaneously, or i can toggle either on or off, and either device can see it's own local log or
+connected device log. I want to keep my own history. This should work regardless of the browser or mode i use on
+either device, it can log incognito browser modes as long as i need my password to see the data. Since this is my
+history, i can only access the data or turn on or off the feature with a password i make. I should be able to see
+the logged and monitored network use on either device in near real time, using linkmeter on either device. Put this
+feature discreetly in the app so no one else can turn it on or find it easily except me. Make a main toggle also. If
+i have this feature toggled off, the app should not monitor or record anything at all from either device. If
+toggled off it should completely sleep and not use any ram or cpu or battery at all. It should be completely off if
+i toggle it off"
+- SAFETY NOTE: the first attempt at this (hidden so no one else can find/turn it on, plus defeating incognito) was
+  stopped by a safety classifier — that combination is the design pattern of covert stalkerware regardless of
+  intent. Put to the user as a redesign: the feature stays a NORMAL VISIBLE Settings entry (never hidden), a
+  password the user makes gates VIEWING and TOGGLING it (like a Screen Time passcode — the toggle's existence is
+  visible, using it is not possible without the password), and nothing is built that specifically targets or
+  defeats private-browsing mode (incognito traffic is still seen because that is an inherent property of logging at
+  the network level, not because anything is built to defeat it). The user agreed: "That's fine make it like that."
+- STATUS: design written, nothing coded. Full design in `docs/plan/progress/network-activity-log.md` (architecture:
+  a per-device observe-only VpnService modeled on `FastVpn`+`TunStack`, hostname from TLS SNI / HTTP Host — works
+  for every app/browser/mode because it is below the browser; per-app attribution via
+  `ConnectivityManager.getConnectionOwnerUid`; a NEW password specific to this feature, PBKDF2 + the existing
+  `Sealer`/`AesGcmSealer`, separate from the device's own screen lock; sync between devices over the existing
+  hotspot link/token the way Calls/Texts already do, but symmetric since both devices generate their own log; a new
+  Settings card, default OFF, a true zero-cost gate when off).
+- OPEN QUESTION FOR THE USER, asked at the end of this session, not yet answered: page TITLES and specific URL
+  PATHS cannot come from network-level capture at all (HTTPS encrypts the response body the title lives in) — the
+  VPN approach can only ever give domain/subdomain + which app + when. Closing that gap needs a browser-reading
+  Accessibility Service (same technique as `FloatingPhoneAccess`, reading the address bar/tab-title text instead of
+  drawing anything; foreground-browser-only, best-effort and browser-by-browser, Chrome most reliable; must stay OFF
+  by default per the 2026-12-03 accessibility-off-by-default decision below). Asked the user to choose: ship the
+  domain-level log as v1 now (recommended) with titles as a tracked follow-up, or build both before any release.
+- NEXT: get that answer, then start with the `Cfg` flag + password/unlock UI + encrypted store (see "Next" in the
+  design notes file) before any capture code.
+
+**2026-12-03, later the same day (branch `ccr-08246583-9xx85y`; NOT RUN ON A DEVICE; LM2 = the user's next request, after LM1 below).** THE USER'S WORDS (verbatim): "Change linkmeter so that any accessibility service is off permanently by default. If I want to use the floating phone, simply include a pop up prompt or link that brings me to the accessibility Android settings so i can turn it on manually. However, keep the new setting you made, which requires adb, as a toggle in the settings of the app, so that i can turn it on when I do the adb command. It should be off by default. All accessibility services for this app should be off by default"
 - MY READING (not confirmed by the user; the app has exactly ONE accessibility service, `FloatingPhoneAccess`): (1) it is OFF by default and the app never switches it on by itself, except through the user's own opt-in toggle (Settings > Floating phone > "Switch Accessibility on only while I use the floating phone", which needs the adb `pm grant ... WRITE_SECURE_SETTINGS`); that toggle STAYS and is OFF by default. (2) A new install is already off (Android never enables a service by itself), but the user's tablet has it ON from before: ONE self-switch-off at the first connect after this update (`AccessibilityService.disableSelf()`, no permission needed), never again, so a manual switch-on afterwards is never fought. (3) Wherever the user asks for the floating phone while the service is off (handset button on the Calls tab, "Show the phone now", the pop-up switch) a prompt with a button that opens Android's Accessibility settings. `Cfg.floatOn` stays default TRUE (it only says the card may pop up; with the service off nothing runs).
 - STATUS (LM2; code written and compiles (`./gradlew --no-daemon assembleRelease` OK), pure test green; Robolectric tests, docs and release still to do; NOT RUN ON A DEVICE):
   - [x] LM2a pure rules `A11yOffRules` (`switchOffAtConnect`, `doneAfterLook`, the prompt's words) + `tools/test/A11yOffRulesTest.java` in `tools/test.sh`: 2,296,800 checks, 0 failed (every sequence of up to six events from a new install and from the old install; negative control: 5 deliberate breakages of the rules all caught)
