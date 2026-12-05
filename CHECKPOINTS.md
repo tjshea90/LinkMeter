@@ -307,3 +307,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-05T06:12:57Z Activity Log: capture engine (ActivityStack) built and verified end to end on a real tun device
 - 2026-12-05T06:34:52Z Activity Log: ActivityVpn (the VpnService wrapper), wired into the card, both devices
 - 2026-12-05T07:13:08Z Activity Log: the /activity/* sync routes (ActivityApi/ActivityJson/RemoteActivity/ActivityService), symmetric on both devices
+- 2026-12-05T07:21:33Z Activity Log: the viewer (ActivityLogView) — this device locally, the other device over the sync route

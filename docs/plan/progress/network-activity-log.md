@@ -343,17 +343,39 @@ point 7. `TrafficSniffer`
      and the UI (not yet built) actually repaints from it — the wire protocol itself is proven against a real
      socket, the same way Calls'/Texts' own protocol tests are.
 
+9. The viewing UI, `ActivityLogView` (new) + a "View the log" button on `ActivityLogCard` (new): a plain
+   full-size `Dialog` (not a new tab, not a change to `MainActivity`'s own tab-switching, since this is reached
+   from either of two different tabs — Settings on the tablet, the phone's own screen — and needs nothing from
+   them once open), reached only from the card once unlocked (reuses `ActivityLock`/the card's own `unlock()`
+   dialog exactly the way the switch itself does — no new password UI). Two tabs inside it, "This device" /
+   "The other device":
+   - "This device" reads `ActivityVpn.file(act)` via a fresh `ActivityLog.readAll()` every few seconds using
+     `localKey` — the key THIS unlock just derived, held only for as long as the dialog is open, never
+     `ActivityVpn.runningLog`'s resident key — so it keeps working even while the master switch is off, per the
+     requirement in the old point 1 above.
+   - "The other device" uses `RemoteActivity.rows(since, wait)` against the peer (`Net.peerHost`/`Net.peerToken`,
+     same pairing link Calls/Texts/Files already use), really long-polling in a loop on its own thread for
+     near-real-time news; shows the answer's `locked`/`wanted` flags as a plain sentence ("off on the other
+     device" / "needs its password again there") instead of ever looking like an empty history, and
+     `TextsTab.explain`/`FileBrowser.noPeer` for a reachability problem, the same wording Calls/Texts/Files
+     already give the user for the same kinds of failure.
+   - Rows show newest first: hostname, then "app · time · :port" (`TextTime.stamp`, the same clock format Texts'
+     own conversation list uses). A `ListView`/`BaseAdapter` (this app's existing list idiom, e.g. `TextThread`),
+     not a new dependency.
+   - `./gradlew --no-daemon assembleRelease` and `tools/test.sh` both pass (no new offline test: this class is
+     Android UI, the same category `ActivityLogCard`/`FastCard` already are, exercised by `tools/preview.sh`
+     instead — see below).
+   - `NOT RUN ON A DEVICE`: whether the dialog actually looks and scrolls right, whether polling both sides at
+     once while the dialog is open is light enough on the Go tablet, and the real cross-device poll itself (the
+     wire protocol is proven in `ActivityApiTest`; a real phone asking a real tablet, or back, is not).
+
 ## Next (in order)
-1. **The viewing UI — the current task.** Its own small screen reached only from the unlocked card, not a main
-   tab; needs its own password unlock the same way the card does (reuse `ActivityLock`/the `unlock()` dialog
-   shape). "This device" reads `ActivityVpn.file(Context)` via `ActivityLog.readAll()` using the key the
-   VIEWER'S OWN unlock just derived (it is NOT the resident key inside the running `ActivityVpn`, if any — the
-   viewer must be able to read the log even while the switch is off). "The other device" calls the now-done
-   `RemoteActivity.rows(since, wait)` against the peer and shows its `locked`/`wanted` flags plainly when it has
-   nothing to show rather than looking like an empty history. Near-real-time: poll each side the way `CallWatch`
-   already long-polls `/call/now`, only while the screen is actually open.
-2. Docs: `docs/USER_GUIDE.md` entry, `docs/APP_REFERENCE.md` "Files" list and protocol section, once there is
-   something on a device to point the user at.
-3. Branch note: this session's branch is `claude/network-traffic-logger-lb99p8` — a `claude/*` name, so pushes start
+1. **Docs — the current task.** `docs/USER_GUIDE.md` entry and `docs/APP_REFERENCE.md` "Files" list and protocol
+   section, now that there is something on a device to point the user at (the capture, the sync, and the viewer
+   are all written, even though none of it has run on a real phone/tablet yet).
+2. Branch note: this session's branch is `claude/network-traffic-logger-lb99p8` — a `claude/*` name, so pushes start
    no GitHub run until `tools/pending/claude-branches.patch` is applied (needs the user's yes) or the work is moved
    to a `ccr-*` branch at release time, same as other rounds that started on a `claude/*` branch.
+3. Once this reaches a real device: confirm the viewer's polling is not too heavy on the Go tablet, and check the
+   dialog's layout actually looks right (this was built from the app's own existing UI idioms but never rendered
+   on a real screen outside the Robolectric preview suite).

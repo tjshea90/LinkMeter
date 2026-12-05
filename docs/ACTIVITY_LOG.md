@@ -40,8 +40,8 @@ most reliable on Chrome) — see `docs/plan/progress/network-activity-log.md` fo
 
 Built and tested, on both devices: the password/master-switch lifecycle, hostname sniffing, the log's own
 storage, the capture engine (verified end to end against a real Linux tun device, not just compiled), the
-`VpnService` wrapper around it — turning the switch on actually watches the network now — and now the sync
-routes between devices. What is left is the screen that shows the log.
+`VpnService` wrapper around it, the sync routes between devices, and now the viewer. Everything the design called
+for is written; what is left is trying it on a real phone and tablet and the user-facing docs.
 - `Cfg` (`activityLogOn`, `activityPasswordSet`, `activitySalt`, `activityIterations`, `activityWrappedKey`,
   `setActivityPassword`, `clearActivityPassword`): each device's own master switch (off by default) and the small
   stored blob a password unlocks.
@@ -89,18 +89,22 @@ routes between devices. What is left is the screen that shows the log.
   locally) — the password and the key never cross this link, by design, so there is no other way for it to
   answer. `NOT RUN ON A DEVICE` (the wire protocol is proven against a real socket; a real poll between two real
   devices is not).
+- `ActivityLogView` (the viewer): a "View the log" button on the card, once unlocked, opens a full-size screen
+  with "This device" (read locally, a key this unlock derived) and "the other device" (`RemoteActivity`, polled
+  near-real-time), newest rows first. `NOT RUN ON A DEVICE` (the dialog itself; the wire protocol it uses is
+  already proven).
 
-**Not built yet: the screen that shows the log.** Nothing in `docs/USER_GUIDE.md` points here yet, on purpose —
-there is still nothing to try on a device until it exists.
+**Not built on a device yet.** Everything the design called for is written and tested offline; nothing in
+`docs/USER_GUIDE.md` points here yet, on purpose, until it has actually run on a phone and a tablet.
 
 ## Files
 
 Pure (tested by `tools/test.sh`): `ActivityCrypto`, `ActivityLock`, `TrafficSniffer`, `ActivityEntry`,
 `ActivityRecordFile`, `ActivityLog`, `ActivityCaptureRules`, `ActivityStack`, `ActivityApi`, `ActivityJson`,
 `RemoteActivity`.
-Android (built by `./gradlew assembleRelease`; not yet exercised on a device): `ActivityLogCard`, `ActivityVpn`,
-`ActivityService`; the card is added from `SettingsTab.buildActivityLog` (tablet) and `PhoneTab.buildActivityLog`
-(phone).
+Android (built by `./gradlew assembleRelease`; not yet exercised on a device): `ActivityLogCard`,
+`ActivityLogView`, `ActivityVpn`, `ActivityService`; the card is added from `SettingsTab.buildActivityLog`
+(tablet) and `PhoneTab.buildActivityLog` (phone).
 Tests: `tools/test/ActivityCryptoTest.java`, `tools/test/ActivityLockTest.java`,
 `tools/test/TrafficSnifferTest.java`, `tools/test/ActivityEntryTest.java`, `tools/test/ActivityRecordFileTest.java`,
 `tools/test/ActivityLogTest.java`, `tools/test/ActivityCaptureRulesTest.java`, `tools/test/ActivityApiTest.java`,

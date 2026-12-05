@@ -40,6 +40,7 @@ final class ActivityLogCard {
     private final Button changeBtn;
     private final Button resetBtn;
     private final Button resumeBtn;
+    private final Button viewBtn;
 
     ActivityLogCard(MainActivity act) {
         this.act = act;
@@ -55,6 +56,8 @@ final class ActivityLogCard {
         view.addView(state, Ui.lp(act, 4));
         resumeBtn = Ui.quiet(act, "Resume with your password", v -> resume());
         view.addView(resumeBtn, Ui.lp(act, 8));
+        viewBtn = Ui.quiet(act, "View the log", v -> viewLog());
+        view.addView(viewBtn, Ui.lp(act, 8));
         changeBtn = Ui.quiet(act, "Change the password", v -> changePassword());
         view.addView(changeBtn, Ui.lp(act, 8));
         resetBtn = Ui.danger(act, "Turn off and erase the log", v -> resetAll());
@@ -77,8 +80,27 @@ final class ActivityLogCard {
                 : needsResume ? "On, but needs your password again (LinkMeter was restarted): nothing is being recorded until then."
                 : on ? "On for this device." : "Off. Nothing is recorded, and nothing runs, while it is off.");
         resumeBtn.setVisibility(needsResume ? View.VISIBLE : View.GONE);
+        viewBtn.setVisibility(passwordSet ? View.VISIBLE : View.GONE);
         changeBtn.setVisibility(passwordSet ? View.VISIBLE : View.GONE);
         resetBtn.setVisibility(passwordSet ? View.VISIBLE : View.GONE);
+    }
+
+    /** Opens the viewer: this device's own rows read locally (a key derived here, never the running service's
+     * resident one, so this works even while the switch is off) plus the other device's over the sync route. */
+    private void viewLog() {
+        if (!LOCK.needsUnlock(SystemClock.elapsedRealtime())) {
+            SecretKey key = LOCK.residentKey();
+            if (key != null) {
+                new ActivityLogView(act, key).show();
+                return;
+            }
+        }
+        unlock("to view it", key -> {
+            if (key != null) {
+                LOCK.unlocked(SystemClock.elapsedRealtime(), key);
+                new ActivityLogView(act, key).show();
+            }
+        });
     }
 
     /** A moment after dispatching a change that may involve Android's own VPN-consent screen (which answers

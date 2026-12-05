@@ -151,12 +151,19 @@ i toggle it off"
   `ActivityVpn` itself. `tools/test/ActivityApiTest.java`: 15 checks, 0 failed, over a real socket like Calls'/
   Texts' own protocol tests. `./gradlew --no-daemon assembleRelease` and `tools/test.sh` both pass (35,593 checks).
   `NOT RUN ON A DEVICE` (the wire protocol is proven; a real poll between two real devices and the UI are not).
-- NEXT: the viewing UI — its own small screen reached only from the unlocked card, not a main tab; needs its own
-  unlock the same way the card does. "This device" reads the log locally with the viewer's own freshly-derived key
-  (not the service's resident one, so it works even while the switch is off); "the other device" uses the now-done
-  `RemoteActivity`, showing its `locked`/`wanted` flags plainly rather than an empty-looking history. Then the
-  user-facing docs (nothing points a user at this feature yet, on purpose: there is still nothing to see on a
-  device).
+- STATUS: the viewing UI is DONE: `ActivityLogView` (new, a plain full-size `Dialog`, not a new tab) reached by a
+  new "View the log" button on `ActivityLogCard`, once unlocked the same way the switch already is. "This device"
+  reads the log locally with a key THIS unlock derived (never `ActivityVpn`'s resident key, so it works even while
+  the switch is off); "the other device" long-polls the now-done `RemoteActivity` on its own thread, showing its
+  `locked`/`wanted` flags plainly ("off on the other device" / "needs its password again there") rather than an
+  empty-looking history, with `TextsTab.explain`/`FileBrowser.noPeer` for a reachability problem — the same
+  wording Calls/Texts/Files already use for the same failures. Rows: hostname, then "app · time · :port", newest
+  first. `./gradlew --no-daemon assembleRelease` and `tools/test.sh` both pass; see
+  `docs/plan/progress/network-activity-log.md` "Done so far" point 9 for the full detail. `NOT RUN ON A DEVICE`
+  (the dialog's own look/scroll, how light the double poll is on the Go tablet, and a real cross-device poll).
+- NEXT: the user-facing docs — `docs/USER_GUIDE.md` entry, `docs/APP_REFERENCE.md` "Files"/protocol — now that
+  there is something on a device to point the user at (capture + sync + viewer are all written, even though none
+  of it has run on a real phone/tablet yet). Then the `claude/*` branch note (see "Rules for this project" above).
 
 **2026-12-03, later the same day (branch `ccr-08246583-9xx85y`; NOT RUN ON A DEVICE; LM2 = the user's next request, after LM1 below).** THE USER'S WORDS (verbatim): "Change linkmeter so that any accessibility service is off permanently by default. If I want to use the floating phone, simply include a pop up prompt or link that brings me to the accessibility Android settings so i can turn it on manually. However, keep the new setting you made, which requires adb, as a toggle in the settings of the app, so that i can turn it on when I do the adb command. It should be off by default. All accessibility services for this app should be off by default"
 - MY READING (not confirmed by the user; the app has exactly ONE accessibility service, `FloatingPhoneAccess`): (1) it is OFF by default and the app never switches it on by itself, except through the user's own opt-in toggle (Settings > Floating phone > "Switch Accessibility on only while I use the floating phone", which needs the adb `pm grant ... WRITE_SECURE_SETTINGS`); that toggle STAYS and is OFF by default. (2) A new install is already off (Android never enables a service by itself), but the user's tablet has it ON from before: ONE self-switch-off at the first connect after this update (`AccessibilityService.disableSelf()`, no permission needed), never again, so a manual switch-on afterwards is never fought. (3) Wherever the user asks for the floating phone while the service is off (handset button on the Calls tab, "Show the phone now", the pop-up switch) a prompt with a button that opens Android's Accessibility settings. `Cfg.floatOn` stays default TRUE (it only says the card may pop up; with the service off nothing runs).
