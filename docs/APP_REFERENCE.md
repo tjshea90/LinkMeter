@@ -385,6 +385,13 @@ in the phone's service); its own small protocol (`FastProto`: a 27-byte hello wi
 bytes; UDP datagrams with a 16-byte header). `/s` carries `"fast":{...}`; action `fast_allow` switches the phone's "Let the tablet use
 Fast Wi-Fi" on. An older phone app has neither: the tablet's card says to update it.
 
+Activity Log (2026-12-05, `docs/ACTIVITY_LOG.md`): the one route here that is symmetric — both roles answer it, unlike every other
+route above, since each device runs its own capture and either may ask the other. `/activity/log?since=<lastWhenMsSeen>&wait=<secs>`
+answers THIS device's own rows (when, app, host, port) newer than `since`, oldest first, capped at 500, long-polled like `/sms/stamp`.
+`{"wanted":bool,"locked":bool,"rows":[...]}`: `locked` means this device currently holds no key to decrypt its own log with (its
+capture is off, or on but waiting for the password again after a restart) — never an error, and never silently empty rows pretending
+to be "nothing happened."
+
 ## The privileged layer (read before touching Priv/Actions/ShellMain)
 
 1. `Priv.run(cmd)` runs a shell command via Shizuku (`Shizuku.newProcess` by reflection, because
@@ -450,6 +457,16 @@ Deep sleep: DeepSleepRules (the steps and the fail-safe, pure), DeepSleep and Ph
 Fast Wi-Fi: Ip4, FastProto, FastRules, TunStack (tablet engine), FastRelayCore (phone relay) are pure; FastRelay (phone glue),
 FastVpn (tablet VpnService), FastCard (Home card), FastTile (quick settings tile); tests FastCodecTest, FastRulesTest, tools/fast_e2e.sh
 (real Linux tun), uipreview FastPreviewTest.
+Activity Log (`docs/ACTIVITY_LOG.md`): pure: ActivityCrypto (PBKDF2 wraps/unwraps a random AES-256 log key), ActivityLock (grace-window
+unlock, this feature's own password), TrafficSniffer (TLS SNI / HTTP Host: from raw bytes), ActivityEntry/ActivityRecordFile/ActivityLog
+(one sealed row per site visited, trimmed under a size cap), ActivityCaptureRules (which ports, when to give up, idle timeout),
+ActivityStack (the capture engine — every TCP connection relayed straight to its own destination, only a captured port also sniffed;
+all UDP relayed plainly, never dropped), ActivityApi/ActivityJson (the symmetric /activity/* route), RemoteActivity (either device's
+client for the other's rows). Android: ActivityVpn (the VpnService wrapper, both devices, no relay, no Wi-Fi dependency),
+ActivityService (the /activity/* glue), ActivityLogCard (the Settings/PhoneTab card), ActivityLogView (the viewer dialog, "this
+device" read locally + "the other device" via RemoteActivity). Tests: ActivityCryptoTest, ActivityLockTest, TrafficSnifferTest,
+ActivityEntryTest, ActivityRecordFileTest, ActivityLogTest, ActivityCaptureRulesTest, ActivityApiTest, plus the real end-to-end
+tools/activity_e2e.sh (tools/test/ActivityE2E.java + activity_tun_bridge.py, real Linux tun, like tools/fast_e2e.sh).
 Calls (2026-11-16, `docs/PHONE_CALLS.md`): pure: Calls (model), CallRules (the dial guard, number display, keypad letters, contact search, recents
 grouping, timer words, the notices), CallTracker (Android's ring/off-hook/idle into calls), CallJson, CallApi (the /call/* routes over a Backend),
 RemoteCalls (the tablet's client), HeadsetRules (what the headset card says and offers). Phone: CallBackend (Telecom, audio, call log; contacts through

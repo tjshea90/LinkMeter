@@ -369,13 +369,21 @@ point 7. `TrafficSniffer`
      once while the dialog is open is light enough on the Go tablet, and the real cross-device poll itself (the
      wire protocol is proven in `ActivityApiTest`; a real phone asking a real tablet, or back, is not).
 
+10. Docs: `docs/USER_GUIDE.md` (a new "Activity Log" entry in section 2, a "Round of 2026-12-05" testing ask in
+    section 5) and `docs/APP_REFERENCE.md` ("Protocol" describes the symmetric `/activity/*` route, "Files" lists
+    every Activity Log class). This closes v1 (domain-level) of the feature as designed in this file's own
+    "Architecture decided so far" above: password/switch, capture, sync, viewer, docs — all written and tested
+    offline. Nothing Claude-owned is open for v1.
+
 ## Next (in order)
-1. **Docs — the current task.** `docs/USER_GUIDE.md` entry and `docs/APP_REFERENCE.md` "Files" list and protocol
-   section, now that there is something on a device to point the user at (the capture, the sync, and the viewer
-   are all written, even though none of it has run on a real phone/tablet yet).
-2. Branch note: this session's branch is `claude/network-traffic-logger-lb99p8` — a `claude/*` name, so pushes start
-   no GitHub run until `tools/pending/claude-branches.patch` is applied (needs the user's yes) or the work is moved
-   to a `ccr-*` branch at release time, same as other rounds that started on a `claude/*` branch.
-3. Once this reaches a real device: confirm the viewer's polling is not too heavy on the Go tablet, and check the
+1. **Branch note — flag to the user before anything else.** This session's branch is
+   `claude/network-traffic-logger-lb99p8` — a `claude/*` name, so pushes start no GitHub run until
+   `tools/pending/claude-branches.patch` is applied (needs the user's yes) or the work is moved to a `ccr-*`
+   branch at release time, same as other rounds that started on a `claude/*` branch. Nothing on this branch
+   builds or releases by itself until that is resolved.
+2. Once this reaches a real device: confirm the viewer's polling is not too heavy on the Go tablet, and check the
    dialog's layout actually looks right (this was built from the app's own existing UI idioms but never rendered
    on a real screen outside the Robolectric preview suite).
+3. Titles/specific URLs (the capability this v1 deliberately left out, see "THE GAP" above) were deferred to a
+   later round by the user's own answer ("domain-level v1 first"). Ask before starting that round, or wait for a
+   device report on v1 first — not decided which.

@@ -308,3 +308,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-05T06:34:52Z Activity Log: ActivityVpn (the VpnService wrapper), wired into the card, both devices
 - 2026-12-05T07:13:08Z Activity Log: the /activity/* sync routes (ActivityApi/ActivityJson/RemoteActivity/ActivityService), symmetric on both devices
 - 2026-12-05T07:21:33Z Activity Log: the viewer (ActivityLogView) — this device locally, the other device over the sync route
+- 2026-12-05T07:29:05Z Activity Log v1 (domain-level): docs — USER_GUIDE entry, APP_REFERENCE protocol/files. Password/switch, capture, sync and viewer are all written and tested offline; closes the v1 design
