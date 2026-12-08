@@ -1,0 +1,161 @@
+package com.tj.linkmeter;
+
+import android.content.Context;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Phone only. The built-in video engine as the phone app sees it: starts the shell helper (ScreenEncoder, through ShellMain
+ * "stream"), checks that it makes a first picture, and hands its pictures on. Everything that can go wrong is answered by a
+ * text in {@link #why} (and null from {@link #open}), so the caller can fall back to screenrecord and tell the tablet why.
+ */
+final class BuiltInVideo {
+    private static final String ERR_FILE = "/data/local/tmp/linkmeter-stream.err";
+
+    final Process proc;
+    final DataInputStream in;
+    private final OutputStream cmd;
+    /** The number of the display the video comes from (0 = the phone's own screen). */
+    final int displayId;
+    /** The first picture, read while checking that the helper works (with its 4-byte length in front, ready to send). */
+    final byte[] first;
+
+    private BuiltInVideo(Process p, DataInputStream in, int displayId, byte[] first) {
+        this.proc = p;
+        this.in = in;
+        this.cmd = p.getOutputStream();
+        this.displayId = displayId;
+        this.first = first;
+    }
+
+    /** Starts the helper and waits for its first picture. Returns null and says why in {@code why} when it does not come. */
+    static BuiltInVideo open(Context c, boolean mirror, int w, int h, int kbps, int fps, int dpi, StringBuilder why) {
+        Process p = null;
+        try {
+            // the helper's own error text goes to a file the phone app reads when the helper fails (the pipe carries the video)
+            p = Priv.spawn(Cells.mainCommandExec(c, "stream " + (mirror ? "mirror" : "new") + " " + w + " " + h + " " + kbps + " " + fps
+                    + " " + dpi) + " 2>" + ERR_FILE);
+            final Process fp = p;
+            final DataInputStream din = new DataInputStream(fp.getInputStream());
+            final String[] line = new String[1];
+            Thread t = new Thread(() -> line[0] = readLine(din), "linkmeter-stream-head");
+            t.setDaemon(true);
+            t.start();
+            t.join(9000);
+            if (line[0] == null) {
+                fail(p, why, "the helper did not answer in 9 seconds" + errFile());
+                return null;
+            }
+            if (!line[0].startsWith("LMSTREAM ")) {
+                fail(p, why, line[0].startsWith("ERR ") ? line[0].substring(4) : "the helper said: " + line[0] + errFile());
+                return null;
+            }
+            int id = 0;
+            try {
+                id = Integer.parseInt(line[0].split(" ")[1]);
+            } catch (RuntimeException e) {
+                fail(p, why, "the helper's first line was not understood: " + line[0]);
+                return null;
+            }
+            final byte[][] pic = new byte[1][];
+            Thread t2 = new Thread(() -> pic[0] = readPacket(din), "linkmeter-stream-first");
+            t2.setDaemon(true);
+            t2.start();
+            t2.join(6000);
+            if (pic[0] == null) {
+                fail(p, why, "no first picture in 6 seconds" + errFile());
+                return null;
+            }
+            return new BuiltInVideo(p, din, id, pic[0]);
+        } catch (IOException e) {
+            fail(p, why, String.valueOf(e.getMessage()));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            fail(p, why, "interrupted");
+        }
+        return null;
+    }
+
+    private static void fail(Process p, StringBuilder why, String text) {
+        why.append(text);
+        if (p != null) {
+            p.destroy();
+        }
+    }
+
+    private static String errFile() {
+        try {
+            String t = Priv.run("head -c 240 " + ERR_FILE, 4).out.trim().replace('\n', ' ');
+            return t.isEmpty() ? "" : " (" + t + ")";
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    private static String readLine(InputStream in) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            int x;
+            while ((x = in.read()) >= 0) {
+                if (x == '\n') {
+                    return sb.toString().trim();
+                }
+                if (sb.length() < 400) {
+                    sb.append((char) x);
+                }
+            }
+        } catch (IOException ignored) {
+            // the helper ended
+        }
+        return sb.length() > 0 ? sb.toString() : null;
+    }
+
+    /** One picture: its 4-byte length, then the bytes (the length is kept in front, so the whole thing can be sent as it is). */
+    private static byte[] readPacket(DataInputStream in) {
+        try {
+            int len = in.readInt();
+            if (len <= 0 || len > (4 << 20)) {
+                return null;
+            }
+            byte[] b = new byte[4 + len];
+            b[0] = (byte) (len >>> 24);
+            b[1] = (byte) (len >>> 16);
+            b[2] = (byte) (len >>> 8);
+            b[3] = (byte) len;
+            in.readFully(b, 4, len);
+            return b;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /** Changes the encoder's bitrate while it runs. */
+    void setBitrate(long bps) {
+        send("b " + bps);
+    }
+
+    /** Asks for a keyframe now. */
+    void keyframe() {
+        send("k");
+    }
+
+    private void send(String line) {
+        try {
+            cmd.write((line + "\n").getBytes(StandardCharsets.US_ASCII));
+            cmd.flush();
+        } catch (IOException ignored) {
+            // the helper is gone: the video loop notices
+        }
+    }
+
+    void close() {
+        try {
+            proc.destroy();
+        } catch (RuntimeException ignored) {
+            // already gone
+        }
+    }
+}

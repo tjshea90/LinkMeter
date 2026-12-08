@@ -1,0 +1,356 @@
+package com.tj.linkmeter;
+
+import android.app.Application;
+import android.app.Instrumentation;
+import android.content.Context;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
+import android.media.MediaFormat;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.Surface;
+import java.io.BufferedOutputStream;
+import java.io.BufferedReader;
+import java.io.DataOutputStream;
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.nio.ByteBuffer;
+
+/**
+ * Phone, as the shell user (started through ShellMain "stream", the way the touch helper is): the built-in video engine. Our own
+ * encoder instead of the stock `screenrecord` tool, the way scrcpy does it, for what screenrecord cannot do:
+ *   - EXACT pictures: every packet is one whole encoded picture (plus the stream header in front of a keyframe), so nobody has to
+ *     guess where a picture ends from the timing of a pipe (the guess that cut pictures in two on a busy or throttled phone);
+ *   - a frame-rate cap (max-fps-to-encoder), a constant bitrate that can be changed while it runs, a keyframe on request;
+ *   - a display of its own for one app: the app runs on the phone but not on the phone's screen (mode "new").
+ *
+ * Arguments: stream mirror|new WIDTH HEIGHT KBPS FPS [DPI]. WIDTH and HEIGHT are multiples of 16.
+ * Standard output: one text line, "LMSTREAM <displayId> <width> <height>", then packets [int32 big-endian length][bytes of
+ * Annex-B H.264], the same as the phone sends the tablet. Or one line "ERR <why>" and the process ends.
+ * Standard input: lines "k" (a keyframe now), "b <bits per second>" (a new bitrate), and the end of the input ends the stream.
+ * This runs in a process where the hidden-API checks do not apply, so reflection works; every hidden call is tried in more than
+ * one way and the last failure is reported. NOT TRIED ON A PHONE when written (the sandbox has none): the caller falls back to
+ * screenrecord when this does not give a first picture.
+ */
+final class ScreenEncoder {
+    private ScreenEncoder() {}
+
+    // DisplayManager.VIRTUAL_DISPLAY_FLAG_*
+    private static final int F_PUBLIC = 1;
+    private static final int F_OWN_CONTENT_ONLY = 1 << 3;
+    private static final int F_AUTO_MIRROR = 1 << 4;
+    private static final int F_SUPPORTS_TOUCH = 1 << 6;
+    private static final int F_ROTATES_WITH_CONTENT = 1 << 7;
+    private static final int F_DESTROY_CONTENT_ON_REMOVAL = 1 << 8;
+    private static final int F_TRUSTED = 1 << 10;
+    private static final int F_OWN_DISPLAY_GROUP = 1 << 11;
+    private static final int F_ALWAYS_UNLOCKED = 1 << 12;
+    private static final int F_OWN_FOCUS = 1 << 14;
+    private static final int F_DEVICE_DISPLAY_GROUP = 1 << 15;
+
+    private static volatile MediaCodec enc;
+    private static final Object OUT_LOCK = new Object();
+
+    /** Never returns: the process ends when the stream does. */
+    static void run(String[] a) {
+        String err = null;
+        try {
+            err = start(a);
+        } catch (Throwable t) {
+            Throwable c = t instanceof java.lang.reflect.InvocationTargetException && t.getCause() != null ? t.getCause() : t;
+            err = String.valueOf(c);
+        }
+        if (err != null) {
+            synchronized (OUT_LOCK) {
+                System.out.println("ERR " + err.replace('\n', ' '));
+                System.out.flush();
+            }
+        }
+        System.exit(0);
+    }
+
+    private static String start(String[] a) throws Exception {
+        if (a.length < 6) {
+            return "stream needs: mirror|new width height kbps fps [dpi]";
+        }
+        final boolean mirror = a[1].equals("mirror");
+        final int w = Integer.parseInt(a[2]);
+        final int h = Integer.parseInt(a[3]);
+        final int kbps = Integer.parseInt(a[4]);
+        final int fps = Integer.parseInt(a[5]);
+        final int dpi = a.length > 6 ? Integer.parseInt(a[6]) : 320;
+        if (w < 64 || h < 64 || w > 4096 || h > 4096 || w % 16 != 0 || h % 16 != 0 || kbps < 100 || kbps > 50000 || fps < 0 || fps > 240) {
+            return "bad numbers";
+        }
+
+        Context ctx = ShellMain.shellContext();
+        fillApplication(ctx);
+
+        final StringBuilder how = new StringBuilder();
+        MediaCodec codec = null;
+        Surface surface = null;
+        for (int attempt = 0; attempt < 3 && codec == null; attempt++) {
+            MediaCodec c = null;
+            try {
+                c = MediaCodec.createEncoderByType("video/avc");
+                c.configure(format(w, h, kbps, fps, attempt), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                surface = c.createInputSurface();
+                c.start();
+                codec = c;
+            } catch (Throwable t) {
+                how.append("encoder try ").append(attempt).append(": ").append(brief(t)).append("; ");
+                if (c != null) {
+                    try {
+                        c.release();
+                    } catch (RuntimeException ignored) {
+                        // already gone
+                    }
+                }
+            }
+        }
+        if (codec == null) {
+            return "no H.264 encoder would start (" + how + ")";
+        }
+        enc = codec;
+
+        VirtualDisplay vd = null;
+        if (mirror) {
+            vd = mirrorDisplay(ctx, w, h, dpi, surface, how);
+        } else {
+            vd = newDisplay(ctx, w, h, dpi, surface, how);
+        }
+        if (vd == null) {
+            codec.stop();
+            codec.release();
+            return "no display could be made (" + how + ")";
+        }
+        final int displayId = vd.getDisplay().getDisplayId();
+
+        final DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 64 * 1024));
+        synchronized (OUT_LOCK) {
+            System.out.println("LMSTREAM " + displayId + " " + w + " " + h);
+            System.out.flush();
+        }
+
+        // commands from the phone app; the end of the input ends the stream
+        final MediaCodec fc = codec;
+        Thread cmd = new Thread(() -> {
+            try {
+                BufferedReader r = new BufferedReader(new InputStreamReader(System.in));
+                String line;
+                while ((line = r.readLine()) != null) {
+                    line = line.trim();
+                    try {
+                        if (line.equals("k")) {
+                            Bundle b = new Bundle();
+                            b.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
+                            fc.setParameters(b);
+                        } else if (line.startsWith("b ")) {
+                            Bundle b = new Bundle();
+                            b.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, Math.max(100000, Integer.parseInt(line.substring(2).trim())));
+                            fc.setParameters(b);
+                        }
+                    } catch (RuntimeException ignored) {
+                        // a refused change is not worth ending the stream for
+                    }
+                }
+            } catch (IOException ignored) {
+                // the input is gone
+            }
+            System.exit(0);
+        }, "linkmeter-stream-cmd");
+        cmd.setDaemon(true);
+        cmd.start();
+
+        // output: one packet per encoded picture, the stream header (SPS/PPS) glued in front of each keyframe
+        MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        byte[] config = new byte[0];
+        byte[] tmp = new byte[256 * 1024];
+        try {
+            while (true) {
+                int i = codec.dequeueOutputBuffer(info, 200_000);
+                if (i < 0) {
+                    continue; // timeout, or the output format or buffers changed: nothing to send
+                }
+                try {
+                    if (info.size > 0) {
+                        ByteBuffer ob = codec.getOutputBuffer(i);
+                        if (tmp.length < info.size) {
+                            tmp = new byte[info.size];
+                        }
+                        ob.position(info.offset);
+                        ob.get(tmp, 0, info.size);
+                        boolean isConfig = (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
+                        if (isConfig) {
+                            config = java.util.Arrays.copyOf(tmp, info.size);
+                        } else {
+                            boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
+                            int pre = key && config.length > 0 && !startsWithParameterSet(tmp, info.size) ? config.length : 0;
+                            out.writeInt(pre + info.size);
+                            if (pre > 0) {
+                                out.write(config, 0, pre);
+                            }
+                            out.write(tmp, 0, info.size);
+                            out.flush();
+                        }
+                    }
+                } finally {
+                    codec.releaseOutputBuffer(i, false);
+                }
+                if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                    break;
+                }
+            }
+        } catch (IOException gone) {
+            // the app closed the pipe: the stream is over
+        } finally {
+            try {
+                vd.release();
+            } catch (RuntimeException ignored) {
+                // already gone
+            }
+            try {
+                codec.stop();
+                codec.release();
+            } catch (RuntimeException ignored) {
+                // already gone
+            }
+        }
+        return null;
+    }
+
+    /** True when the picture already starts with an SPS or PPS (some encoders glue the header to each keyframe themselves). */
+    static boolean startsWithParameterSet(byte[] b, int n) {
+        int i = 0;
+        while (i + 3 < n && !(b[i] == 0 && b[i + 1] == 0 && (b[i + 2] == 1 || (b[i + 2] == 0 && b[i + 3] == 1)))) {
+            i++;
+            if (i > 8) {
+                return false;
+            }
+        }
+        int p = b[i + 2] == 1 ? i + 3 : i + 4;
+        if (p >= n) {
+            return false;
+        }
+        int type = b[p] & 0x1f;
+        return type == 7 || type == 8;
+    }
+
+    private static MediaFormat format(int w, int h, int kbps, int fps, int attempt) {
+        MediaFormat f = MediaFormat.createVideoFormat("video/avc", w, h);
+        f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+        f.setInteger(MediaFormat.KEY_BIT_RATE, kbps * 1000);
+        f.setInteger(MediaFormat.KEY_FRAME_RATE, fps > 0 ? fps : 60);
+        f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 4); // seconds; a keyframe is big, so one only now and then (and one on request)
+        if (attempt < 2) {
+            f.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
+        }
+        if (attempt == 0) {
+            // vendor and newer keys: an encoder that does not know a key ignores it, one that refuses the format is tried again below
+            f.setInteger(MediaFormat.KEY_PRIORITY, 0); // real time
+            f.setInteger("latency", 1);
+            f.setInteger(MediaFormat.KEY_OPERATING_RATE, fps > 0 ? fps : Short.MAX_VALUE);
+            if (fps > 0) {
+                f.setFloat("max-fps-to-encoder", fps);
+            }
+            // a still screen produces no pictures at all: have the encoder repeat the last one now and then, so the stream is
+            // never silent for long (the first picture of a screen that does not change always comes out)
+            f.setLong("repeat-previous-frame-after", 1_000_000L);
+        }
+        return f;
+    }
+
+    private static String brief(Throwable t) {
+        Throwable c = t instanceof java.lang.reflect.InvocationTargetException && t.getCause() != null ? t.getCause() : t;
+        String s = c.getClass().getSimpleName() + ": " + c.getMessage();
+        return s.length() > 160 ? s.substring(0, 160) : s;
+    }
+
+    /**
+     * Some display calls ask ActivityThread for "the current application" (to learn the package name). A process started with
+     * app_process has none, so one is made and given the shell's identity.
+     */
+    private static void fillApplication(Context ctx) {
+        try {
+            Class<?> at = Class.forName("android.app.ActivityThread");
+            Object thread = at.getMethod("currentActivityThread").invoke(null);
+            if (thread == null) {
+                return;
+            }
+            Field f = at.getDeclaredField("mInitialApplication");
+            f.setAccessible(true);
+            if (f.get(thread) == null) {
+                Application app = Instrumentation.newApplication(Application.class, ctx);
+                f.set(thread, app);
+            }
+        } catch (Throwable ignored) {
+            // the display calls below say what they miss
+        }
+    }
+
+    /** A DisplayManager that makes its requests as the shell package (the system's own one would say package "android"). */
+    private static DisplayManager displayManager(Context ctx) throws Exception {
+        Constructor<DisplayManager> k = DisplayManager.class.getDeclaredConstructor(Context.class);
+        k.setAccessible(true);
+        return k.newInstance(ctx);
+    }
+
+    /** A display that shows what the phone's own screen shows. */
+    private static VirtualDisplay mirrorDisplay(Context ctx, int w, int h, int dpi, Surface s, StringBuilder how) {
+        // 1) the way scrcpy does it on current Android: a hidden static method that mirrors a display by its number
+        try {
+            Method m = DisplayManager.class.getMethod("createVirtualDisplay", String.class, int.class, int.class, int.class, Surface.class);
+            VirtualDisplay v = (VirtualDisplay) m.invoke(null, "LinkMeter", w, h, 0, s);
+            if (v != null) {
+                return v;
+            }
+            how.append("mirror 1: null; ");
+        } catch (Throwable t) {
+            how.append("mirror 1: ").append(brief(t)).append("; ");
+        }
+        // 2) an ordinary virtual display flagged to mirror the main one (the shell may hold the permission for it)
+        try {
+            VirtualDisplay v = displayManager(ctx).createVirtualDisplay("LinkMeter", w, h, dpi, s, F_PUBLIC | F_AUTO_MIRROR);
+            if (v != null) {
+                return v;
+            }
+            how.append("mirror 2: null; ");
+        } catch (Throwable t) {
+            how.append("mirror 2: ").append(brief(t)).append("; ");
+        }
+        return null;
+    }
+
+    /** A display of its own, not on the phone's screen: what runs on it is seen only through this stream. */
+    private static VirtualDisplay newDisplay(Context ctx, int w, int h, int dpi, Surface s, StringBuilder how) {
+        int flags = F_PUBLIC | F_OWN_CONTENT_ONLY | F_SUPPORTS_TOUCH | F_ROTATES_WITH_CONTENT | F_DESTROY_CONTENT_ON_REMOVAL;
+        if (Build.VERSION.SDK_INT >= 33) {
+            flags |= F_TRUSTED | F_OWN_DISPLAY_GROUP | F_ALWAYS_UNLOCKED;
+        }
+        if (Build.VERSION.SDK_INT >= 34) {
+            flags |= F_OWN_FOCUS | F_DEVICE_DISPLAY_GROUP;
+        }
+        // fewer and fewer flags: a flag the phone does not accept for the shell is dropped rather than giving up
+        int[] tries = {flags, flags & ~(F_OWN_FOCUS | F_DEVICE_DISPLAY_GROUP), flags & ~(F_OWN_FOCUS | F_DEVICE_DISPLAY_GROUP | F_OWN_DISPLAY_GROUP | F_ALWAYS_UNLOCKED),
+            F_PUBLIC | F_OWN_CONTENT_ONLY | F_SUPPORTS_TOUCH};
+        for (int i = 0; i < tries.length; i++) {
+            try {
+                VirtualDisplay v = displayManager(ctx).createVirtualDisplay("LinkMeter", w, h, dpi, s, tries[i]);
+                if (v != null) {
+                    return v;
+                }
+                how.append("display ").append(i).append(": null; ");
+            } catch (Throwable t) {
+                how.append("display ").append(i).append(": ").append(brief(t)).append("; ");
+            }
+        }
+        return null;
+    }
+}

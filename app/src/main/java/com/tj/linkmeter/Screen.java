@@ -392,6 +392,7 @@ final class Screen {
             if (first[0] != null && first[0].startsWith("OK")) {
                 injector = p;
                 injectorIn = p.getOutputStream();
+                injectorDisplay = 0;
                 return true;
             }
             injectorErr = first[0] == null ? "no answer in 10 seconds" : first[0];
@@ -402,9 +403,17 @@ final class Screen {
         return false;
     }
 
+    /** The display the helper was last told to send events to. */
+    private static int injectorDisplay;
+
     private static synchronized void inject(String line) throws IOException {
         if (injectorIn == null) {
             throw new IOException("the touch helper has stopped");
+        }
+        int want = appDisplay;
+        if (want != injectorDisplay) {
+            injectorIn.write(("D " + want + "\n").getBytes(StandardCharsets.US_ASCII)); // events go to the app's display, or back to the screen
+            injectorDisplay = want;
         }
         injectorIn.write((line + "\n").getBytes(StandardCharsets.US_ASCII));
         injectorIn.flush();
@@ -517,15 +526,51 @@ final class Screen {
      */
     private static void video(Context c, Http.Req r, OutputStream out, PowerManager pm) throws IOException {
         r.sock.setSoTimeout(0);
-        if (!pm.isInteractive()) {
+        // ?app=<package>: the app runs on a display of its own (not on the phone's screen) and only this video shows it
+        final String app = r.q("app").replaceAll("[^0-9A-Za-z._]", "");
+        final boolean appMode = !app.isEmpty();
+        if (!appMode && !pm.isInteractive()) {
             Http.json(out, 200, "{\"off\":true}");
             return;
         }
         int[] real = realSize(c);
-        int tw = (int) Math.max(240, Math.min(1080, r.qLong("w", 720))) / 16 * 16;
-        int th = Math.max(16, Math.round(real[1] * (float) tw / real[0] / 16f) * 16);
+        int tw = (int) Math.max(240, Math.min(1920, r.qLong("w", 720))) / 16 * 16;
+        int th;
+        if (appMode) {
+            th = (int) Math.max(240, Math.min(1920, r.qLong("h", 1280))) / 16 * 16;
+        } else {
+            th = Math.max(16, Math.round(real[1] * (float) tw / real[0] / 16f) * 16);
+            tw = Math.min(tw, 1080);
+        }
         long br = Math.max(500000, Math.min(12000000, r.qLong("br", 3000000)));
-        Http.headOpen(out, "video/h264", "X-Size: " + real[0] + "x" + real[1] + "\r\nX-Video: " + tw + "x" + th + "\r\n");
+        final int fps = (int) Math.max(0, Math.min(120, r.qLong("fps", 30)));
+        final boolean smart = !"0".equals(r.q("smart"));
+        // The built-in engine is opt-in for the phone's own screen (?eng=1) and the only way to show an app. If it does not give a
+        // first picture the screen falls back to screenrecord, and the reason goes to the tablet in the X-Engine header.
+        BuiltInVideo built = null;
+        final StringBuilder why = new StringBuilder();
+        if (appMode || "1".equals(r.q("eng"))) {
+            built = BuiltInVideo.open(c, !appMode, tw, th, (int) (br / 1000), fps, (int) Math.max(120, Math.min(640, r.qLong("dpi", 320))), why);
+            if (built != null && appMode) {
+                String launchErr = launchOnDisplay(c, app, built.displayId);
+                if (launchErr != null) {
+                    built.close();
+                    Http.err(out, 409, launchErr);
+                    return;
+                }
+            }
+        }
+        if (appMode && built == null) {
+            Http.err(out, 409, "The phone could not show that app on a display of its own: " + why);
+            return;
+        }
+        String engine = built != null ? "built-in" : (why.length() > 0
+                ? "screenrecord (the built-in engine failed: " + why.toString().replaceAll("[^\\x20-\\x7e]", " ") + ")" : "screenrecord");
+        if (engine.length() > 400) {
+            engine = engine.substring(0, 400);
+        }
+        Http.headOpen(out, "video/h264", "X-Size: " + (appMode ? tw + "x" + th : real[0] + "x" + real[1]) + "\r\nX-Video: " + tw + "x" + th
+                + "\r\nX-Engine: " + engine + "\r\n");
         out.flush();
         DataOutputStream dout = new DataOutputStream(out);
         int failures = 0;
@@ -550,6 +595,18 @@ final class Screen {
         }, "linkmeter-video-watch");
         watch.setDaemon(true);
         watch.start();
+        if (built != null) {
+            cur.set(built.proc);
+            appDisplay = appMode ? built.displayId : 0;
+            try {
+                pumpBuiltIn(built, out, r.sock, br, smart, gone);
+            } finally {
+                appDisplay = 0;
+                cur.set(null);
+                built.close();
+            }
+            return;
+        }
         try {
             while (!gone.get()) {
                 long started = SystemClock.elapsedRealtime();
@@ -612,6 +669,73 @@ final class Screen {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    /** The display an app shown to the tablet runs on (0 = none: touches go to the phone's own screen). */
+    private static volatile int appDisplay;
+
+    /**
+     * Hands the built-in engine's pictures to the tablet. The engine already makes exactly one picture per packet, so nothing
+     * is cut or guessed here. While it runs, the time each picture takes to leave decides the bitrate (BitrateGovernor).
+     */
+    private static void pumpBuiltIn(BuiltInVideo b, OutputStream out, java.net.Socket sock, long capBps, boolean smart, AtomicBoolean gone) throws IOException {
+        BitrateGovernor gov = new BitrateGovernor(capBps);
+        byte[] buf = b.first;
+        out.write(buf, 0, buf.length);
+        out.flush();
+        try {
+            // Little room in the send queue: a link that cannot keep up must slow the encoder (through BitrateGovernor), not hide
+            // seconds of old pictures in a big queue.
+            sock.setSendBufferSize(128 * 1024);
+        } catch (IOException | RuntimeException ignored) {
+            // the default queue then
+        }
+        buf = new byte[256 * 1024];
+        while (!gone.get()) {
+            int len = b.in.readInt();
+            if (len <= 0 || len > (4 << 20)) {
+                return; // the helper ended (or sent nonsense)
+            }
+            if (buf.length < len + 4) {
+                buf = new byte[len + 4];
+            }
+            buf[0] = (byte) (len >>> 24);
+            buf[1] = (byte) (len >>> 16);
+            buf[2] = (byte) (len >>> 8);
+            buf[3] = (byte) len;
+            b.in.readFully(buf, 4, len);
+            long t0 = SystemClock.elapsedRealtime();
+            out.write(buf, 0, len + 4); // one write: the length and the picture leave together
+            out.flush();
+            long t1 = SystemClock.elapsedRealtime();
+            if (smart) {
+                long nb = gov.onPicture(t1, len, t1 - t0);
+                if (nb > 0) {
+                    b.setBitrate(nb);
+                }
+            }
+        }
+    }
+
+    /** Opens the app on that display. Returns null when it did, else the reason in words. */
+    private static String launchOnDisplay(Context c, String pkg, int displayId) {
+        android.content.Intent li = c.getPackageManager().getLaunchIntentForPackage(pkg);
+        if (li == null || li.getComponent() == null) {
+            return "That app has no screen to open (" + pkg + ").";
+        }
+        String comp = li.getComponent().flattenToString();
+        if (!comp.matches("[0-9A-Za-z._$/]+")) {
+            return "That app's name has characters this phone will not pass on to its shell.";
+        }
+        try {
+            Priv.Result res = Priv.run("am start --display " + displayId + " -n " + comp, 12);
+            if (res.timedOut || res.rc != 0 || res.out.contains("Error")) {
+                return "The phone could not open " + pkg + " on the other display: " + res.out.replace('\n', ' ');
+            }
+        } catch (IOException e) {
+            return "The phone could not open " + pkg + ": " + e.getMessage();
+        }
+        return null;
     }
 
     /** A negative length tells the tablet that the next bytes are a message, not video. */

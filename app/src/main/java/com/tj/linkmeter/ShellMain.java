@@ -82,6 +82,10 @@ public final class ShellMain {
         if (a[0].equals("inject")) {
             return inject();
         }
+        if (a[0].equals("stream")) {
+            ScreenEncoder.run(a); // writes the video to standard output and ends the process itself
+            return "ERR the stream ended";
+        }
         if (a[0].startsWith("bt-")) {
             return bluetooth(a);
         }
@@ -275,7 +279,7 @@ public final class ShellMain {
     }
 
     /** The system context, wrapped so calls are made as the shell package. Create it once per run. */
-    private static Context shellContext() throws Exception {
+    static Context shellContext() throws Exception {
         if (Looper.myLooper() == null) {
             try {
                 Looper.prepareMainLooper();
@@ -381,7 +385,9 @@ public final class ShellMain {
             String[] p = line.trim().split(" ");
             try {
                 long now = SystemClock.uptimeMillis();
-                if (p[0].equals("k")) {
+                if (p[0].equals("D")) {
+                    injDisplay = Integer.parseInt(p[1]); // the display later events go to (0 = the phone's own screen)
+                } else if (p[0].equals("k")) {
                     int code = Integer.parseInt(p[1]);
                     inj.invoke(im, key(now, KeyEvent.ACTION_DOWN, code), 0);
                     inj.invoke(im, key(now, KeyEvent.ACTION_UP, code), 0);
@@ -396,6 +402,7 @@ public final class ShellMain {
                     MotionEvent e = MotionEvent.obtain(down, now, action,
                             Float.parseFloat(p[1]), Float.parseFloat(p[2]), 0);
                     e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+                    stamp(e);
                     inj.invoke(im, e, 0);
                     e.recycle();
                 }
@@ -437,15 +444,34 @@ public final class ShellMain {
                 continue;
             }
             for (KeyEvent e : events) {
-                inj.invoke(im, new KeyEvent(now, now, e.getAction(), e.getKeyCode(), 0, e.getMetaState(),
-                        KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD), 0);
+                KeyEvent ke = new KeyEvent(now, now, e.getAction(), e.getKeyCode(), 0, e.getMetaState(),
+                        KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD);
+                stamp(ke);
+                inj.invoke(im, ke, 0);
             }
         }
     }
 
     private static KeyEvent key(long now, int action, int code) {
-        return new KeyEvent(now, now, action, code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0,
+        KeyEvent e = new KeyEvent(now, now, action, code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0,
                 InputDevice.SOURCE_KEYBOARD);
+        stamp(e);
+        return e;
+    }
+
+    /** The display the injector sends events to: 0 is the phone's own screen; an app shown to the tablet runs on another one. */
+    private static volatile int injDisplay;
+
+    /** Sends an event to the chosen display (the hidden InputEvent.setDisplayId; this process is not held to the hidden-API rules). */
+    private static void stamp(android.view.InputEvent e) {
+        if (injDisplay == 0) {
+            return;
+        }
+        try {
+            android.view.InputEvent.class.getMethod("setDisplayId", int.class).invoke(e, injDisplay);
+        } catch (Throwable ignored) {
+            // an event without a display goes to the default one
+        }
     }
 
     // ------------------------------------------------------------ hotspot Wi-Fi band

@@ -22,6 +22,9 @@ java -cp "$out" com.tj.linkmeter.ScreenPaceTest || fail=1
 echo "== Phone video packets (PacketCutter: bytes are sent when the pipe goes quiet or a pile builds up, nothing lost, nothing polled)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/PacketCutter.java tools/test/PacketCutterTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.PacketCutterTest || fail=1
+echo "== Video bitrate on a weak link (BitrateGovernor: slow writes lower it quickly, calm seconds raise it slowly, within the chosen limit)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/BitrateGovernor.java tools/test/BitrateGovernorTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.BitrateGovernorTest || fail=1
 echo "== Screen quality presets (QualityPresets: which preset four numbers are, and the chip's order including the user's own Custom numbers)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/QualityPresets.java tools/test/QualityPresetsTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.QualityPresetsTest || fail=1
