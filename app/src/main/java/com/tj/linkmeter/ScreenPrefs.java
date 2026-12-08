@@ -143,7 +143,7 @@ final class ScreenPrefs {
     static final int[] FPS = {10, 15, 20, 30, 45, 60, 0};
 
     int vidFps() {
-        return Cfg.getInt(c, "vidFps", 30);
+        return Cfg.getInt(c, "vidFps", 60); // a still screen makes no pictures at all, so a high cap costs nothing there; it is what makes scrolling smooth
     }
 
     void setVidFps(int v) {

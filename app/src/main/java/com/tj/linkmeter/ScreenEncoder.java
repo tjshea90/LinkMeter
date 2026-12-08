@@ -248,7 +248,7 @@ final class ScreenEncoder {
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         f.setInteger(MediaFormat.KEY_BIT_RATE, kbps * 1000);
         f.setInteger(MediaFormat.KEY_FRAME_RATE, fps > 0 ? fps : 60);
-        f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 4); // seconds; a keyframe is big, so one only now and then (and one on request)
+        f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 20); // seconds. A keyframe is several times the size of the average picture: at 1.5 Mbit/s it came out as a 4 Mbit burst every 4 s, a hitch on a weak 2.4 GHz link. The link is reliable and a restart starts with a keyframe, so one every 20 s is plenty (and one on request, "k")
         if (attempt < 2) {
             f.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
         }

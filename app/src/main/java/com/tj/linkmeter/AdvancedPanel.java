@@ -220,7 +220,7 @@ final class AdvancedPanel {
                 + "works less. With the built-in engine and smart bitrate the phone goes below this by itself while "
                 + "the Wi-Fi is too slow for it, and back up when it is not."), Ui.lp(c, 2));
         final int[] fpsIdx = new int[ScreenPrefs.FPS.length];
-        int fpsAt = 3;
+        int fpsAt = 5;
         for (int i = 0; i < fpsIdx.length; i++) {
             fpsIdx[i] = i;
             if (ScreenPrefs.FPS[i] == prefs.vidFps()) {
@@ -231,8 +231,8 @@ final class AdvancedPanel {
             prefs.setVidFps(ScreenPrefs.FPS[v]);
             dirtyVideo = true;
         }));
-        col.addView(note("30 is smooth for almost everything and easy on both batteries. 60 feels best for scrolling and games "
-                + "but doubles the work. Only the built-in engine can limit this."), Ui.lp(c, 2));
+        col.addView(note("The phone makes pictures only while its screen changes, so 60 costs nothing on a still screen and makes "
+                + "scrolling smoother; 30 saves a little battery while you scroll. Only the built-in engine can limit this."), Ui.lp(c, 2));
         col.addView(check("Built-in video engine (recommended)", prefs.builtInEngine(), v -> {
             prefs.setBuiltInEngine(v);
             dirtyVideo = true;
