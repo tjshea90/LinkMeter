@@ -21,7 +21,7 @@ final class BuiltInVideo {
     /** The number of the display the video comes from (0 = the phone's own screen). */
     final int displayId;
     /** The first picture, read while checking that the helper works (with its 4-byte length in front, ready to send). */
-    final byte[] first;
+    byte[] first;
 
     private BuiltInVideo(Process p, DataInputStream in, int displayId, byte[] first) {
         this.proc = p;
@@ -32,7 +32,7 @@ final class BuiltInVideo {
     }
 
     /** Starts the helper and waits for its first picture. Returns null and says why in {@code why} when it does not come. */
-    static BuiltInVideo open(Context c, boolean mirror, int w, int h, int kbps, int fps, int dpi, StringBuilder why) {
+    static BuiltInVideo open(Context c, boolean mirror, int w, int h, int kbps, int fps, int dpi, boolean waitFirst, StringBuilder why) {
         Process p = null;
         try {
             // the helper's own error text goes to a file the phone app reads when the helper fails (the pipe carries the video)
@@ -60,16 +60,14 @@ final class BuiltInVideo {
                 fail(p, why, "the helper's first line was not understood: " + line[0]);
                 return null;
             }
-            final byte[][] pic = new byte[1][];
-            Thread t2 = new Thread(() -> pic[0] = readPacket(din), "linkmeter-stream-first");
-            t2.setDaemon(true);
-            t2.start();
-            t2.join(6000);
-            if (pic[0] == null) {
-                fail(p, why, "no first picture in 6 seconds" + errFile());
+            BuiltInVideo b = new BuiltInVideo(p, din, id, null);
+            // A display of its own shows nothing until an app is opened on it, so the caller opens the app first and then waits
+            // (awaitFirst); the phone's own screen has something to show at once.
+            if (waitFirst && !b.awaitFirst(6000, why)) {
+                p.destroy();
                 return null;
             }
-            return new BuiltInVideo(p, din, id, pic[0]);
+            return b;
         } catch (IOException e) {
             fail(p, why, String.valueOf(e.getMessage()));
         } catch (InterruptedException e) {
@@ -77,6 +75,25 @@ final class BuiltInVideo {
             fail(p, why, "interrupted");
         }
         return null;
+    }
+
+    /** Waits for the first picture. Returns false and says why in {@code why} when none comes. */
+    boolean awaitFirst(long ms, StringBuilder why) {
+        final byte[][] pic = new byte[1][];
+        Thread t = new Thread(() -> pic[0] = readPacket(in), "linkmeter-stream-first");
+        t.setDaemon(true);
+        t.start();
+        try {
+            t.join(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        if (pic[0] == null) {
+            why.append("no first picture in ").append(ms / 1000).append(" seconds").append(errFile());
+            return false;
+        }
+        first = pic[0];
+        return true;
     }
 
     private static void fail(Process p, StringBuilder why, String text) {

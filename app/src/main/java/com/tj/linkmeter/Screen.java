@@ -565,13 +565,18 @@ final class Screen {
         if (!appMode && "1".equals(r.q("eng")) && SystemClock.elapsedRealtime() < builtInBadUntil) {
             why.append("not tried again for a few minutes after it failed: ").append(builtInBadWhy); // each failed try costs seconds
         } else if (appMode || "1".equals(r.q("eng"))) {
-            built = BuiltInVideo.open(c, !appMode, tw, th, (int) (br / 1000), fps, (int) Math.max(120, Math.min(640, r.qLong("dpi", 320))), why);
+            built = BuiltInVideo.open(c, !appMode, tw, th, (int) (br / 1000), fps, (int) Math.max(120, Math.min(640, r.qLong("dpi", 320))), !appMode, why);
             if (built == null && !appMode) {
                 builtInBadUntil = SystemClock.elapsedRealtime() + 10 * 60 * 1000L;
                 builtInBadWhy = why.toString();
             }
             if (built != null && appMode) {
+                // the new display is empty: open the app on it, then wait for the first picture (an app that starts cold takes a few seconds;
+                // the tablet gives up on a silent phone after 15 s)
                 String launchErr = launchOnDisplay(c, app, built.displayId);
+                if (launchErr == null && !built.awaitFirst(12000, why)) {
+                    launchErr = "The app was opened on the other display but it showed nothing: " + why;
+                }
                 if (launchErr != null) {
                     built.close();
                     Http.err(out, 409, launchErr);
