@@ -168,13 +168,22 @@ final class ScreenPrefs {
         Cfg.setBool(c, "auto5", v);
     }
 
-    /** EXPERIMENTAL. When an app is shown on the tablet, turn the phone's own screen off (the app runs on a display of its own): saves the phone's battery. */
-    boolean appPhoneScreenOff() {
-        return Cfg.getBool(c, "appScreenOff2", false); // OFF by default: on the first test phone the app stopped a second after the screen went off
+    /** While an app is shown on the tablet: show pure black at the lowest brightness on the phone's own screen (the phone stays awake). */
+    boolean appBlackScreen() {
+        return Cfg.getBool(c, "appDark", false);
     }
 
-    void setAppPhoneScreenOff(boolean v) {
-        Cfg.setBool(c, "appScreenOff2", v);
+    void setAppBlackScreen(boolean v) {
+        Cfg.setBool(c, "appDark", v);
+    }
+
+    /** EXPERIMENTAL. While an app is shown on the tablet: switch the phone's display panel off, the phone itself stays awake (not tried on every phone). */
+    boolean appPanelOff() {
+        return Cfg.getBool(c, "appPanelOff", false);
+    }
+
+    void setAppPanelOff(boolean v) {
+        Cfg.setBool(c, "appPanelOff", v);
     }
 
     /** Let the phone lower the video bitrate by itself while the link is too slow, and raise it again (up to the limit chosen here). */

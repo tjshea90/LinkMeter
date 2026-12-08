@@ -570,3 +570,10 @@ Why no encrypted channel for `/sms/*`: see
 - Tablet: `AppStream` (picker + full-screen Dialog with `AspectSurfaceView`, `VideoStream`, `CtlChannel`, `TypingView`, the same 56 dp bar),
   started from the Screen tab's "Run app" button, which stops the tab's own video meanwhile.
 - Tests: `PacketCutterTest`, `BitrateGovernorTest` (offline). Everything that needs hidden Android APIs can only be seen on the phone.
+- Phone screen while an app is shown on the tablet (2026-12-08): two independent options chosen on the tablet, sent as `dark=1` and `panel=1` on the
+  app video request and applied by the PHONE (`Screen.video` -> `AppDark.start/stop`; the tablet never has to remember to undo them).
+  `BlackoutActivity` = black, lowest brightness, closes at once unless allowed (`allow()`), double-tap to leave; opened with `am start` in
+  `Menus.openBlackout`. `PanelPower` (helper command `panel on|off`) = display panel only (`SurfaceControl.setDisplayPowerMode`, else `cmd display
+  power-off 0`), the device stays awake. `AppDark` keeps the off state in SharedPreferences `appdark` and restores: 3 s after the last app video ends,
+  at app start (`recover`, retried for 5 min), on any Wake (`Screen.powerNow`), and `GET /screen/appdark?restore=1` (tablet side-panel button "Phone
+  screen on"). `GET /screen/appdark` = `{"s":status,"black":bool}`.

@@ -117,6 +117,12 @@ final class Screen {
                 case "/screen/appclose": // the tablet's "Close app": stop the app that was shown there
                     Http.json(out, 200, closeApp(c, r.q("app").replaceAll("[^0-9A-Za-z._]", "")));
                     break;
+                case "/screen/appdark": // what the black screen / panel off did; ?restore=1 puts the phone's screen back now
+                    if ("1".equals(r.q("restore"))) {
+                        AppDark.restore(c);
+                    }
+                    Http.json(out, 200, "{\"s\":" + org.json.JSONObject.quote(AppDark.status()) + ",\"black\":" + BlackoutActivity.showing() + "}");
+                    break;
                 case "/screen/band": // ?want=5 (the hotspot to 5 GHz while the tab is open) or ?want=2 (back now)
                     Http.json(out, 200, "5".equals(r.q("want")) ? BandSwap.want5(c) : BandSwap.restoreNow(c));
                     break;
@@ -270,6 +276,9 @@ final class Screen {
      */
     static PowerSequence.Result powerNow(final Context c, final boolean wantOn, final boolean noDoze) throws InterruptedException {
         final PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+        if (wantOn) {
+            AppDark.panelOnIfWeSwitchedItOff(c); // a panel switched off for an app shown on the tablet must not stay dark after a Wake
+        }
         return PowerSequence.run(new PowerSequence.Phone() {
                 @Override
                 public boolean awake() {
@@ -636,6 +645,10 @@ final class Screen {
             // An app on its own display stops if the phone goes to sleep (seen on the first test phone) or its screen times out: keep the
             // phone's screen on, dimmed to the lowest level by the remote session, for as long as the app is shown.
             PowerManager.WakeLock screenLock = null;
+            final boolean darkStarted = appMode && ("1".equals(r.q("dark")) || "1".equals(r.q("panel")));
+            if (darkStarted) {
+                AppDark.start(c, "1".equals(r.q("dark")), "1".equals(r.q("panel"))); // black screen and/or panel off, undone by AppDark.stop below
+            }
             if (appMode) {
                 try {
                     screenLock = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "LinkMeter:app-display");
@@ -651,6 +664,7 @@ final class Screen {
                 if (screenLock != null && screenLock.isHeld()) {
                     screenLock.release();
                 }
+                AppDark.stop(c, darkStarted);
                 Awake.workDone(built);
                 appDisplay = 0;
                 cur.set(null);

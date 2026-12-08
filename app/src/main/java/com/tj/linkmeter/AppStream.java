@@ -50,8 +50,7 @@ final class AppStream {
     private FrameLayout panel;
     /** Close and Apps end the app on the phone too; a pause or a lost link only ends the picture. */
     private boolean closeOnPhone;
-    private boolean screenOffSent;
-    private long screenOffAt;
+    private boolean darkReported;
 
     private volatile boolean surfaceReady;
     private volatile boolean open;
@@ -213,8 +212,8 @@ final class AppStream {
             hidePanel();
             toggleTyping();
         }));
-        bar.addView(new BarButton(c, Icons.Kind.POWER, "Screen off", v -> {
-            phoneScreenOff();
+        bar.addView(new BarButton(c, Icons.Kind.POWER, "Phone screen on", v -> {
+            phoneScreenOn();
             pokePanel();
         }));
         bar.addView(new BarButton(c, Icons.Kind.RECENTS, "Apps", v -> {
@@ -352,7 +351,8 @@ final class AppStream {
         int h = sw <= sh ? longSide : shortSide;
         int dpi = Math.max(120, shortSide * 160 / 360); // apps lay themselves out for a phone 360 dp wide, whatever the picture size
         String q = "app=" + pkg + "&w=" + w + "&h=" + h + "&dpi=" + dpi + "&br=" + (Math.max(prefs.vidKbps(), 3000) * 1000L)
-                + "&fps=" + Math.max(30, prefs.vidFps() == 0 ? 60 : prefs.vidFps()) + "&smart=" + (prefs.smartBitrate() ? 1 : 0);
+                + "&fps=" + Math.max(30, prefs.vidFps() == 0 ? 60 : prefs.vidFps()) + "&smart=" + (prefs.smartBitrate() ? 1 : 0)
+                + (prefs.appBlackScreen() ? "&dark=1" : "") + (prefs.appPanelOff() ? "&panel=1" : ""); // what the phone's own screen does meanwhile
         gotFrame = false;
         final int g = ++gen;
         say(failures > 0 ? "Reconnecting…" : "Starting " + label + " on the phone…");
@@ -380,9 +380,9 @@ final class AppStream {
                                 gotFrame = true;
                                 failures = 0;
                                 msg.setVisibility(View.GONE);
-                                if (!screenOffSent && prefs.appPhoneScreenOff()) {
-                                    screenOffSent = true; // once per app: later the user may wake the phone on purpose
-                                    phoneScreenOff();
+                                if (!darkReported && (prefs.appBlackScreen() || prefs.appPanelOff())) {
+                                    darkReported = true; // once per app: say what the phone's black screen / panel off did
+                                    act.ui.postDelayed(AppStream.this::reportDark, 6000);
                                 }
                             }
                         });
@@ -418,19 +418,6 @@ final class AppStream {
             return;
         }
         video = null;
-        if (screenOffAt > 0 && android.os.SystemClock.elapsedRealtime() - screenOffAt < 20000) {
-            // the app stopped right after the phone's screen went off: this phone does not keep it running that way
-            screenOffAt = 0;
-            prefs.setAppPhoneScreenOff(false);
-            Toast.makeText(act, "The app stopped when the phone's screen went off, so \"Turn the phone's screen off\" is now off. Starting it again.", Toast.LENGTH_LONG).show();
-            failures = 0;
-            act.ui.postDelayed(() -> {
-                if (g == gen && open && !paused) {
-                    startVideo();
-                }
-            }, 1500);
-            return;
-        }
         if (!gotFrame || failures >= 3) {
             say(why + (engine.isEmpty() ? "" : "\n(video engine: " + engine + ")") + "\n\nTap here to try again.");
             msg.setOnClickListener(v -> {
@@ -551,13 +538,25 @@ final class AppStream {
         panel.animate().translationX(panel.getWidth()).setDuration(140).withEndAction(() -> panel.setVisibility(View.GONE)).start();
     }
 
-    /** The phone's own screen off while the app runs on its other display: the biggest saving on the phone's battery. */
-    private void phoneScreenOff() {
-        screenOffAt = android.os.SystemClock.elapsedRealtime();
-        Call.runOverHotspot(act, "POST", "/screen/off?nodoze=1", 30000, (ok, text, json) -> {
-            if (!ok) {
-                Toast.makeText(act, "The phone's screen did not go off: " + text, Toast.LENGTH_LONG).show();
+    /** Tells what the phone did with "black screen" and "panel off" (they work only on some phones, so say it when one does not). */
+    private void reportDark() {
+        if (!open) {
+            return;
+        }
+        Call.runOverHotspot(act, "GET", "/screen/appdark", 15000, (ok, text, json) -> {
+            String s = json == null ? "" : json.optString("s");
+            if (!s.isEmpty()) {
+                Toast.makeText(act, "Phone: " + s, Toast.LENGTH_LONG).show();
+            } else if (!ok) {
+                Toast.makeText(act, "The phone did not answer about its screen: " + text, Toast.LENGTH_LONG).show();
             }
+        });
+    }
+
+    /** Puts the phone's own screen back now (closes the black screen, switches the panel on); the app keeps running. */
+    private void phoneScreenOn() {
+        Call.runOverHotspot(act, "GET", "/screen/appdark?restore=1", 30000, (ok, text, json) -> {
+            Toast.makeText(act, ok ? "The phone's screen is back on." : "The phone's screen did not come back: " + text, Toast.LENGTH_LONG).show();
         });
     }
 

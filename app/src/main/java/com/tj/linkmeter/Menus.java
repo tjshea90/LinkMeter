@@ -46,6 +46,12 @@ final class Menus {
         return MenuScan.started(r.out) ? null : firstLines(r.out);
     }
 
+    /** Opens LinkMeter's own black screen on the phone (BlackoutActivity; it closes at once unless AppDark asked for it). Null when it opened, else why not. */
+    static String openBlackout(Context c) throws IOException {
+        Priv.Result r = Priv.run("am start -n '" + c.getPackageName() + "/.BlackoutActivity' 2>&1 | head -8", 20);
+        return MenuScan.started(r.out) ? null : firstLines(r.out);
+    }
+
     /**
      * Opens the plain Phone info screen: the first of MenuScan.PHONE_INFO_SCREENS that this phone has. The phone's screen is woken
      * once, with the first try (a screen opened on a sleeping phone is not seen). Older tablets still send this as "the usual ones".

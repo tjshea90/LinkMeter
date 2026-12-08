@@ -246,10 +246,15 @@ final class AdvancedPanel {
                 + "signal is strong, the phone moves its hotspot to 5 GHz (the Wi-Fi drops for about 20 seconds while it restarts), "
                 + "and puts it back to 2.4 GHz about three minutes after you leave. If 5 GHz turns out too weak here it goes back "
                 + "at once and does not try again for half an hour."), Ui.lp(c, 2));
-        col.addView(check("Turn the phone's screen off while an app is shown (experimental)", prefs.appPhoneScreenOff(), prefs::setAppPhoneScreenOff), Ui.lp(c, 8));
-        col.addView(note("While an app is shown the phone keeps its own screen on at the lowest brightness (the app would stop if the "
-                + "phone went to sleep). This switches the screen off completely instead, which saves more battery, but on some "
-                + "phones the app stops with it; LinkMeter then switches this off by itself."), Ui.lp(c, 2));
+        col.addView(check("Black screen on the phone while an app is shown", prefs.appBlackScreen(), prefs::setAppBlackScreen), Ui.lp(c, 8));
+        col.addView(note("The app runs on a display of its own, so the phone's own screen is free. This shows pure black at the lowest "
+                + "brightness there (nearly no power on an OLED screen) and keeps the phone awake, which the app needs. Double-tap the "
+                + "phone's screen to leave it by hand; it also closes by itself when the app stops being shown."), Ui.lp(c, 2));
+        col.addView(check("Switch the phone's screen panel off while an app is shown (experimental)", prefs.appPanelOff(), prefs::setAppPanelOff), Ui.lp(c, 8));
+        col.addView(note("Switches only the panel off, the phone stays awake and the app keeps running (what scrcpy's \"turn screen "
+                + "off\" does). The most saving, but not every phone allows it; if it does not work, the toast says why and the "
+                + "black screen above is the fallback (use both). The panel is switched back on when the app stops being shown, when "
+                + "LinkMeter starts, on any Wake, and by \"Phone screen on\" in the app's side panel."), Ui.lp(c, 2));
         col.addView(note("The built-in engine makes the video itself instead of using the phone's recorder: whole pictures "
                 + "with no guessing (fewer broken pictures and fewer drops to still pictures), a frame-rate limit, and a "
                 + "bitrate that adapts. If it cannot start on this phone, the phone uses its recorder and the Information "

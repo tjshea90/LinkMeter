@@ -78,6 +78,7 @@ public class SenderService extends Service {
                 Eco.onServiceStart(getApplicationContext());
                 Updater.cleanup(getApplicationContext());
                 RemoteProfile.recover(getApplicationContext());
+                AppDark.recover(getApplicationContext()); // a panel left off for an app shown on the tablet is switched on again
                 BandSwap.recover(getApplicationContext()); // a hotspot left on 5 GHz for the Screen tab is put back
                 Guard.resume(getApplicationContext()); // anything LinkMeter changed and left: watch it again, finish a cut-off radio-off
                 BootAssist.start(getApplicationContext()); // after a restart: wireless debugging on and the Shizuku notification, if the user switched Boot assist on

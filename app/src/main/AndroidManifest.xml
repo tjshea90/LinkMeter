@@ -97,6 +97,17 @@
             </intent-filter>
         </activity>
 
+        <!-- Phone: the black screen shown while an app runs on a display of its own (AppDark); closes at once unless LinkMeter asked for it. -->
+        <activity
+            android:name=".BlackoutActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+
         <!-- Lets the Shizuku app hand this app its connection. -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
