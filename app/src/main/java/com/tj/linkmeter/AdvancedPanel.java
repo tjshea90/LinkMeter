@@ -241,6 +241,11 @@ final class AdvancedPanel {
             prefs.setSmartBitrate(v);
             dirtyVideo = true;
         }));
+        col.addView(check("Use 5 GHz while this tab is open (only when the signal is strong)", prefs.auto5Ghz(), prefs::setAuto5Ghz), Ui.lp(c, 8));
+        col.addView(note("5 GHz carries the picture much more smoothly but reaches less far. When this tab opens and the tablet's "
+                + "signal is strong, the phone moves its hotspot to 5 GHz (the Wi-Fi drops for about 20 seconds while it restarts), "
+                + "and puts it back to 2.4 GHz about three minutes after you leave. If 5 GHz turns out too weak here it goes back "
+                + "at once and does not try again for half an hour."), Ui.lp(c, 2));
         col.addView(note("The built-in engine makes the video itself instead of using the phone's recorder: whole pictures "
                 + "with no guessing (fewer broken pictures and fewer drops to still pictures), a frame-rate limit, and a "
                 + "bitrate that adapts. If it cannot start on this phone, the phone uses its recorder and the Information "

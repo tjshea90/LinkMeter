@@ -73,6 +73,11 @@ final class RemoteProfile {
         return prefs(c).getBoolean("on", false);
     }
 
+    /** Milliseconds since the tablet was last heard from (a very long time when it has not been since the app started). */
+    static long idleMs() {
+        return SystemClock.elapsedRealtime() - lastSeen;
+    }
+
     /** The tablet is there: any request counts, and so does an open stream. */
     static void seen() {
         lastSeen = SystemClock.elapsedRealtime();

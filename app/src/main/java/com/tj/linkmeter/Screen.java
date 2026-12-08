@@ -114,6 +114,9 @@ final class Screen {
                 case "/screen/apps":
                     apps(c, out);
                     break;
+                case "/screen/band": // ?want=5 (the hotspot to 5 GHz while the tab is open) or ?want=2 (back now)
+                    Http.json(out, 200, "5".equals(r.q("want")) ? BandSwap.want5(c) : BandSwap.restoreNow(c));
+                    break;
                 case "/screen/video":
                     OPEN.incrementAndGet();
                     try {

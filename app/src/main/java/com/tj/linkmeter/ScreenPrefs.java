@@ -159,6 +159,15 @@ final class ScreenPrefs {
         Cfg.setBool(c, "builtIn", v);
     }
 
+    /** While the Screen tab is open, ask the phone to move its hotspot to 5 GHz (only on a strong signal; the phone puts 2.4 GHz back after). */
+    boolean auto5Ghz() {
+        return Cfg.getBool(c, "auto5", true);
+    }
+
+    void setAuto5Ghz(boolean v) {
+        Cfg.setBool(c, "auto5", v);
+    }
+
     /** Let the phone lower the video bitrate by itself while the link is too slow, and raise it again (up to the limit chosen here). */
     boolean smartBitrate() {
         return Cfg.getBool(c, "smartRate", true);
