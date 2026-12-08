@@ -68,6 +68,8 @@ final class Client {
         String size = "";
         /** The X-Video header (size of the encoded video), if any. */
         String video = "";
+        /** The X-Engine header: which video engine the phone used (and why not the built-in one), if it said. */
+        String engine = "";
         InputStream in;
 
         @Override
@@ -184,6 +186,8 @@ final class Client {
                     return;
                 } else if (l.toLowerCase(Locale.US).startsWith("x-video:")) {
                     st.video = l.substring(8).trim();
+                } else if (l.toLowerCase(Locale.US).startsWith("x-engine:")) {
+                    st.engine = l.substring(9).trim();
                 } else if (l.toLowerCase(Locale.US).startsWith("x-size:")) {
                     st.size = l.substring(7).trim();
                 } else if (l.toLowerCase(Locale.US).startsWith("content-length:")) {

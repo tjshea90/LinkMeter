@@ -29,6 +29,24 @@ final class Menus {
     }
 
     /**
+     * Opens an app's launcher screen on another display (an app shown full screen on the tablet runs on a display of its own, see
+     * AppStream). Same rules as every screen here: by name only, and only a name MenuScan accepts. Returns null when it opened, else why not.
+     */
+    static String openOnDisplay(String component, int displayId) throws IOException {
+        if (!MenuScan.isComponent(component)) {
+            return "that is not a screen name (it looks like package/.Class)";
+        }
+        if (!MenuScan.safeScreen(component)) {
+            return "this app does not open that screen: its name suggests it can erase, reset, flash or unlock the phone";
+        }
+        if (displayId < 1 || displayId > 9999) {
+            return "that is not a display of its own";
+        }
+        Priv.Result r = Priv.run("am start -n '" + component + "' --display " + displayId + " 2>&1 | head -8", 20);
+        return MenuScan.started(r.out) ? null : firstLines(r.out);
+    }
+
+    /**
      * Opens the plain Phone info screen: the first of MenuScan.PHONE_INFO_SCREENS that this phone has. The phone's screen is woken
      * once, with the first try (a screen opened on a sleeping phone is not seen). Older tablets still send this as "the usual ones".
      */

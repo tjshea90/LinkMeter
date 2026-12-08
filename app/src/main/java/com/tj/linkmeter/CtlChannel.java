@@ -24,7 +24,12 @@ final class CtlChannel {
 
     /** Connects. Throws if the phone's touch helper can't start (the caller then uses slower taps). */
     static CtlChannel open(String host, String token) throws IOException {
-        Client.Stream s = Client.get(host, "/screen/ctl", token, 3000, 20000);
+        return open(host, token, false);
+    }
+
+    /** With forApp, the touches go to the display of the app shown to the tablet (and nowhere while there is none). */
+    static CtlChannel open(String host, String token, boolean forApp) throws IOException {
+        Client.Stream s = Client.get(host, forApp ? "/screen/ctl?app=1" : "/screen/ctl", token, 3000, 20000);
         if (s.code != 200) {
             StringBuilder sb = new StringBuilder();
             try {

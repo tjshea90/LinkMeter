@@ -139,6 +139,35 @@ final class ScreenPrefs {
         Cfg.setInt(c, "picF", i);
     }
 
+    /** Frames per second the phone's built-in encoder makes at most (0 = no cap). A lower number means less work for both devices. */
+    static final int[] FPS = {10, 15, 20, 30, 45, 60, 0};
+
+    int vidFps() {
+        return Cfg.getInt(c, "vidFps", 30);
+    }
+
+    void setVidFps(int v) {
+        Cfg.setInt(c, "vidFps", v);
+    }
+
+    /** The phone's own video engine (a cap on frames per second, exact pictures, a bitrate that follows the link). On unless the user turns it off. */
+    boolean builtInEngine() {
+        return Cfg.getBool(c, "builtIn", true);
+    }
+
+    void setBuiltInEngine(boolean v) {
+        Cfg.setBool(c, "builtIn", v);
+    }
+
+    /** Let the phone lower the video bitrate by itself while the link is too slow, and raise it again (up to the limit chosen here). */
+    boolean smartBitrate() {
+        return Cfg.getBool(c, "smartRate", true);
+    }
+
+    void setSmartBitrate(boolean v) {
+        Cfg.setBool(c, "smartRate", v);
+    }
+
     /** Index into FIX_NAMES: whether the video header is rewritten so the decoder does not hold pictures back. */
     int lowDelay() {
         return Math.max(0, Math.min(2, Cfg.getInt(c, "lowDelay", 0)));

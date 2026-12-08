@@ -183,7 +183,7 @@ process per event. Everything needs Shizuku on the phone and the phone setting "
   not reported (older build)", the usual sign that the phone was not updated) for bug reports. Settings are in `ScreenPrefs`.
   The video bitrate is the phone's encoder TARGET (`--bit-rate`); busy screens can briefly go above it (the Information box
   shows the peak of the last 10 s).
-- A frames-per-second CAP for live video does not exist: `screenrecord` has no option for it (only size and bit rate), and the
+- (2026-12-08: the built-in engine below DOES have a frame-rate cap; the next sentences describe the screenrecord path only.) A frames-per-second CAP for live video does not exist with screenrecord: `screenrecord` has no option for it (only size and bit rate), and the
   encoder's frame rate follows the phone's display. What would unlock it (and a hard bitrate cap, live bitrate changes, on-demand
   keyframes, and frames repeated while the screen is still): an encoder of our own inside `ShellMain` (a virtual display plus
   `MediaCodec` with `max-fps-to-encoder`, `repeat-previous-frame-after`, CBR), the way scrcpy does it. It needs hidden display
@@ -553,3 +553,20 @@ Why no encrypted channel for `/sms/*`: see
 `docs/SAFETY.md` section 10 ("What is NOT encrypted"). The pictures: `tools/preview.sh --tests
 "com.tj.linkmeter.TextsPreviewTest"` (`PretendSms` puts the real `SmsApi` behind a fake database; `TextsTab.testLink` is the seam).
 
+
+
+## Built-in video engine and apps on the phone shown on the tablet (2026-12-08, NOT RUN ON A DEVICE)
+- Phone: `ScreenEncoder` (started by `ShellMain stream mirror|new W H KBPS FPS [DPI]` as the shell user through `Cells.mainCommandExec`)
+  makes a MediaCodec H.264 encoder with an input surface (CBR, `max-fps-to-encoder`, `latency`, repeat of the last picture after 1 s of a still
+  screen, keyframe every 4 s), a VirtualDisplay on that surface (`mirror`: the phone's own screen, 2 ways; `new`: a display of its own, trusted,
+  flags reduced step by step), and writes `LMSTREAM <displayId> <w> <h>\n` then packets `[int32 length][one whole picture, with SPS/PPS in front
+  of a keyframe]`. Stdin: `k` keyframe, `b <bps>` bitrate; its end ends the stream. `BuiltInVideo` starts it and checks the first picture (9 s for
+  the first line, 6 s for the first picture); `Screen.video` forwards the packets through `pumpBuiltIn` (one write per picture, send buffer 128 KB,
+  `BitrateGovernor` sets the bitrate from how long each write took). Query: `eng=1` (built-in for the phone's screen, falls back to
+  screenrecord; header `X-Engine: built-in` or `screenrecord (the built-in engine failed: ...)`), `fps`, `smart=0|1`, and for an app
+  `app=<package>&w&h&dpi` (X-Size is then the app display's own size; no fallback: the reply is 409 with the reason).
+- `GET /screen/apps`: `{"apps":[{"n":label,"p":package}]}` of the launcher apps. `/screen/ctl?app=1`: touches for the app display only
+  (`Screen.appDisplay`; the touch helper gets `D <id>` before the first line for a new display and stamps events with `InputEvent.setDisplayId`).
+- Tablet: `AppStream` (picker + full-screen Dialog with `AspectSurfaceView`, `VideoStream`, `CtlChannel`, `TypingView`, the same 56 dp bar),
+  started from the Screen tab's "Run app" button, which stops the tab's own video meanwhile.
+- Tests: `PacketCutterTest`, `BitrateGovernorTest` (offline). Everything that needs hidden Android APIs can only be seen on the phone.

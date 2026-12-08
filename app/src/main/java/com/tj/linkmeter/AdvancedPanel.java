@@ -216,10 +216,35 @@ final class AdvancedPanel {
             prefs.setVidKbps(v);
             dirtyVideo = true;
         }));
-        col.addView(note("The phone's video encoder aims for this bitrate on average. A lower number uses "
-                + "less data and the phone works less; busy screens can still go above it for a moment (the "
-                + "speed numbers show the real rate and the peak). The phone's own recorder has no setting for "
-                + "frames per second, so there is none here for video."), Ui.lp(c, 2));
+        col.addView(note("The most the phone's video encoder will use. A lower number uses less data and the phone "
+                + "works less. With the built-in engine and smart bitrate the phone goes below this by itself while "
+                + "the Wi-Fi is too slow for it, and back up when it is not."), Ui.lp(c, 2));
+        final int[] fpsIdx = new int[ScreenPrefs.FPS.length];
+        int fpsAt = 3;
+        for (int i = 0; i < fpsIdx.length; i++) {
+            fpsIdx[i] = i;
+            if (ScreenPrefs.FPS[i] == prefs.vidFps()) {
+                fpsAt = i;
+            }
+        }
+        col.addView(slider("Frames per second (at most)", fpsIdx, fpsAt, v -> ScreenPrefs.FPS[v] == 0 ? "no limit" : String.valueOf(ScreenPrefs.FPS[v]), v -> {
+            prefs.setVidFps(ScreenPrefs.FPS[v]);
+            dirtyVideo = true;
+        }));
+        col.addView(note("30 is smooth for almost everything and easy on both batteries. 60 feels best for scrolling and games "
+                + "but doubles the work. Only the built-in engine can limit this."), Ui.lp(c, 2));
+        col.addView(check("Built-in video engine (recommended)", prefs.builtInEngine(), v -> {
+            prefs.setBuiltInEngine(v);
+            dirtyVideo = true;
+        }), Ui.lp(c, 8));
+        col.addView(check("Smart bitrate: follow the speed of the Wi-Fi", prefs.smartBitrate(), v -> {
+            prefs.setSmartBitrate(v);
+            dirtyVideo = true;
+        }));
+        col.addView(note("The built-in engine makes the video itself instead of using the phone's recorder: whole pictures "
+                + "with no guessing (fewer broken pictures and fewer drops to still pictures), a frame-rate limit, and a "
+                + "bitrate that adapts. If it cannot start on this phone, the phone uses its recorder and the Information "
+                + "box says why."), Ui.lp(c, 2));
 
         col.addView(slider("Pictures width", ScreenPrefs.WIDTHS, prefs.picWidth(), v -> v + " px", v -> {
             prefs.setPicWidth(v);

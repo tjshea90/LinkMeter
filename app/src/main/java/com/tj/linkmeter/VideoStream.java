@@ -54,6 +54,9 @@ final class VideoStream {
         /** The decoder and the stream's own description, once per start. */
         default void onDiag(String text) {}
 
+        /** Which engine the phone made the video with ("built-in", "screenrecord", or screenrecord and why the built-in one failed). */
+        default void onEngine(String text) {}
+
         /** The stream arrived damaged (a picture was cut): it ends now, and should be restarted from a keyframe. */
         default void onDamaged(String why) {}
     }
@@ -229,6 +232,7 @@ final class VideoStream {
                 String[] ps = s.size.split("x");
                 final int vw = num(vs[0]);
                 final int vh = num(vs[1]);
+                ev.onEngine(s.engine);
                 ev.onInfo(num(ps[0]), num(ps[1]), vw, vh);
                 s.sock.setSoTimeout(0);
 

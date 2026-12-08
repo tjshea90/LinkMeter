@@ -120,6 +120,8 @@ final class ScreenTab extends Tab {
     private String profileText = "";
     private String diagText = "";
     private String lastError = "";
+    /** Which video engine the phone said it used (the X-Engine header), for the Information box. */
+    private String engineText = "";
     private String ctlText = "not connected yet";
     private int fps;
     private int kbps;
@@ -281,6 +283,7 @@ final class ScreenTab extends Tab {
         unlockBtn = new BarButton(act, Icons.Kind.LOCK, "Unlock", v -> showPin());
         fullBtn = new BarButton(act, Icons.Kind.FULL, "Full", v -> toggleFullscreen());
         rightNormal.addView(keysBtn);
+        rightNormal.addView(new BarButton(act, Icons.Kind.PHONE, "Run app", v -> AppStream.pick(act, this::pauseForApp, this::resumeAfterApp)));
         rightNormal.addView(new BarButton(act, Icons.Kind.PAPERCLIP, "Attach", v -> AttachDialog.show(act)));
         rightNormal.addView(powerBtn);
         rightNormal.addView(unlockBtn);
@@ -643,6 +646,23 @@ final class ScreenTab extends Tab {
         }
     }
 
+    /** An app shown full screen on the tablet takes over: no video of the phone's own screen meanwhile. */
+    private void pauseForApp() {
+        stopStreams();
+        CtlChannel c = ctl;
+        ctl = null;
+        gestureOnCtl = false;
+        if (c != null) {
+            c.close();
+        }
+    }
+
+    private void resumeAfterApp() {
+        if (shown) {
+            applyMode();
+        }
+    }
+
     private void stopStreams() {
         stopVideo();
         stopPictures();
@@ -767,7 +787,8 @@ final class ScreenTab extends Tab {
         fed = 0;
         stillSeq = -1;
         final int gen = ++videoGen;
-        String q = "w=" + prefs.vidWidth() + "&br=" + (prefs.vidKbps() * 1000L);
+        String q = "w=" + prefs.vidWidth() + "&br=" + (prefs.vidKbps() * 1000L) + "&fps=" + prefs.vidFps()
+                + "&eng=" + (prefs.builtInEngine() ? 1 : 0) + "&smart=" + (prefs.smartBitrate() ? 1 : 0);
         boolean tune = prefs.lowDelay() == 1 || (prefs.lowDelay() == 0 && !tuneOff);
         setStatus("Starting video…");
         video = new VideoStream(host, Cfg.token(act), q, vid.getHolder().getSurface(), prefs.decoder(), tune,
@@ -779,6 +800,15 @@ final class ScreenTab extends Tab {
                                 // both views fit the phone's own shape, so touches map exactly
                                 vid.setPhoneSize(pw, ph);
                                 vid.setAspect(pw, ph);
+                            }
+                        });
+                    }
+
+                    @Override
+                    public void onEngine(final String text) {
+                        act.ui.post(() -> {
+                            if (gen == videoGen) {
+                                engineText = text;
                             }
                         });
                     }
@@ -1663,6 +1693,10 @@ final class ScreenTab extends Tab {
                 .append(", preset ").append(ScreenPrefs.PRESETS[prefs.preset()])
                 .append(": video ").append(prefs.vidWidth()).append(" px at ").append(prefs.vidKbps()).append(" kbit/s, pictures ")
                 .append(prefs.picWidth()).append(" px quality ").append(prefs.picQuality()).append('\n');
+        sb.append("Video engine: ").append(engineText.isEmpty() ? "not reported (an older phone build uses screenrecord)" : engineText)
+                .append(" (asked for: ").append(prefs.builtInEngine() ? "built-in" : "screenrecord").append(", ")
+                .append(prefs.vidFps() == 0 ? "no frame-rate cap" : "at most " + prefs.vidFps() + " fps").append(", smart bitrate ")
+                .append(prefs.smartBitrate() ? "on" : "off").append(")\n");
         sb.append("Low-delay tuning: ").append(ScreenPrefs.FIX_NAMES[prefs.lowDelay()])
                 .append(tuneOff ? " (switched off for this visit because the decoder showed nothing)" : "").append('\n');
         sb.append(diagText.isEmpty() ? "Stream: not started yet" : diagText).append('\n');

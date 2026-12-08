@@ -111,6 +111,9 @@ final class Screen {
                 case "/screen/frame":
                     frame(c, r, out, pm);
                     break;
+                case "/screen/apps":
+                    apps(c, out);
+                    break;
                 case "/screen/video":
                     OPEN.incrementAndGet();
                     try {
@@ -406,11 +409,11 @@ final class Screen {
     /** The display the helper was last told to send events to. */
     private static int injectorDisplay;
 
-    private static synchronized void inject(String line) throws IOException {
+    /** Sends one line to the touch helper, for the given display (0 = the phone's own screen). */
+    private static synchronized void inject(String line, int want) throws IOException {
         if (injectorIn == null) {
             throw new IOException("the touch helper has stopped");
         }
-        int want = appDisplay;
         if (want != injectorDisplay) {
             injectorIn.write(("D " + want + "\n").getBytes(StandardCharsets.US_ASCII)); // events go to the app's display, or back to the screen
             injectorDisplay = want;
@@ -449,6 +452,9 @@ final class Screen {
             Http.err(out, 409, "The phone's touch helper did not start: " + injectorErr);
             return;
         }
+        // ?app=1: this connection belongs to an app shown on the tablet. Its lines go to the app's display, and are dropped while that
+        // display is not there (a touch must never land on the phone's own screen by accident); any other connection never goes to it.
+        final boolean appCtl = "1".equals(r.q("app"));
         boolean down = false; // a finger is held down (no "up" seen yet)
         int lx = 0;
         int ly = 0;
@@ -480,7 +486,11 @@ final class Screen {
                         continue;
                     }
                 }
-                inject(line);
+                int target = appCtl ? appDisplay : 0;
+                if (appCtl && target == 0) {
+                    continue;
+                }
+                inject(line, target);
                 if (ch == 'd' || ch == 'm' || ch == 'u') {
                     String[] q = line.split(" ");
                     lx = Integer.parseInt(q[1]);
@@ -492,7 +502,7 @@ final class Screen {
             if (down) {
                 // The tablet went away mid-touch: lift the finger so the phone is not left holding a press.
                 try {
-                    inject("u " + lx + " " + ly);
+                    inject("u " + lx + " " + ly, appCtl ? appDisplay : 0);
                 } catch (IOException ignored) {
                     // the helper is gone anyway
                 }
@@ -539,8 +549,8 @@ final class Screen {
         if (appMode) {
             th = (int) Math.max(240, Math.min(1920, r.qLong("h", 1280))) / 16 * 16;
         } else {
-            th = Math.max(16, Math.round(real[1] * (float) tw / real[0] / 16f) * 16);
             tw = Math.min(tw, 1080);
+            th = Math.max(16, Math.round(real[1] * (float) tw / real[0] / 16f) * 16);
         }
         long br = Math.max(500000, Math.min(12000000, r.qLong("br", 3000000)));
         final int fps = (int) Math.max(0, Math.min(120, r.qLong("fps", 30)));
@@ -549,8 +559,14 @@ final class Screen {
         // first picture the screen falls back to screenrecord, and the reason goes to the tablet in the X-Engine header.
         BuiltInVideo built = null;
         final StringBuilder why = new StringBuilder();
-        if (appMode || "1".equals(r.q("eng"))) {
+        if (!appMode && "1".equals(r.q("eng")) && SystemClock.elapsedRealtime() < builtInBadUntil) {
+            why.append("not tried again for a few minutes after it failed: ").append(builtInBadWhy); // each failed try costs seconds
+        } else if (appMode || "1".equals(r.q("eng"))) {
             built = BuiltInVideo.open(c, !appMode, tw, th, (int) (br / 1000), fps, (int) Math.max(120, Math.min(640, r.qLong("dpi", 320))), why);
+            if (built == null && !appMode) {
+                builtInBadUntil = SystemClock.elapsedRealtime() + 10 * 60 * 1000L;
+                builtInBadWhy = why.toString();
+            }
             if (built != null && appMode) {
                 String launchErr = launchOnDisplay(c, app, built.displayId);
                 if (launchErr != null) {
@@ -599,8 +615,9 @@ final class Screen {
             cur.set(built.proc);
             appDisplay = appMode ? built.displayId : 0;
             try {
-                pumpBuiltIn(built, out, r.sock, br, smart, gone);
+                pumpBuiltIn(c, appMode, built, out, r.sock, br, smart, gone);
             } finally {
+                Awake.workDone(built);
                 appDisplay = 0;
                 cur.set(null);
                 built.close();
@@ -671,6 +688,38 @@ final class Screen {
         }
     }
 
+    /** After the built-in engine failed on this phone it is not tried again for ten minutes (the tablet sees why in X-Engine). */
+    private static volatile long builtInBadUntil;
+    private static volatile String builtInBadWhy = "";
+
+    /** The apps that have a launcher icon on this phone, for the tablet's app picker: {"apps":[{"n":label,"p":package}, ...]}. */
+    private static void apps(Context c, OutputStream out) throws IOException {
+        android.content.pm.PackageManager pm = c.getPackageManager();
+        android.content.Intent li = new android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+        java.util.List<android.content.pm.ResolveInfo> found = pm.queryIntentActivities(li, 0);
+        java.util.TreeMap<String, String> byLabel = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (android.content.pm.ResolveInfo ri : found) {
+            String pkg = ri.activityInfo.packageName;
+            if (pkg.equals(c.getPackageName())) {
+                continue;
+            }
+            String label = String.valueOf(ri.loadLabel(pm));
+            byLabel.put(label + "\u0000" + pkg, pkg);
+        }
+        org.json.JSONArray arr = new org.json.JSONArray();
+        try {
+            for (java.util.Map.Entry<String, String> e : byLabel.entrySet()) {
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("n", e.getKey().substring(0, e.getKey().indexOf('\u0000')));
+                o.put("p", e.getValue());
+                arr.put(o);
+            }
+            Http.json(out, 200, new org.json.JSONObject().put("apps", arr).toString());
+        } catch (org.json.JSONException e) {
+            Http.err(out, 500, "Could not list the apps: " + e.getMessage());
+        }
+    }
+
     /** The display an app shown to the tablet runs on (0 = none: touches go to the phone's own screen). */
     private static volatile int appDisplay;
 
@@ -678,8 +727,9 @@ final class Screen {
      * Hands the built-in engine's pictures to the tablet. The engine already makes exactly one picture per packet, so nothing
      * is cut or guessed here. While it runs, the time each picture takes to leave decides the bitrate (BitrateGovernor).
      */
-    private static void pumpBuiltIn(BuiltInVideo b, OutputStream out, java.net.Socket sock, long capBps, boolean smart, AtomicBoolean gone) throws IOException {
+    private static void pumpBuiltIn(Context c, boolean holdCpu, BuiltInVideo b, OutputStream out, java.net.Socket sock, long capBps, boolean smart, AtomicBoolean gone) throws IOException {
         BitrateGovernor gov = new BitrateGovernor(capBps);
+        long heldAt = 0;
         byte[] buf = b.first;
         out.write(buf, 0, buf.length);
         out.flush();
@@ -695,6 +745,11 @@ final class Screen {
             int len = b.in.readInt();
             if (len <= 0 || len > (4 << 20)) {
                 return; // the helper ended (or sent nonsense)
+            }
+            if (holdCpu && SystemClock.elapsedRealtime() - heldAt > 20000) {
+                // an app that runs for the tablet while the phone's own screen is off must not be put to sleep under it
+                heldAt = SystemClock.elapsedRealtime();
+                Awake.work(c, b, 45000);
             }
             if (buf.length < len + 4) {
                 buf = new byte[len + 4];
@@ -723,14 +778,10 @@ final class Screen {
         if (li == null || li.getComponent() == null) {
             return "That app has no screen to open (" + pkg + ").";
         }
-        String comp = li.getComponent().flattenToString();
-        if (!comp.matches("[0-9A-Za-z._$/]+")) {
-            return "That app's name has characters this phone will not pass on to its shell.";
-        }
         try {
-            Priv.Result res = Priv.run("am start --display " + displayId + " -n " + comp, 12);
-            if (res.timedOut || res.rc != 0 || res.out.contains("Error")) {
-                return "The phone could not open " + pkg + " on the other display: " + res.out.replace('\n', ' ');
+            String err = Menus.openOnDisplay(li.getComponent().flattenToString(), displayId);
+            if (err != null) {
+                return "The phone could not open " + pkg + " on the other display: " + err;
             }
         } catch (IOException e) {
             return "The phone could not open " + pkg + ": " + e.getMessage();
