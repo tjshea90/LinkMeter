@@ -9,3 +9,5 @@ Android battery saver => packets split => tablet 'damaged' x4 => fallBack("keeps
 PLAN: A) NODELAY + event-driven packetizer. B) built-in encoder engine in ShellMain 'stream' (MediaCodec, exact frames, fps cap,
 CBR, keyframe on demand), opt-in, falls back to screenrecord. C) app streaming via virtual display (beta).
 DONE: nothing yet
+
+TESTS: full tools/test.sh passed (0 failures, no OFFLINE TESTS FAILED) on the code of 3505af4 minus one later one-line fix (Screen.video: clamp width before computing height, already in 3505af4). Release build OK. Nothing run on a device.
