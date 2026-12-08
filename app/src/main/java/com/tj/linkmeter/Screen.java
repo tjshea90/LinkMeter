@@ -549,6 +549,14 @@ final class Screen {
             Http.json(out, 200, "{\"off\":true}");
             return;
         }
+        if (appMode && !pm.isInteractive()) {
+            // an app on its own display needs a phone that is awake (it is kept awake, dimmed, while the app is shown)
+            try {
+                powerNow(c, true, false);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
         int[] real = realSize(c);
         int tw = (int) Math.max(240, Math.min(1920, r.qLong("w", 720))) / 16 * 16;
         int th;
@@ -625,9 +633,24 @@ final class Screen {
         if (built != null) {
             cur.set(built.proc);
             appDisplay = appMode ? built.displayId : 0;
+            // An app on its own display stops if the phone goes to sleep (seen on the first test phone) or its screen times out: keep the
+            // phone's screen on, dimmed to the lowest level by the remote session, for as long as the app is shown.
+            PowerManager.WakeLock screenLock = null;
+            if (appMode) {
+                try {
+                    screenLock = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "LinkMeter:app-display");
+                    screenLock.setReferenceCounted(false);
+                    screenLock.acquire(6 * 60 * 60 * 1000L); // never longer than six hours, whatever happens
+                } catch (RuntimeException ignored) {
+                    screenLock = null;
+                }
+            }
             try {
                 pumpBuiltIn(c, appMode, built, out, r.sock, br, smart, gone);
             } finally {
+                if (screenLock != null && screenLock.isHeld()) {
+                    screenLock.release();
+                }
                 Awake.workDone(built);
                 appDisplay = 0;
                 cur.set(null);

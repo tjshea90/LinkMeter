@@ -246,9 +246,10 @@ final class AdvancedPanel {
                 + "signal is strong, the phone moves its hotspot to 5 GHz (the Wi-Fi drops for about 20 seconds while it restarts), "
                 + "and puts it back to 2.4 GHz about three minutes after you leave. If 5 GHz turns out too weak here it goes back "
                 + "at once and does not try again for half an hour."), Ui.lp(c, 2));
-        col.addView(check("Turn the phone's screen off while an app from \"Run app\" is shown", prefs.appPhoneScreenOff(), prefs::setAppPhoneScreenOff), Ui.lp(c, 8));
-        col.addView(note("The app runs on a display of its own, so the phone's real screen is not needed: switching it off saves "
-                + "the phone's battery most. (If the picture ever freezes after that, switch this off.)"), Ui.lp(c, 2));
+        col.addView(check("Turn the phone's screen off while an app is shown (experimental)", prefs.appPhoneScreenOff(), prefs::setAppPhoneScreenOff), Ui.lp(c, 8));
+        col.addView(note("While an app is shown the phone keeps its own screen on at the lowest brightness (the app would stop if the "
+                + "phone went to sleep). This switches the screen off completely instead, which saves more battery, but on some "
+                + "phones the app stops with it; LinkMeter then switches this off by itself."), Ui.lp(c, 2));
         col.addView(note("The built-in engine makes the video itself instead of using the phone's recorder: whole pictures "
                 + "with no guessing (fewer broken pictures and fewer drops to still pictures), a frame-rate limit, and a "
                 + "bitrate that adapts. If it cannot start on this phone, the phone uses its recorder and the Information "

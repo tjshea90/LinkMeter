@@ -51,6 +51,7 @@ final class AppStream {
     /** Close and Apps end the app on the phone too; a pause or a lost link only ends the picture. */
     private boolean closeOnPhone;
     private boolean screenOffSent;
+    private long screenOffAt;
 
     private volatile boolean surfaceReady;
     private volatile boolean open;
@@ -212,7 +213,7 @@ final class AppStream {
             hidePanel();
             toggleTyping();
         }));
-        bar.addView(new BarButton(c, Icons.Kind.POWER, "Phone off", v -> {
+        bar.addView(new BarButton(c, Icons.Kind.POWER, "Screen off", v -> {
             phoneScreenOff();
             pokePanel();
         }));
@@ -417,6 +418,19 @@ final class AppStream {
             return;
         }
         video = null;
+        if (screenOffAt > 0 && android.os.SystemClock.elapsedRealtime() - screenOffAt < 20000) {
+            // the app stopped right after the phone's screen went off: this phone does not keep it running that way
+            screenOffAt = 0;
+            prefs.setAppPhoneScreenOff(false);
+            Toast.makeText(act, "The app stopped when the phone's screen went off, so \"Turn the phone's screen off\" is now off. Starting it again.", Toast.LENGTH_LONG).show();
+            failures = 0;
+            act.ui.postDelayed(() -> {
+                if (g == gen && open && !paused) {
+                    startVideo();
+                }
+            }, 1500);
+            return;
+        }
         if (!gotFrame || failures >= 3) {
             say(why + (engine.isEmpty() ? "" : "\n(video engine: " + engine + ")") + "\n\nTap here to try again.");
             msg.setOnClickListener(v -> {
@@ -539,6 +553,7 @@ final class AppStream {
 
     /** The phone's own screen off while the app runs on its other display: the biggest saving on the phone's battery. */
     private void phoneScreenOff() {
+        screenOffAt = android.os.SystemClock.elapsedRealtime();
         Call.runOverHotspot(act, "POST", "/screen/off?nodoze=1", 30000, (ok, text, json) -> {
             if (!ok) {
                 Toast.makeText(act, "The phone's screen did not go off: " + text, Toast.LENGTH_LONG).show();
