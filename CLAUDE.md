@@ -30,6 +30,21 @@ Rules for this project:
   session branch (`ccr-*`) and never push to `main` themselves. GitHub builds and tests every push; a good build on a
   session branch is merged into `main` by the pipeline when that is safe, and published as a numbered release (v0.2.N) if
   the app changed (`.github/workflows/build.yml`, explained in `docs/APP_REFERENCE.md`, section "Releases and the automatic merge"). The user never has to say "merge it".
+  - `claude/<name>` branches work like `ccr-*` ones since v0.2.220 (`build.yml` listens to `claude/**`): a push of a FINISHED checkpoint is built, tested,
+    merged into `main` and released. Only `wip:`, `progress:` and `note:` saves carry `[skip ci]` and are never built; so a branch whose
+    pushes are all of those has no run and no release (2026-12-08: that was mistaken for the branch name). End every task with a plain checkpoint.
+  - `NO_RELEASE=1 tools/checkpoint.sh "..."`: a finished step (tests and build first). Plain `tools/checkpoint.sh "..."`
+    only for the closing save of a track or task: it publishes a release.
+- When resuming in a NEW session (a new branch): FIRST `git fetch --all` and
+  `git merge --ff-only origin/<the session branch HANDOFF names>`. Notes (`progress:`), half-done work (`wip:`) and
+  rule-book saves (`note:`) are commits that GitHub never merges into `main` by itself, so the newest ones are only on
+  that branch. If the newest commit that is not `progress:` or `note:` starts with `wip:`, it is half-done work to
+  finish, not to throw away; `docs/plan/progress/` has the notes that say what it was.
+- No third-party libraries. The tablet is a low-RAM Go device.
+- Releases are automatic (standing instruction from the user, 2026-11-08). Cloud sessions work only on their designated
+  session branch (`ccr-*`) and never push to `main` themselves. GitHub builds and tests every push; a good build on a
+  session branch is merged into `main` by the pipeline when that is safe, and published as a numbered release (v0.2.N) if
+  the app changed (`.github/workflows/build.yml`, explained in `docs/APP_REFERENCE.md`, section "Releases and the automatic merge"). The user never has to say "merge it".
   - If your branch is named `claude/<name>` instead, a push starts NO run: the pipeline does not know that name yet. The
     fix is written but waits for the user's yes (`tools/pending/claude-branches.patch`, explained in `tools/pending/README.md`).
   - `NO_RELEASE=1 tools/checkpoint.sh "..."` for intermediate saves (merged into main, no release); plain
