@@ -198,6 +198,9 @@ public class SenderService extends Service {
 
     private void serveOne(Socket s) {
         try {
+            // Without this, small writes (the 4-byte length in front of a video picture, a short reply) wait for the other side's
+            // delayed acknowledgement, up to 40 ms each: lag on the remote screen that no amount of bandwidth cures.
+            s.setTcpNoDelay(true);
             Http.Req r = Http.read(s);
             OutputStream out = new BufferedOutputStream(s.getOutputStream(), 16 * 1024);
             try {

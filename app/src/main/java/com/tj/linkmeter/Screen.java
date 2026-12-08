@@ -19,6 +19,8 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Arrays;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -526,8 +528,6 @@ final class Screen {
         Http.headOpen(out, "video/h264", "X-Size: " + real[0] + "x" + real[1] + "\r\nX-Video: " + tw + "x" + th + "\r\n");
         out.flush();
         DataOutputStream dout = new DataOutputStream(out);
-        byte[] buf = new byte[64 * 1024];
-        ByteArrayOutputStream acc = new ByteArrayOutputStream(128 * 1024);
         int failures = 0;
         // The tablet sends nothing after its request, so a read that ends means it has gone away.
         // Without this watcher screenrecord would keep running on a still screen (it only writes when
@@ -557,30 +557,45 @@ final class Screen {
                 Process p = Priv.spawn("exec screenrecord --output-format=h264 --size " + tw + "x" + th
                         + " --bit-rate " + br + " - 2>" + SR_ERR);
                 cur.set(p);
+                Thread rd = null;
                 try {
                     if (gone.get()) {
                         break;
                     }
-                    InputStream in = p.getInputStream();
-                    int n;
-                    while ((n = in.read(buf)) >= 0) {
-                        acc.write(buf, 0, n);
-                        bytes += n;
-                        // The tablet finds the pictures in the stream by itself (AnnexBFramer), so this only decides
-                        // when to send what has arrived: when the pipe has been quiet for a moment, or when a lot has
-                        // piled up. After a big picture the quiet time is longer, because its pieces can arrive with
-                        // gaps when the phone is busy (the relay process in between is scheduled like any other),
-                        // while a small picture is written in one go and arrives whole.
-                        if (acc.size() > (2 << 20) || quiet(in, acc.size() < ONE_PIECE ? 3 : 12)) {
-                            sendPacket(dout, acc);
+                    // A reader thread hands what screenrecord writes to PacketCutter, which sleeps until bytes arrive (no polling).
+                    final InputStream in = p.getInputStream();
+                    final LinkedBlockingQueue<byte[]> q = new LinkedBlockingQueue<>(256); // a slow tablet slows screenrecord down (a full queue blocks the reader) instead of piling up
+                    rd = new Thread(() -> {
+                        byte[] rb = new byte[64 * 1024];
+                        try {
+                            int n;
+                            while ((n = in.read(rb)) >= 0) {
+                                if (n > 0) {
+                                    q.put(Arrays.copyOf(rb, n));
+                                }
+                            }
+                        } catch (IOException | InterruptedException ignored) {
+                            // the process ended or was destroyed
                         }
-                    }
-                    if (acc.size() > 0) {
-                        sendPacket(dout, acc);
-                    }
+                        try {
+                            q.put(PacketCutter.END); // waits for room: the sender may still be draining a full queue
+                        } catch (InterruptedException e) {
+                            q.offer(PacketCutter.END);
+                        }
+                    }, "linkmeter-video-read");
+                    rd.setDaemon(true);
+                    rd.start();
+                    bytes = PacketCutter.pump(q, pkt -> {
+                        dout.writeInt(pkt.length);
+                        dout.write(pkt);
+                        dout.flush();
+                    });
                 } finally {
                     cur.set(null);
                     p.destroy();
+                    if (rd != null) {
+                        rd.interrupt(); // a reader waiting on a full queue must not outlive this run
+                    }
                 }
                 if (gone.get()) {
                     break;
@@ -597,29 +612,6 @@ final class Screen {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-    }
-
-    /** Up to this many bytes, a picture is written by screenrecord in one go and reaches us in one piece. */
-    private static final int ONE_PIECE = 3000;
-
-    /** True if nothing more arrives for ms milliseconds (looked at every millisecond, so new data ends the wait at once). */
-    private static boolean quiet(InputStream in, long ms) throws IOException, InterruptedException {
-        long end = SystemClock.elapsedRealtime() + ms;
-        do {
-            if (in.available() > 0) {
-                return false;
-            }
-            Thread.sleep(1);
-        } while (SystemClock.elapsedRealtime() < end);
-        return in.available() == 0;
-    }
-
-    private static void sendPacket(DataOutputStream dout, ByteArrayOutputStream acc) throws IOException {
-        byte[] pkt = acc.toByteArray();
-        acc.reset();
-        dout.writeInt(pkt.length);
-        dout.write(pkt);
-        dout.flush();
     }
 
     /** A negative length tells the tablet that the next bytes are a message, not video. */

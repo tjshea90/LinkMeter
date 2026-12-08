@@ -92,6 +92,7 @@ final class Client {
             throw new ConnectFailed(e instanceof IOException ? (IOException) e : new IOException(String.valueOf(e.getMessage())));
         }
         try {
+            s.setTcpNoDelay(true); // touch lines and requests are small: never wait for an acknowledgement before sending the next
             s.setSoTimeout(readMs);
             return s;
         } catch (IOException e) {

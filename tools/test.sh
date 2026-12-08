@@ -19,6 +19,9 @@ java -cp "$out" com.tj.linkmeter.SystemSaverTest || fail=1
 echo "== The Screen tab at rest (ScreenPace: once the phone's screen has been off two minutes or nobody touched the tab for half an hour the tablet may sleep and the tab asks every 15 s; a touch or the phone's screen coming on ends the rest at once)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/ScreenPace.java tools/test/ScreenPaceTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.ScreenPaceTest || fail=1
+echo "== Phone video packets (PacketCutter: bytes are sent when the pipe goes quiet or a pile builds up, nothing lost, nothing polled)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/PacketCutter.java tools/test/PacketCutterTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.PacketCutterTest || fail=1
 echo "== Screen quality presets (QualityPresets: which preset four numbers are, and the chip's order including the user's own Custom numbers)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/QualityPresets.java tools/test/QualityPresetsTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.QualityPresetsTest || fail=1
