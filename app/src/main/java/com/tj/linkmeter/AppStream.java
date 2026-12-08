@@ -47,6 +47,10 @@ final class AppStream {
     private TypingView typing;
     private TextView msg;
     private boolean typingOn;
+    private FrameLayout panel;
+    /** Close and Apps end the app on the phone too; a pause or a lost link only ends the picture. */
+    private boolean closeOnPhone;
+    private boolean screenOffSent;
 
     private volatile boolean surfaceReady;
     private volatile boolean open;
@@ -163,10 +167,6 @@ final class AppStream {
                 focus(hasFocus);
             }
         };
-        LinearLayout root = new LinearLayout(c);
-        root.setOrientation(LinearLayout.HORIZONTAL);
-        root.setBackgroundColor(Color.BLACK);
-
         stage = new FrameLayout(c);
         stage.setBackgroundColor(Color.BLACK);
         vid = new AspectSurfaceView(c);
@@ -195,21 +195,68 @@ final class AppStream {
         });
         stage.addView(typing, new FrameLayout.LayoutParams(1, 1));
 
-        int item = Ui.dp(c, 56);
+        // 100% of the tablet's screen is the app. The control panel is out of sight: swipe in from the right edge to bring it out; it
+        // slides away again by itself after a few seconds.
+        final int item = Ui.dp(c, 56);
+        final int panelW = Ui.dp(c, 64);
         BarColumn bar = new BarColumn(c, item);
-        bar.addView(new BarButton(c, Icons.Kind.CLOSE, "Close", v -> dlg.dismiss()));
-        bar.addView(new BarButton(c, Icons.Kind.BACK, "Back", v -> send("k 4")));
-        bar.addView(new BarButton(c, Icons.Kind.KEYBOARD, "Type", v -> toggleTyping()));
+        bar.addView(new BarButton(c, Icons.Kind.CLOSE, "Close app", v -> {
+            closeOnPhone = true;
+            dlg.dismiss();
+        }));
+        bar.addView(new BarButton(c, Icons.Kind.BACK, "Back", v -> {
+            send("k 4");
+            pokePanel();
+        }));
+        bar.addView(new BarButton(c, Icons.Kind.KEYBOARD, "Type", v -> {
+            hidePanel();
+            toggleTyping();
+        }));
+        bar.addView(new BarButton(c, Icons.Kind.POWER, "Phone off", v -> {
+            phoneScreenOff();
+            pokePanel();
+        }));
         bar.addView(new BarButton(c, Icons.Kind.RECENTS, "Apps", v -> {
+            closeOnPhone = true;
             dlg.dismiss();
             pick(act);
         }));
-        FrameLayout barFrame = new FrameLayout(c);
-        barFrame.setBackgroundColor(0xFF0B0D10);
-        barFrame.addView(bar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        panel = new FrameLayout(c);
+        panel.setBackgroundColor(0xEE0B0D10);
+        panel.setClickable(true); // a tap on the panel must not reach the app behind it
+        panel.addView(bar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        panel.setVisibility(View.GONE);
 
-        root.addView(stage, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        root.addView(barFrame, new LinearLayout.LayoutParams(item, ViewGroup.LayoutParams.MATCH_PARENT));
+        // a faint handle on the right edge says where to swipe; the strip under it catches the swipe (and nothing else from there)
+        View handle = new View(c);
+        android.graphics.drawable.GradientDrawable hg = new android.graphics.drawable.GradientDrawable();
+        hg.setCornerRadius(Ui.dp(c, 2));
+        hg.setColor(0x44FFFFFF);
+        handle.setBackground(hg);
+        final View edge = new View(c);
+        edge.setOnTouchListener(new View.OnTouchListener() {
+            private float downX;
+            private boolean opened;
+
+            @Override
+            public boolean onTouch(View v, android.view.MotionEvent e) {
+                if (e.getAction() == android.view.MotionEvent.ACTION_DOWN) {
+                    downX = e.getRawX();
+                    opened = false;
+                } else if (e.getAction() == android.view.MotionEvent.ACTION_MOVE && !opened && downX - e.getRawX() > Ui.dp(act, 28)) {
+                    opened = true;
+                    showPanel();
+                }
+                return true;
+            }
+        });
+
+        FrameLayout root = new FrameLayout(c);
+        root.setBackgroundColor(Color.BLACK);
+        root.addView(stage, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(handle, new FrameLayout.LayoutParams(Ui.dp(c, 4), Ui.dp(c, 56), Gravity.END | Gravity.CENTER_VERTICAL));
+        root.addView(edge, new FrameLayout.LayoutParams(Ui.dp(c, 22), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
+        root.addView(panel, new FrameLayout.LayoutParams(panelW, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
         dlg.setContentView(root);
 
         Window w = dlg.getWindow();
@@ -273,7 +320,8 @@ final class AppStream {
         Window w = dlg == null ? null : dlg.getWindow();
         if (w != null) {
             w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                    | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+                    | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION); // layout flags: the picture never resizes when a bar peeks in
         }
     }
 
@@ -297,12 +345,12 @@ final class AppStream {
         }
         int sw = stage.getWidth();
         int sh = stage.getHeight();
-        int shortSide = Math.max(432, Math.min(1080, prefs.vidWidth())) / 16 * 16;
+        int shortSide = Math.max(540, Math.min(1080, prefs.vidWidth())) / 16 * 16;
         int longSide = Math.min(1920, Math.round(shortSide * (float) Math.max(sw, sh) / Math.min(sw, sh) / 16f) * 16);
         int w = sw <= sh ? shortSide : longSide;
         int h = sw <= sh ? longSide : shortSide;
         int dpi = Math.max(120, shortSide * 160 / 360); // apps lay themselves out for a phone 360 dp wide, whatever the picture size
-        String q = "app=" + pkg + "&w=" + w + "&h=" + h + "&dpi=" + dpi + "&br=" + (prefs.vidKbps() * 1000L)
+        String q = "app=" + pkg + "&w=" + w + "&h=" + h + "&dpi=" + dpi + "&br=" + (Math.max(prefs.vidKbps(), 3000) * 1000L)
                 + "&fps=" + Math.max(30, prefs.vidFps() == 0 ? 60 : prefs.vidFps()) + "&smart=" + (prefs.smartBitrate() ? 1 : 0);
         gotFrame = false;
         final int g = ++gen;
@@ -331,6 +379,10 @@ final class AppStream {
                                 gotFrame = true;
                                 failures = 0;
                                 msg.setVisibility(View.GONE);
+                                if (!screenOffSent && prefs.appPhoneScreenOff()) {
+                                    screenOffSent = true; // once per app: later the user may wake the phone on purpose
+                                    phoneScreenOff();
+                                }
                             }
                         });
                     }
@@ -457,6 +509,43 @@ final class AppStream {
         }
     }
 
+    // ------------------------------------------------------------ the control panel that slides in from the edge
+
+    private final Runnable hidePanelLater = this::hidePanel;
+
+    private void showPanel() {
+        if (panel == null) {
+            return;
+        }
+        panel.setVisibility(View.VISIBLE);
+        panel.setTranslationX(panel.getWidth() > 0 ? panel.getWidth() : Ui.dp(act, 64));
+        panel.animate().translationX(0).setDuration(140).start();
+        pokePanel();
+    }
+
+    /** Keeps the panel out for a few more seconds after a press. */
+    private void pokePanel() {
+        act.ui.removeCallbacks(hidePanelLater);
+        act.ui.postDelayed(hidePanelLater, 5000);
+    }
+
+    private void hidePanel() {
+        act.ui.removeCallbacks(hidePanelLater);
+        if (panel == null || panel.getVisibility() != View.VISIBLE) {
+            return;
+        }
+        panel.animate().translationX(panel.getWidth()).setDuration(140).withEndAction(() -> panel.setVisibility(View.GONE)).start();
+    }
+
+    /** The phone's own screen off while the app runs on its other display: the biggest saving on the phone's battery. */
+    private void phoneScreenOff() {
+        Call.runOverHotspot(act, "POST", "/screen/off?nodoze=1", 30000, (ok, text, json) -> {
+            if (!ok) {
+                Toast.makeText(act, "The phone's screen did not go off: " + text, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
     // ------------------------------------------------------------ leaving, and saving the batteries
 
     private final Runnable autoPause = new Runnable() {
@@ -511,6 +600,15 @@ final class AppStream {
         InputMethodManager imm = (InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE);
         if (typing != null) {
             imm.hideSoftInputFromWindow(typing.getWindowToken(), 0);
+        }
+        act.ui.removeCallbacks(hidePanelLater);
+        if (closeOnPhone) {
+            // "Close app" closes it on the phone too (its process is stopped; a paused or dropped picture leaves it alone)
+            Call.runOverHotspot(act, "POST", "/screen/appclose?app=" + pkg, 10000, (ok, text, json) -> {
+                if (!ok) {
+                    Toast.makeText(act, "The app could not be closed on the phone: " + text, Toast.LENGTH_LONG).show();
+                }
+            });
         }
     }
 }

@@ -100,7 +100,7 @@ final class ScreenEncoder {
             MediaCodec c = null;
             try {
                 c = MediaCodec.createEncoderByType("video/avc");
-                c.configure(format(w, h, kbps, fps, attempt), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                c.configure(format(w, h, kbps, fps, attempt, mirror), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
                 surface = c.createInputSurface();
                 c.start();
                 codec = c;
@@ -243,7 +243,7 @@ final class ScreenEncoder {
         return type == 7 || type == 8;
     }
 
-    private static MediaFormat format(int w, int h, int kbps, int fps, int attempt) {
+    private static MediaFormat format(int w, int h, int kbps, int fps, int attempt, boolean mirror) {
         MediaFormat f = MediaFormat.createVideoFormat("video/avc", w, h);
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         f.setInteger(MediaFormat.KEY_BIT_RATE, kbps * 1000);
@@ -262,7 +262,9 @@ final class ScreenEncoder {
             }
             // a still screen produces no pictures at all: have the encoder repeat the last one now and then, so the stream is
             // never silent for long (the first picture of a screen that does not change always comes out)
-            f.setLong("repeat-previous-frame-after", 1_000_000L);
+            if (mirror) { // an app's own display needs none (the app draws first, and a still app costs nothing this way)
+                f.setLong("repeat-previous-frame-after", 1_000_000L);
+            }
         }
         return f;
     }

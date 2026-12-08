@@ -168,6 +168,15 @@ final class ScreenPrefs {
         Cfg.setBool(c, "auto5", v);
     }
 
+    /** When an app is shown on the tablet, turn the phone's own screen off (the app runs on a display of its own): saves the phone's battery. */
+    boolean appPhoneScreenOff() {
+        return Cfg.getBool(c, "appScreenOff", true);
+    }
+
+    void setAppPhoneScreenOff(boolean v) {
+        Cfg.setBool(c, "appScreenOff", v);
+    }
+
     /** Let the phone lower the video bitrate by itself while the link is too slow, and raise it again (up to the limit chosen here). */
     boolean smartBitrate() {
         return Cfg.getBool(c, "smartRate", true);

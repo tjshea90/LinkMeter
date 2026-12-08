@@ -94,6 +94,7 @@ final class Api {
             case "/screen/frame":
             case "/screen/apps":
             case "/screen/band":
+            case "/screen/appclose":
             case "/screen/video":
             case "/screen/ctl":
             case "/screen/profile":

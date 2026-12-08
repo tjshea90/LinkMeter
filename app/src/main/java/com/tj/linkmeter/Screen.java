@@ -114,6 +114,9 @@ final class Screen {
                 case "/screen/apps":
                     apps(c, out);
                     break;
+                case "/screen/appclose": // the tablet's "Close app": stop the app that was shown there
+                    Http.json(out, 200, closeApp(c, r.q("app").replaceAll("[^0-9A-Za-z._]", "")));
+                    break;
                 case "/screen/band": // ?want=5 (the hotspot to 5 GHz while the tab is open) or ?want=2 (back now)
                     Http.json(out, 200, "5".equals(r.q("want")) ? BandSwap.want5(c) : BandSwap.restoreNow(c));
                     break;
@@ -699,6 +702,20 @@ final class Screen {
     /** After the built-in engine failed on this phone it is not tried again for ten minutes (the tablet sees why in X-Engine). */
     private static volatile long builtInBadUntil;
     private static volatile String builtInBadWhy = "";
+
+    /** Stops an app that was opened for the tablet. Only an app with a launcher icon, never LinkMeter itself or Shizuku. */
+    private static String closeApp(Context c, String pkg) {
+        if (pkg.isEmpty() || pkg.equals(c.getPackageName()) || pkg.equals("moe.shizuku.privileged.api") || pkg.equals("android")
+                || c.getPackageManager().getLaunchIntentForPackage(pkg) == null) {
+            return "{\"err\":\"That is not an app LinkMeter will close.\"}";
+        }
+        try {
+            Priv.Result res = Priv.run("am force-stop " + pkg, 10);
+            return res.ok() ? "{\"ok\":true}" : "{\"err\":" + org.json.JSONObject.quote("The phone could not close it: " + res.out) + "}";
+        } catch (IOException e) {
+            return "{\"err\":" + org.json.JSONObject.quote(String.valueOf(e.getMessage())) + "}";
+        }
+    }
 
     /** The apps that have a launcher icon on this phone, for the tablet's app picker: {"apps":[{"n":label,"p":package}, ...]}. */
     private static void apps(Context c, OutputStream out) throws IOException {
