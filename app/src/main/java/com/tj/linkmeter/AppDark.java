@@ -50,7 +50,13 @@ final class AppDark {
             H.removeCallbacks(RESTORE);
         }
         final Context app = appCtx;
-        new Thread(() -> apply(app, blackout, panel), "linkmeter-appdark").start();
+        new Thread(() -> {
+            try {
+                apply(app, blackout, panel);
+            } catch (RuntimeException e) { // never let an error here end the whole app
+                status = "failed: " + e;
+            }
+        }, "linkmeter-appdark").start();
     }
 
     /** The video of that app ended; the screen comes back a few seconds later unless another video starts. */
@@ -78,7 +84,13 @@ final class AppDark {
             }
             final Context app = appCtx;
             if (app != null) {
-                new Thread(() -> restore(app), "linkmeter-appdark-restore").start();
+                new Thread(() -> {
+                    try {
+                        restore(app);
+                    } catch (RuntimeException e) {
+                        status = "restore failed: " + e;
+                    }
+                }, "linkmeter-appdark-restore").start();
             }
         }
     };
@@ -134,7 +146,7 @@ final class AppDark {
             Thread rd = new Thread(() -> {
                 try {
                     first[0] = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream())).readLine();
-                } catch (IOException e) {
+                } catch (IOException | RuntimeException e) {
                     first[0] = "ERR " + e.getMessage();
                 }
             }, "linkmeter-panel-first");
@@ -207,11 +219,15 @@ final class AppDark {
                             return; // an app is being shown again; its own end puts the screen back
                         }
                     }
-                    if (Priv.ready()) {
-                        restore(c);
-                        if (!prefs(c).getBoolean("panelOff", false)) {
-                            return;
+                    try {
+                        if (Priv.ready()) {
+                            restore(c);
+                            if (!prefs(c).getBoolean("panelOff", false)) {
+                                return;
+                            }
                         }
+                    } catch (RuntimeException e) {
+                        status = "recover failed: " + e;
                     }
                     try {
                         Thread.sleep(15000);

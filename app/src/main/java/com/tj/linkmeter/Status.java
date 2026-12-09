@@ -49,6 +49,10 @@ final class Status {
             if (cur != null) {
                 o.put("cur", cur.intValue());
             }
+            String crash = CrashNote.text(c);
+            if (!crash.isEmpty()) {
+                o.put("crash", crash);
+            }
             String upd = Updater.lastResult(c);
             if (!upd.isEmpty()) {
                 o.put("upd", upd.length() > 200 ? upd.substring(0, 200) : upd);

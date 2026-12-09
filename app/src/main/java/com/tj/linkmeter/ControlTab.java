@@ -586,8 +586,10 @@ final class ControlTab extends Tab {
         long phoneCode = lastPhone == null ? -1 : lastPhone.optLong("vc", -1);
         fPhoneApp.set(PhoneTabRules.versionText(lastPhone == null ? "" : lastPhone.optString("vn", ""), phoneCode), reachable ? Ui.FG : Ui.DIM);
         String upd = lastPhone == null ? "" : lastPhone.optString("upd", "");
-        tLastUpdate.setText("Last update on the phone: " + upd);
-        tLastUpdate.setVisibility(upd.isEmpty() ? View.GONE : View.VISIBLE);
+        String crash = lastPhone == null ? "" : lastPhone.optString("crash", "");
+        String both = (upd.isEmpty() ? "" : "Last update on the phone: " + upd) + (upd.isEmpty() || crash.isEmpty() ? "" : "\n") + crash;
+        tLastUpdate.setText(both);
+        tLastUpdate.setVisibility(both.isEmpty() ? View.GONE : View.VISIBLE);
         String blocked = PhoneTabRules.updateBlocked(reachable, overBluetooth());
         tUpdateNote.setText(blocked.isEmpty()
                 ? "Install the new version on this tablet first (open the downloaded file). This sends the tablet's copy to the phone, "
