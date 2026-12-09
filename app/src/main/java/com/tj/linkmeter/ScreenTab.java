@@ -3,8 +3,6 @@ package com.tj.linkmeter;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.net.wifi.WifiInfo;
-import android.net.wifi.WifiManager;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -124,14 +122,9 @@ final class ScreenTab extends Tab {
     private String lastError = "";
     /** Which video engine the phone said it used (the X-Engine header), for the Information box. */
     private String engineText = "";
-    /** The hotspot is being moved to another band: no video until the link is back. */
-    private boolean bandBusy;
-    private String bandText = "not used yet";
     /** What the phone said about switching its panel off for this video ("" = not asked / not used). */
     private String panelText = "";
     private boolean panelAsked;
-    /** No new try of 5 GHz before this time (elapsed realtime), after a failure or a signal that was too weak. */
-    private static long bandBlockedUntil;
     private String ctlText = "not connected yet";
     private int fps;
     private int kbps;
@@ -596,122 +589,7 @@ final class ScreenTab extends Tab {
         act.ui.removeCallbacks(stillTick);
         act.ui.postDelayed(stillTick, 250);
         beginProfile();
-        maybeMoveTo5();
         applyMode();
-    }
-
-    // ------------------------------------------------------------ 5 GHz while the tab is open (rules in BandRules, phone side BandSwap)
-
-    private int[] wifiNow() {
-        try {
-            WifiInfo wi = ((WifiManager) act.getApplicationContext().getSystemService(Context.WIFI_SERVICE)).getConnectionInfo();
-            if (wi != null) {
-                return new int[] {wi.getFrequency(), wi.getRssi()};
-            }
-        } catch (RuntimeException ignored) {
-            // no reading
-        }
-        return new int[] {0, 0};
-    }
-
-    private void maybeMoveTo5() {
-        if (bandBusy) {
-            return;
-        }
-        if (Cfg.fastWanted(act)) {
-            // Moving the hotspot's band restarts the hotspot: the tablet's Wi-Fi drops (twice: there and back) and Fast Wi-Fi goes down with it.
-            // Fast Wi-Fi is built for 2.4 GHz and must not be interrupted by a picture setting.
-            bandText = "not moved: Fast Wi-Fi is on (the hotspot would restart and cut it)";
-            return;
-        }
-        int[] w = wifiNow();
-        long now = SystemClock.elapsedRealtime();
-        if (!BandRules.shouldSwitch(prefs.auto5Ghz(), w[0], w[1], now, bandBlockedUntil)) {
-            bandText = !prefs.auto5Ghz() ? "off (Options)" : BandRules.is5(w[0]) ? "the tablet is on 5 GHz already ("
-                    + w[1] + " dBm)" : BandRules.is24(w[0]) ? "stayed on 2.4 GHz: signal " + w[1] + " dBm is not strong enough (needs "
-                    + BandRules.STRONG_DBM + " or better) or tried lately" : "not on the phone's Wi-Fi";
-            return;
-        }
-        bandBusy = true;
-        bandText = "asked the phone for 5 GHz (signal was " + w[1] + " dBm)";
-        note.setText("Moving the hotspot to 5 GHz for a smoother picture.\nThe Wi-Fi drops for about 20 seconds.");
-        note.setVisibility(View.VISIBLE);
-        setStatus("Moving the hotspot to 5 GHz…");
-        Call.runOverHotspot(act, "POST", "/screen/band?want=5", 20000, (ok, text, json) -> {
-            String st = json == null ? "" : json.optString("state");
-            if (ok && "switching".equals(st)) {
-                waitForBand(true, SystemClock.elapsedRealtime());
-                return;
-            }
-            if (!ok) {
-                bandBlockedUntil = SystemClock.elapsedRealtime() + BandRules.BLOCK_MS;
-                bandText = "the phone said no: " + text;
-            } else {
-                bandText = "the phone did not change its band (" + st + ")";
-            }
-            bandDone();
-        });
-    }
-
-    /** Waits (at most a minute) until the tablet is back on the phone's Wi-Fi on the wanted band, then goes on. */
-    private void waitForBand(final boolean want5, final long since) {
-        act.ui.postDelayed(() -> {
-            if (!shown) {
-                bandBusy = false; // left meanwhile: the phone puts its band back by itself
-                return;
-            }
-            int[] w = wifiNow();
-            boolean there = want5 ? BandRules.is5(w[0]) : BandRules.is24(w[0]);
-            if (there) {
-                Call.runOverHotspot(act, "GET", "/screen/state", 4000, (ok, text, json) -> {
-                    if (!ok) {
-                        waitForBandAgain(want5, since);
-                        return;
-                    }
-                    int[] w2 = wifiNow();
-                    if (want5 && BandRules.tooWeakOn5(w2[0], w2[1])) {
-                        bandBlockedUntil = SystemClock.elapsedRealtime() + BandRules.BLOCK_MS;
-                        bandText = "5 GHz was too weak here (" + w2[1] + " dBm): going back to 2.4 GHz";
-                        Call.runOverHotspot(act, "POST", "/screen/band?want=2", 20000, (ok2, t2, j2) -> waitForBand(false, SystemClock.elapsedRealtime()));
-                        return;
-                    }
-                    bandText = want5 ? "on 5 GHz (" + w2[1] + " dBm)" : "back on 2.4 GHz";
-                    bandDone();
-                });
-                return;
-            }
-            waitForBandAgain(want5, since);
-        }, 2500);
-    }
-
-    private void waitForBandAgain(boolean want5, long since) {
-        if (SystemClock.elapsedRealtime() - since > BandRules.WAIT_MS) {
-            bandBlockedUntil = SystemClock.elapsedRealtime() + BandRules.BLOCK_MS;
-            bandText = "the tablet did not reconnect on " + (want5 ? "5" : "2.4") + " GHz within a minute; the phone puts its band back by itself";
-            bandDone();
-            return;
-        }
-        waitForBand(want5, since);
-    }
-
-    private void bandDone() {
-        bandBusy = false;
-        // the touch connection died with the hotspot restart but a dead socket may not say so: start it afresh
-        CtlChannel old = ctl;
-        ctl = null;
-        gestureOnCtl = false;
-        if (old != null) {
-            old.close();
-        }
-        if (shown) {
-            connectCtl();
-        }
-        if (note != null) {
-            note.setVisibility(View.GONE);
-        }
-        if (shown) {
-            applyMode();
-        }
     }
 
     @Override
@@ -759,9 +637,6 @@ final class ScreenTab extends Tab {
         }
         if (!shown) {
             return;
-        }
-        if (bandBusy) {
-            return; // the hotspot is restarting: bandDone() calls this again when the link is back
         }
         if (v) {
             setStatus("Starting video…");
@@ -1849,7 +1724,6 @@ final class ScreenTab extends Tab {
                 .append(" (asked for: ").append(prefs.builtInEngine() ? "built-in" : "screenrecord").append(", ")
                 .append(prefs.vidFps() == 0 ? "no frame-rate cap" : "at most " + prefs.vidFps() + " fps").append(", smart bitrate ")
                 .append(prefs.smartBitrate() ? "on" : "off").append(")\n");
-        sb.append("5 GHz while this tab is open: ").append(bandText).append("\n");
         sb.append("Phone panel off while sharing: ").append(!prefs.mirrorPanelOff() ? "off (Options)" : panelText.isEmpty() ? "asked for, no answer yet" : panelText).append("\n");
         sb.append("Low-delay tuning: ").append(ScreenPrefs.FIX_NAMES[prefs.lowDelay()])
                 .append(tuneOff ? " (switched off for this visit because the decoder showed nothing)" : "").append('\n');

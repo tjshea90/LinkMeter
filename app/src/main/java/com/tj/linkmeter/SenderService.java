@@ -79,10 +79,10 @@ public class SenderService extends Service {
                 Eco.onServiceStart(getApplicationContext());
                 Updater.cleanup(getApplicationContext());
                 RemoteProfile.recover(getApplicationContext());
-                KeeperPhone.ensure(getApplicationContext()); // the safety net: a helper that outlives this app and can start it again for the tablet
+                KeeperGone.stopOld(); // a keeper process an older version left running (the helper is gone from the app) is told to quit, once
                 AppDark.recover(getApplicationContext()); // a panel left off for an app shown on the tablet is switched on again
                 AppSession.recover(getApplicationContext()); // the phone's density and location, changed for an app shown on the tablet, are put back
-                BandSwap.recover(getApplicationContext()); // a hotspot left on 5 GHz for the Screen tab is put back
+                BandLeftover.undoOnce(getApplicationContext()); // a hotspot an older version left on 5 GHz is put back, once
                 Guard.resume(getApplicationContext()); // anything LinkMeter changed and left: watch it again, finish a cut-off radio-off
                 BootAssist.start(getApplicationContext()); // after a restart: wireless debugging on and the Shizuku notification, if the user switched Boot assist on
                 Radios.watch(getApplicationContext()); // hears the hotspot go on and off, for the status
@@ -244,9 +244,6 @@ public class SenderService extends Service {
         }
         if (pool != null) {
             pool.shutdownNow();
-        }
-        if (Cfg.PHONE.equals(Cfg.mode(this))) {
-            KeeperPhone.tell("paused"); // stopped on purpose (a crash or a kill does not come here): the keeper does not start it again by itself
         }
         BtServer.stop();
         FastRelay.stop(); // its port and its wake lock go with the service

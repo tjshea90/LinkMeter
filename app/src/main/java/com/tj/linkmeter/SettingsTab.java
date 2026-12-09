@@ -53,7 +53,6 @@ final class SettingsTab extends Tab {
         LinearLayout col = Ui.column(act);
         col.addView(Ui.title(act, SETTINGS));
         buildLink(col);
-        buildKeeper(col);
         buildConnection(col);
         buildTablet(col);
         buildFloating(col);
@@ -70,52 +69,6 @@ final class SettingsTab extends Tab {
         if (activityLog != null) {
             activityLog.refresh(); // the VPN consent question, if any, is answered on its own screen too
         }
-    }
-
-    // ------------------------------------------------------------------------------------------------ the phone's safety net (keeper)
-
-    private TextView keeperSaid;
-
-    /** If the phone's app has stopped, the tablet can start it again over the hotspot alone, through a helper on the phone that outlives the app. */
-    private void buildKeeper(LinearLayout col) {
-        LinearLayout card = Ui.card(act);
-        card.addView(Ui.heading(act, "If LinkMeter stops on the phone"));
-        card.addView(Ui.hint(act, "The phone keeps a small helper running next to LinkMeter (it needs Shizuku, and is started by "
-                + "LinkMeter on the phone). If the phone's LinkMeter ever stops, this tablet can start it again with the hotspot alone, "
-                + "and Bluetooth comes back with it."), Ui.lp(act, 2));
-        keeperSaid = Ui.body(act, KeeperClient.lastResult());
-        card.addView(keeperSaid, Ui.lp(act, 8));
-        final Button check = Ui.button(act, "Check", null);
-        final Button restart = Ui.primary(act, "Restart now", null);
-        check.setOnClickListener(v -> keeperRun(check, restart, false));
-        restart.setOnClickListener(v -> keeperRun(check, restart, true));
-        card.addView(Ui.row(act, restart, check), Ui.lp(act, 8));
-        card.addView(Ui.divider(act));
-        Ui.Toggle auto = new Ui.Toggle(act, "Start it again by itself",
-                "When the phone answers but LinkMeter on it does not (a crash, a kill), the tablet asks the helper to start it, once a minute at most. "
-                        + "Not if you stopped LinkMeter on the phone on purpose.", KeeperClient.auto(act), (b, on) -> KeeperClient.setAuto(act, on));
-        card.addView(auto.view);
-        col.addView(card, Ui.lp(act, 12));
-    }
-
-    private void keeperRun(final Button check, final Button restart, final boolean doRestart) {
-        check.setEnabled(false);
-        restart.setEnabled(false);
-        keeperSaid.setText(doRestart ? "Asking the phone to start LinkMeter…" : "Asking the phone…");
-        new Thread(() -> {
-            String r;
-            try {
-                r = doRestart ? KeeperClient.restartNow(act, true) : KeeperClient.check(act);
-            } catch (RuntimeException e) {
-                r = "Could not ask: " + e;
-            }
-            final String out = r;
-            act.ui.post(() -> {
-                keeperSaid.setText(out);
-                check.setEnabled(true);
-                restart.setEnabled(true);
-            });
-        }, "linkmeter-keeper-ask").start();
     }
 
     // ------------------------------------------------------------------------------------------------ Bluetooth link

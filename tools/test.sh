@@ -32,15 +32,10 @@ java -cp "$out" com.tj.linkmeter.HevcNalsTest || fail=1
 echo "== Phone sound for apps (SoundRules: silence is not sent, late sound is dropped)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/SoundRules.java tools/test/SoundRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.SoundRulesTest || fail=1
-javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/KeeperRules.java tools/test/KeeperRulesTest.java || fail=1
-java -cp "$out" com.tj.linkmeter.KeeperRulesTest || fail=1
 
 echo "== Video bitrate on a weak link (BitrateGovernor: slow writes lower it quickly, calm seconds raise it slowly, within the chosen limit)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/BitrateGovernor.java tools/test/BitrateGovernorTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.BitrateGovernorTest || fail=1
-echo "== 5 GHz while the Screen tab is open (BandRules: only on a strong 2.4 GHz signal, not again for half an hour after a failure, the phone puts 2.4 GHz back by itself)"
-javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/BandRules.java tools/test/BandRulesTest.java || fail=1
-java -cp "$out" com.tj.linkmeter.BandRulesTest || fail=1
 echo "== Screen quality presets (QualityPresets: which preset four numbers are, and the chip's order including the user's own Custom numbers)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/QualityPresets.java tools/test/QualityPresetsTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.QualityPresetsTest || fail=1

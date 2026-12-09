@@ -159,15 +159,6 @@ final class ScreenPrefs {
         Cfg.setBool(c, "builtIn", v);
     }
 
-    /** While the Screen tab is open, ask the phone to move its hotspot to 5 GHz (only on a strong signal; the phone puts 2.4 GHz back after). */
-    boolean auto5Ghz() {
-        return Cfg.getBool(c, "auto5", false); // off unless chosen: moving the band restarts the hotspot (the tablet's Wi-Fi drops twice, Fast Wi-Fi with it)
-    }
-
-    void setAuto5Ghz(boolean v) {
-        Cfg.setBool(c, "auto5", v);
-    }
-
     /** EXPERIMENTAL. 1 = ask the phone for H.265 video (fewer bits for the same picture; used only if this tablet has an H.265 decoder). */
     int codec() {
         return Cfg.getInt(c, "vidCodec", 0);

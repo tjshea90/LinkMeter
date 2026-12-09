@@ -342,3 +342,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-09T04:26:31Z Hotspot journal on the phone: every hotspot change with what LinkMeter had just done, shown on the tablet's Phone tab (to find what turns the hotspot off and on)
 - 2026-12-09T04:31:21Z Hotspot stuck on 5 GHz after the Screen tab: the phone put 2.4 GHz back only when the tablet was silent, which never happens; now after 3 min without Screen tab / Run app use
 - 2026-12-09T04:50:36Z Run app goes blurry after a few minutes: BitrateGovernor ratcheted the bitrate down on ordinary hotspot jitter and recovered slowly; now only clusters of slow writes count, gentler cuts, floor a third, faster recovery
+- 2026-12-09T17:31:04Z WORK IN PROGRESS (not finished, not built): wip: battery review step 1+2: 5 GHz band swap and keeper removed (builds); stream liveness/wake-lock fix is next

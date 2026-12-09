@@ -49,7 +49,6 @@ final class Status {
             if (cur != null) {
                 o.put("cur", cur.intValue());
             }
-            o.put("keeper", KeeperPhone.state());
             String crash = CrashNote.text(c);
             if (!crash.isEmpty()) {
                 o.put("crash", crash);

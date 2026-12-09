@@ -52,18 +52,6 @@ final class Screen {
         return OPEN.get();
     }
 
-    /** When the tablet last asked for anything of the screen (not the band itself): see {@link #screenIdleMs}. Starts at the app's start. */
-    private static volatile long lastScreenUse = SystemClock.elapsedRealtime();
-
-    /**
-     * Milliseconds since the tablet last used the Screen tab or Run app. BandSwap puts 2.4 GHz back after this, NOT after the tablet has been
-     * silent altogether: the tablet asks the phone things all the time (status), so "silent" never came, and the hotspot stayed on 5 GHz
-     * after the user left the Screen tab (field report 2026-12-09: slow hotspot until 2.4 GHz was pressed by hand).
-     */
-    static long screenIdleMs() {
-        return SystemClock.elapsedRealtime() - lastScreenUse;
-    }
-
     private Screen() {}
 
     private static boolean allowedKey(int code) {
@@ -105,9 +93,6 @@ final class Screen {
             return;
         }
         RemoteProfile.seen();
-        if (!"/screen/band".equals(r.path)) {
-            lastScreenUse = SystemClock.elapsedRealtime();
-        }
         PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
         KeyguardManager km = (KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
         if ("/screen/state".equals(r.path)) {
@@ -138,9 +123,6 @@ final class Screen {
                     }
                     Http.json(out, 200, "{\"s\":" + org.json.JSONObject.quote(AppDark.status()
                             + (AppSession.status().isEmpty() ? "" : " | " + AppSession.status())) + ",\"black\":" + BlackoutActivity.showing() + "}");
-                    break;
-                case "/screen/band": // ?want=5 (the hotspot to 5 GHz while the tab is open) or ?want=2 (back now)
-                    Http.json(out, 200, "5".equals(r.q("want")) ? BandSwap.want5(c) : BandSwap.restoreNow(c));
                     break;
                 case "/screen/video": {
                     OPEN.incrementAndGet();

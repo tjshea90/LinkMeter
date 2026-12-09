@@ -259,11 +259,6 @@ final class AdvancedPanel {
             prefs.setSmartBitrate(v);
             dirtyVideo = true;
         }));
-        col.addView(check("Use 5 GHz while this tab is open (restarts the hotspot twice; never while Fast Wi-Fi is on)", prefs.auto5Ghz(), prefs::setAuto5Ghz), Ui.lp(c, 8));
-        col.addView(note("5 GHz carries the picture much more smoothly but reaches less far. When this tab opens and the tablet's "
-                + "signal is strong, the phone moves its hotspot to 5 GHz (the Wi-Fi drops for about 20 seconds while it restarts), "
-                + "and puts it back to 2.4 GHz about three minutes after you leave. If 5 GHz turns out too weak here it goes back "
-                + "at once and does not try again for half an hour."), Ui.lp(c, 2));
         col.addView(Ui.text(c, "App size on this tablet", 13, Ui.FG, false), Ui.lp(c, 8));
         int sizeAt = 1;
         for (int i = 0; i < ScreenPrefs.APP_SIZES.length; i++) {

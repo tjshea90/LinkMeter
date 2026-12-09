@@ -96,7 +96,6 @@ final class Api {
             case "/screen/state":
             case "/screen/frame":
             case "/screen/apps":
-            case "/screen/band":
             case "/screen/appclose":
             case "/screen/appdark":
             case "/screen/audio":
@@ -243,7 +242,6 @@ final class Api {
         }
         note(r, "pair accepted");
         Cfg.addTrusted(c, r.token);
-        KeeperPhone.ensure(c); // the safety net must know this tablet too
         if (r.peer != null) {
             Cfg.setTablet(c, r.peer.getHostAddress(), r.token);
         }
