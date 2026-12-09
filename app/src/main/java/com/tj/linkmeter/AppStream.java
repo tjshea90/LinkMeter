@@ -363,7 +363,26 @@ final class AppStream {
         started = true;
         startVideo();
         connectCtl();
+        act.ui.removeCallbacks(beat);
+        act.ui.postDelayed(beat, BEAT_MS);
     }
+
+    /**
+     * While the picture runs, a small question to the phone once a minute. The phone ends a video (and puts its screen, text size and
+     * location back, and lets go of its wake lock) when it has heard nothing from the tablet for a few minutes, so a tablet that
+     * vanished never leaves it holding on; this is the sign of life for a picture whose touch connection is not up.
+     */
+    private static final long BEAT_MS = 60 * 1000L;
+    private final Runnable beat = new Runnable() {
+        @Override
+        public void run() {
+            if (!open || video == null) {
+                return;
+            }
+            Call.runOverHotspot(act, "GET", "/screen/state", 4000, (ok, text, json) -> { });
+            act.ui.postDelayed(this, BEAT_MS);
+        }
+    };
 
     /** "&fs=N": the phone's text size (percent) while the app is shown, "" to leave it. -1 in the options means the tablet's own font scale. */
     private String textQuery() {
@@ -545,6 +564,7 @@ final class AppStream {
     }
 
     private void stopVideo() {
+        act.ui.removeCallbacks(beat);
         gen++;
         VideoStream v = video;
         video = null;

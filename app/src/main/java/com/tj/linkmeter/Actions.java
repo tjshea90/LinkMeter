@@ -119,6 +119,9 @@ final class Actions {
             case "hotspot_off":
             case "standby":
                 FastDirect.end(app); // the hotspot buttons always mean the normal hotspot: Fast Wi-Fi's own network goes first
+                if (!name.equals("hotspot_on") && !name.equals("boot_hotspot_on")) {
+                    StreamGuard.releaseAll(); // the phone is going to rest: no video, sound or touch connection of the tablet is kept for it
+                }
                 break;
             default:
                 break;

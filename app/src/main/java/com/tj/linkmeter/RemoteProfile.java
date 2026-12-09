@@ -81,6 +81,7 @@ final class RemoteProfile {
     /** The tablet is there: any request counts, and so does an open stream. */
     static void seen() {
         lastSeen = SystemClock.elapsedRealtime();
+        Presence.touch();
     }
 
     /** True while a remote session has changed the screen timeout, so the battery saver must not touch it. */

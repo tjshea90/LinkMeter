@@ -100,7 +100,7 @@ public final class ShellMain {
             return PanelPower.hold(); // says OK once, keeps the panel off until its input ends or says "on" (scrcpy's CleanUp idea)
         }
         if (a[0].equals("panel")) {
-            return PanelPower.set(a.length > 1 && a[1].equals("on"));
+            return a.length > 1 && a[1].equals("on") ? PanelPower.on() : PanelPower.set(false);
         }
         if (a[0].equals("sleep")) {
             return sleep(a.length > 1 && a[1].equals("nodoze"));

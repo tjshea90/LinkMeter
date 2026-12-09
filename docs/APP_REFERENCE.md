@@ -585,25 +585,39 @@ Why no encrypted channel for `/sms/*`: see
   Encoder repeats the last picture after 0.5 s (sharpens after a scroll); mirror mode ends the stream when the phone rotates (the tablet
   reconnects). Tablet decoder shows only the newest ready picture.
 
-## The keeper (2026-12-09, NOT RUN ON A DEVICE)
+## The phone lets go when the tablet is gone: StreamGuard (2026-12-09 twenty-second round, NOT RUN ON A DEVICE)
 
-Why: the user's phone app stopped answering (connection refused on 8765, Bluetooth gone with it, the hotspot still up) and nothing could start it
-again without touching the phone. The keeper is a helper that outlives the app and can start it for the tablet over the hotspot alone.
-- `KeeperHelper` (run by `ShellMain keeper TOKENS PKG` as the shell user, started with `setsid ... &` by `KeeperPhone.ensure` so it is not the
-  app's child): listens on port 8766 (`KeeperRules.PORT`). One line in (`LMK <token> <ping|restart|restart-force>`), one line out (OK/ERR).
-  `restart`: if 127.0.0.1:8765 accepts it says so; if the app was stopped on purpose (`paused`) it refuses unless `restart-force`; else
-  `cmd activity start-foreground-service -n pkg/.SenderService` (`Menus.serviceStartCommand`), wait 8 s; if still down,
-  `am start -n pkg/.MainActivity --ez lm_start true` (`Menus.activityStartCommand`, MainActivity starts the service and goes back), wait 12 s.
-  From the phone's loopback address only: `local quit|paused|resumed|ping`. Tokens are the phone's trusted tablet tokens (command line).
-- `KeeperPhone` (phone app): `ensure` at service start and after pairing (replaces a keeper whose `sig=` differs: tokens or `KeeperRules.VERSION`);
-  `tell("paused")` in `SenderService.onDestroy` (a crash or kill does not come there, so the keeper then restarts by itself on request).
-  Status field `keeper` = on/off.
-- `KeeperClient` (tablet): Settings > "If LinkMeter stops on the phone": Check, Restart now (force), toggle "Start it again by itself".
-  Automatic: `Call.reach` Wifi route, when a connect is REFUSED (`Client.refused`) and the phone answered in the last 5 minutes, at most once a
-  minute (`KeeperRules.autoRestart`), then a notification with the result. Bluetooth comes back by itself, `BtServer.start` runs at service start.
-- Unknown until a device runs it: that Shizuku does not kill the detached keeper with the app, that Android lets the shell start the foreground
-  service (else the second step), that the phone's firewall lets the tablet reach 8766. Needs Shizuku, and a LinkMeter start since the phone booted.
-- Test: `tools/test/KeeperRulesTest.java`.
+Why (field report: the phone, put to rest by the Launcher's "pocket return" with ~20% battery, was dead in the morning): a video, sound or touch
+connection of the tablet was believed to last "while the tablet is there", but nothing noticed when the tablet was NOT there (its Wi-Fi switched off
+by pocket return, airplane mode, a crash): the phone's threads read with no time limit (`SO_TIMEOUT 0`, no keep-alive), so the connection stayed
+"open" for ever and with it the dimmed SCREEN wake lock (acquired for 6 hours), the panel held off, the app running on its own display, the changed
+location and text size, `RemoteProfile`'s long screen timeout (it waits for `Screen.openStreams() == 0`). Nothing was left to let the phone sleep.
+- `GuardRules` (pure, `GuardRulesTest`, with mutation checks): `LEASE_MS` 4 min (no sign of the tablet at all), `TICK_MS` 20 s, `LOCK_MS` 90 s;
+  `tick(streams, idleMs)` = END / RENEW / CLOSE_ALL; `panelMayBeSwitchedOn(displayState)`.
+- `Presence` (phone): the tablet's last sign of life: `Api.handle` (every request that passed the pairing check, hotspot or Bluetooth),
+  `RemoteProfile.seen()`, every line on the touch connection, the end of a video.
+- `StreamGuard` (phone): `/screen/video`, `/screen/audio` and `/screen/ctl` register their socket (`open`/`close` in `Screen.serve`). (1) TCP keep-alive
+  (idle 20 s, 3 probes 10 s apart) and `TCP_USER_TIMEOUT` 45 s are set on the socket (`Os.setsockoptInt` through `ParcelFileDescriptor.fromSocket`;
+  Linux numbers 4, 5, 6, 18): the kernel fails a blocked read or write of a vanished tablet within about a minute. (2) A watcher thread that exists only
+  while a connection is open looks every 20 s and, when `Presence` is older than 4 minutes, closes every connection (each stream's own `finally` then
+  runs: `AppDark.stop`, `AppSession.end`, `Awake.workDone`, the helper process is destroyed, the virtual display and the app on it are removed).
+  (3) The video's dimmed screen lock is `StreamGuard.holdScreen`: a 90 s lease the watcher renews only while a stream is open and the tablet is heard;
+  `release` in the video's `finally`. (4) `Actions.perform` for `hotspot_off`, `hotspot_off_deep` and `standby` calls `StreamGuard.releaseAll()` first
+  (the tablet is putting the phone to rest and its own Wi-Fi is about to go off without closing anything). Tablet: `AppStream.beat` asks
+  `/screen/state` once a minute while its picture runs (the touch connection's "p" line does the same; the Screen tab's state poll too).
+- `AppDark` no longer holds any wake lock after a video (it used to hold `SCREEN_DIM_WAKE_LOCK` for 40 minutes). `PanelPower.on()` (used by the
+  panel-hold helper's restore, its shutdown hook and `ShellMain panel on`) switches the panel on ONLY when Android's display state is on
+  (`DisplayManagerGlobal.getDisplayInfo(0).state`): a phone that fell asleep while the panel was held off is not lit again from outside.
+- The phone's status has `holds` (always present): what LinkMeter keeps on the phone for the tablet ("2 open video/sound/touch connection(s), 1 screen
+  lock(s) kept awake; the panel is held off; text size changed"), "" = nothing, the phone can sleep. The tablet's Phone tab shows it under "Last update
+  on the phone" as "LinkMeter holds nothing on the phone: it can sleep." or "LinkMeter is holding on the phone: ...".
+- REMOVED in the same round: the keeper (a shell process on port 8766 that restarted the app for the tablet; its classes, the Settings card, the
+  tablet's automatic restart, `ShellMain keeper`, `Menus` start commands, `MainActivity` `lm_start`; `KeeperGone.stopOld` tells a keeper process
+  that an older version left running to quit, once per service start, one refused loopback connect when there is none) and the Screen tab's 5 GHz
+  swap (`BandSwap`, `BandRules`, `/screen/band`, the option; `BandLeftover.undoOnce` puts back a band that an older version left swapped, once).
+  `hotspot-band`, `hotspot-info`, `hotspot-restart` and the Phone tab's band chooser are older and stay.
+- Not known until a device runs it: that the kernel accepts the keep-alive numbers on every socket here (the watcher does not depend on them), that
+  closing the stream really removes the app's display on this phone, how the phone behaves after a real pocket return with an app shown.
 
 ## Run app: PIN, wake, sizing (2026-12-09 fifteenth round, NOT RUN ON A DEVICE)
 

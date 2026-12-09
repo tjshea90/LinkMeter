@@ -38,6 +38,22 @@ final class AppSession {
         return status;
     }
 
+    /** "" when the phone's settings are as the user left them, else which ones this app changed for an app shown on the tablet. */
+    static String holding(Context c) {
+        SharedPreferences p = prefs(c);
+        StringBuilder sb = new StringBuilder();
+        if (p.getBoolean("fontOn", false)) {
+            sb.append("text size changed");
+        }
+        if (p.getBoolean("densityOn", false)) {
+            sb.append(sb.length() > 0 ? ", " : "").append("screen density changed");
+        }
+        if (p.getBoolean("locSet", false)) {
+            sb.append(sb.length() > 0 ? ", " : "").append("location switched");
+        }
+        return sb.toString();
+    }
+
     /** Before the app's display is made: density (dpi > 0) and location (loc). Blocks for a second or two. Pair with {@link #end}. */
     static void begin(Context c, int dpi, boolean loc, int fontPct) {
         appCtx = c.getApplicationContext();

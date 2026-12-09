@@ -55,7 +55,7 @@ final class Api {
             Eco.touch(c, r.peer.isSiteLocalAddress());
         }
         if (phone) {
-            AppDark.touch(); // the panel stays off while the tablet is still using the phone (AppDark.PANEL_GRACE_MS)
+            Presence.touch(); // the tablet is there: StreamGuard keeps its streams, AppDark keeps the panel off (AppDark.PANEL_GRACE_MS)
         }
         switch (r.path) {
             case "/s":

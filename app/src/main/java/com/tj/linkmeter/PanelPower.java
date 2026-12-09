@@ -32,6 +32,31 @@ final class PanelPower {
 
     private PanelPower() {}
 
+    /**
+     * Switches the panel back ON, but only if Android has the display on (see {@link GuardRules#panelMayBeSwitchedOn}). A phone that went to
+     * sleep while the panel was held off must stay dark: lighting it from here would leave it lit all night, since Android thinks it is off.
+     */
+    static String on() {
+        int st = displayState();
+        if (!GuardRules.panelMayBeSwitchedOn(st)) {
+            return "OK left as it is (the phone's screen is off: display state " + st + ")";
+        }
+        return set(true);
+    }
+
+    /** The display's state as Android believes it (Display.STATE_*), or 0 when it cannot be read. */
+    @SuppressLint("PrivateApi")
+    private static int displayState() {
+        try {
+            Class<?> g = Class.forName("android.hardware.display.DisplayManagerGlobal");
+            Object inst = g.getMethod("getInstance").invoke(null);
+            Object info = g.getMethod("getDisplayInfo", int.class).invoke(inst, 0);
+            return info.getClass().getField("state").getInt(info);
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
     /** "OK how" or "ERR why". */
     static String set(boolean on) {
         StringBuilder why = new StringBuilder();
@@ -64,7 +89,7 @@ final class PanelPower {
         if (!first.startsWith("OK")) {
             return first;
         }
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> set(true)));
+        Runtime.getRuntime().addShutdownHook(new Thread(PanelPower::on));
         try {
             java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(System.in));
             String line;
@@ -80,7 +105,7 @@ final class PanelPower {
         } catch (java.io.IOException ignored) {
             // the input is gone: same as the end of it
         }
-        return set(true).replaceFirst("^OK", "OK restored:");
+        return on().replaceFirst("^OK", "OK restored:");
     }
 
     private static String describe(Throwable t) {

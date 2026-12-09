@@ -343,3 +343,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-09T04:31:21Z Hotspot stuck on 5 GHz after the Screen tab: the phone put 2.4 GHz back only when the tablet was silent, which never happens; now after 3 min without Screen tab / Run app use
 - 2026-12-09T04:50:36Z Run app goes blurry after a few minutes: BitrateGovernor ratcheted the bitrate down on ordinary hotspot jitter and recovered slowly; now only clusters of slow writes count, gentler cuts, floor a third, faster recovery
 - 2026-12-09T17:31:04Z WORK IN PROGRESS (not finished, not built): wip: battery review step 1+2: 5 GHz band swap and keeper removed (builds); stream liveness/wake-lock fix is next
+- 2026-12-09T17:41:20Z battery: phone no longer holds on for a vanished tablet (StreamGuard: keep-alive, 4 min lease, leased screen lock, release on rest); 5 GHz band swap and keeper removed; status shows what the phone holds

@@ -53,6 +53,7 @@ final class Status {
             if (!crash.isEmpty()) {
                 o.put("crash", crash);
             }
+            o.put("holds", holds(c)); // always present (also when empty), so the tablet can tell "nothing held" from an older phone app
             String hlog = HotspotJournal.text(c, 6);
             if (!hlog.isEmpty()) {
                 o.put("hlog", hlog);
@@ -282,5 +283,16 @@ final class Status {
             default:
                 return "other";
         }
+    }
+
+    /** Everything LinkMeter keeps on the phone for the tablet, in words; "" when nothing: then the phone can sleep. */
+    private static String holds(Context c) {
+        StringBuilder sb = new StringBuilder();
+        for (String part : new String[] {StreamGuard.holding(), AppDark.holding(c), AppSession.holding(c)}) {
+            if (!part.isEmpty()) {
+                sb.append(sb.length() > 0 ? "; " : "").append(part);
+            }
+        }
+        return sb.toString();
     }
 }

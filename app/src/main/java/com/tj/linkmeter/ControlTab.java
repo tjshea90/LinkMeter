@@ -581,6 +581,10 @@ final class ControlTab extends Tab {
         fAirplane.set(PhoneTabRules.switchFact(air), reachable && air != null ? Ui.FG : Ui.DIM);
     }
 
+    private static boolean both0(String upd, String crash, String hlog) {
+        return upd.isEmpty() && crash.isEmpty() && hlog.isEmpty();
+    }
+
     private void paintApp() {
         fOwn.set(ownVersion(), Ui.FG);
         long phoneCode = lastPhone == null ? -1 : lastPhone.optLong("vc", -1);
@@ -588,8 +592,12 @@ final class ControlTab extends Tab {
         String upd = lastPhone == null ? "" : lastPhone.optString("upd", "");
         String crash = lastPhone == null ? "" : lastPhone.optString("crash", "");
         String hlog = lastPhone == null ? "" : lastPhone.optString("hlog", "");
+        String holds = lastPhone == null || !lastPhone.has("holds") ? null : lastPhone.optString("holds", "");
+        String holdLine = holds == null ? "" : holds.isEmpty() ? "LinkMeter holds nothing on the phone: it can sleep."
+                : "LinkMeter is holding on the phone: " + holds + ".";
         String both = (upd.isEmpty() ? "" : "Last update on the phone: " + upd) + (upd.isEmpty() || crash.isEmpty() ? "" : "\n") + crash
-                + (hlog.isEmpty() ? "" : (upd.isEmpty() && crash.isEmpty() ? "" : "\n") + "Hotspot changes (newest last):\n" + hlog);
+                + (hlog.isEmpty() ? "" : (upd.isEmpty() && crash.isEmpty() ? "" : "\n") + "Hotspot changes (newest last):\n" + hlog)
+                + (holdLine.isEmpty() ? "" : (both0(upd, crash, hlog) ? "" : "\n") + holdLine);
         tLastUpdate.setText(both);
         tLastUpdate.setVisibility(both.isEmpty() ? View.GONE : View.VISIBLE);
         String blocked = PhoneTabRules.updateBlocked(reachable, overBluetooth());

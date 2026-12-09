@@ -126,18 +126,15 @@ final class Screen {
                     break;
                 case "/screen/video": {
                     OPEN.incrementAndGet();
+                    // From here on the phone checks this connection itself and ends it if the tablet vanishes (StreamGuard, GuardRules).
+                    StreamGuard.open(r.sock);
                     // While the picture of an app, or of the phone's screen with its panel off, is being sent, the phone must not fall asleep
-                    // (an app on a display of its own stops with it, and a sleeping phone shows nothing). The dimmed screen lock does that; it
-                    // is let go when the video ends, and the screen/panel is put back by AppDark.stop.
+                    // (an app on a display of its own stops with it, and a sleeping phone shows nothing). The dimmed screen lock does that: it
+                    // is a short lease that the guard renews only while this stream is open and the tablet is heard, and it is let go when
+                    // the video ends, and the screen/panel is put back by AppDark.stop.
                     PowerManager.WakeLock screenLock = null;
                     if (!r.q("app").isEmpty() || "1".equals(r.q("panel"))) {
-                        try {
-                            screenLock = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "LinkMeter:app-display");
-                            screenLock.setReferenceCounted(false);
-                            screenLock.acquire(6 * 60 * 60 * 1000L); // never longer than six hours, whatever happens
-                        } catch (RuntimeException ignored) {
-                            screenLock = null;
-                        }
+                        screenLock = StreamGuard.holdScreen(c, "LinkMeter:app-display");
                     }
                     DARK_STARTED.set(Boolean.FALSE);
                     SESSION_BEGUN.set(Boolean.FALSE);
@@ -148,26 +145,29 @@ final class Screen {
                         DARK_STARTED.set(Boolean.FALSE);
                         AppSession.end(c, SESSION_BEGUN.get());
                         SESSION_BEGUN.set(Boolean.FALSE);
-                        if (screenLock != null && screenLock.isHeld()) {
-                            screenLock.release();
-                        }
+                        StreamGuard.release(screenLock);
+                        StreamGuard.close(r.sock);
                         OPEN.decrementAndGet();
                     }
                     break;
                 }
                 case "/screen/audio": // the phone's sound for an app shown on the tablet: AAC packets, see AudioHelper
                     OPEN.incrementAndGet();
+                    StreamGuard.open(r.sock);
                     try {
                         audio(c, r, out);
                     } finally {
+                        StreamGuard.close(r.sock);
                         OPEN.decrementAndGet();
                     }
                     break;
                 case "/screen/ctl":
                     OPEN.incrementAndGet();
+                    StreamGuard.open(r.sock);
                     try {
                         ctl(c, r, out);
                     } finally {
+                        StreamGuard.close(r.sock);
                         OPEN.decrementAndGet();
                     }
                     break;
@@ -554,6 +554,7 @@ final class Screen {
             BufferedReader br = new BufferedReader(new InputStreamReader(r.body, StandardCharsets.US_ASCII));
             String line;
             while ((line = br.readLine()) != null) {
+                Presence.touch(); // any line from the tablet, even one that is ignored, says it is still there
                 if (!CTL.matcher(line).matches()) {
                     continue;
                 }

@@ -33,6 +33,10 @@ echo "== Phone sound for apps (SoundRules: silence is not sent, late sound is dr
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/SoundRules.java tools/test/SoundRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.SoundRulesTest || fail=1
 
+echo "== The phone lets go when the tablet is gone (GuardRules: a stream and its wake lock lease end when the tablet has been silent, the panel is never switched on under a sleeping phone)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/GuardRules.java tools/test/GuardRulesTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.GuardRulesTest || fail=1
+
 echo "== Video bitrate on a weak link (BitrateGovernor: slow writes lower it quickly, calm seconds raise it slowly, within the chosen limit)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/BitrateGovernor.java tools/test/BitrateGovernorTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.BitrateGovernorTest || fail=1
