@@ -344,3 +344,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-09T04:50:36Z Run app goes blurry after a few minutes: BitrateGovernor ratcheted the bitrate down on ordinary hotspot jitter and recovered slowly; now only clusters of slow writes count, gentler cuts, floor a third, faster recovery
 - 2026-12-09T17:31:04Z WORK IN PROGRESS (not finished, not built): wip: battery review step 1+2: 5 GHz band swap and keeper removed (builds); stream liveness/wake-lock fix is next
 - 2026-12-09T17:41:20Z battery: phone no longer holds on for a vanished tablet (StreamGuard: keep-alive, 4 min lease, leased screen lock, release on rest); 5 GHz band swap and keeper removed; status shows what the phone holds
+- 2026-12-09T17:42:34Z battery review done: phone lets go of a vanished tablet (StreamGuard), 5 GHz band swap and keeper removed; release this round
