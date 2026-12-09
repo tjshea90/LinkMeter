@@ -22,6 +22,10 @@ java -cp "$out" com.tj.linkmeter.ScreenPaceTest || fail=1
 echo "== Phone video packets (PacketCutter: bytes are sent when the pipe goes quiet or a pile builds up, nothing lost, nothing polled)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/PacketCutter.java tools/test/PacketCutterTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.PacketCutterTest || fail=1
+echo "== Phone sound for apps (SoundRules: silence is not sent, late sound is dropped)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/SoundRules.java tools/test/SoundRulesTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.SoundRulesTest || fail=1
+
 echo "== Video bitrate on a weak link (BitrateGovernor: slow writes lower it quickly, calm seconds raise it slowly, within the chosen limit)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/BitrateGovernor.java tools/test/BitrateGovernorTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.BitrateGovernorTest || fail=1

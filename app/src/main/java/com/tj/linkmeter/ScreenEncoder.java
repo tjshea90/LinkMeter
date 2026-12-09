@@ -334,7 +334,7 @@ final class ScreenEncoder {
      * Some display calls ask ActivityThread for "the current application" (to learn the package name). A process started with
      * app_process has none, so one is made and given the shell's identity.
      */
-    private static void fillApplication(Context ctx) {
+    static void fillApplication(Context ctx) {
         try {
             Class<?> at = Class.forName("android.app.ActivityThread");
             Object thread = at.getMethod("currentActivityThread").invoke(null);

@@ -168,6 +168,15 @@ final class ScreenPrefs {
         Cfg.setBool(c, "auto5", v);
     }
 
+    /** Play the phone's sound on the tablet while an app is shown (PhoneSound). On by default: an app without its sound is half an app. */
+    boolean appSound() {
+        return Cfg.getBool(c, "appSound", true);
+    }
+
+    void setAppSound(boolean v) {
+        Cfg.setBool(c, "appSound", v);
+    }
+
     /** EXPERIMENTAL. While the phone's own screen is shared on the tablet: switch the phone's display panel off, the phone stays awake (scrcpy's "turn screen off"). */
     boolean mirrorPanelOff() {
         return Cfg.getBool(c, "mirrorPanelOff", false);

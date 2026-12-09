@@ -154,6 +154,14 @@ final class Screen {
                     }
                     break;
                 }
+                case "/screen/audio": // the phone's sound for an app shown on the tablet: AAC packets, see AudioHelper
+                    OPEN.incrementAndGet();
+                    try {
+                        audio(c, r, out);
+                    } finally {
+                        OPEN.decrementAndGet();
+                    }
+                    break;
                 case "/screen/ctl":
                     OPEN.incrementAndGet();
                     try {
@@ -786,6 +794,66 @@ final class Screen {
 
     /** The display an app shown to the tablet runs on (0 = none: touches go to the phone's own screen). */
     private static volatile int appDisplay;
+
+    /**
+     * The phone's sound as a stream: starts the shell helper (AudioHelper), checks that it opened the phone's audio output, then passes
+     * its bytes on as they come ([int32 length][AAC packet], the first one the codec configuration) until the tablet goes away.
+     */
+    private static void audio(Context c, Http.Req r, OutputStream out) throws IOException {
+        r.sock.setSoTimeout(0);
+        int kbps = (int) Math.max(32, Math.min(320, r.qLong("kbps", 128)));
+        final Process p = Priv.spawn(Cells.mainCommandExec(c, "audio " + kbps) + " 2>/data/local/tmp/linkmeter-audio.err");
+        try {
+            final java.io.InputStream in = p.getInputStream();
+            final String[] first = new String[1];
+            Thread rd = new Thread(() -> {
+                try {
+                    StringBuilder sb = new StringBuilder();
+                    int ch;
+                    while ((ch = in.read()) >= 0 && ch != '\n' && sb.length() < 400) {
+                        sb.append((char) ch);
+                    }
+                    first[0] = sb.toString();
+                } catch (IOException e) {
+                    first[0] = "ERR " + e.getMessage();
+                }
+            }, "linkmeter-audio-first");
+            rd.setDaemon(true);
+            rd.start();
+            try {
+                rd.join(12000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            String line = first[0] == null ? "" : first[0].trim();
+            if (!line.startsWith("LMAUDIO")) {
+                Http.err(out, 409, "The phone could not capture its sound: " + (line.isEmpty() ? "no answer in 12 seconds" : line.replaceFirst("^ERR\\s*", "")));
+                return;
+            }
+            Http.headOpen(out, "audio/aac", "X-Audio: " + line.substring(8).trim() + "\r\n");
+            out.flush();
+            Thread watch = new Thread(() -> {
+                try {
+                    while (r.body.read() >= 0) {
+                        // nothing is expected from the tablet
+                    }
+                } catch (IOException ignored) {
+                    // closed
+                }
+                p.destroy();
+            }, "linkmeter-audio-watch");
+            watch.setDaemon(true);
+            watch.start();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) >= 0) {
+                out.write(buf, 0, n);
+                out.flush(); // a sound packet waits for nobody
+            }
+        } finally {
+            p.destroy();
+        }
+    }
 
     /** Set by startDark on the thread that serves one video request; read by serve() when that request ends. */
     private static final ThreadLocal<Boolean> DARK_STARTED = new ThreadLocal<Boolean>() {

@@ -246,6 +246,10 @@ final class AdvancedPanel {
                 + "signal is strong, the phone moves its hotspot to 5 GHz (the Wi-Fi drops for about 20 seconds while it restarts), "
                 + "and puts it back to 2.4 GHz about three minutes after you leave. If 5 GHz turns out too weak here it goes back "
                 + "at once and does not try again for half an hour."), Ui.lp(c, 2));
+        col.addView(check("Sound from the phone while an app is shown", prefs.appSound(), prefs::setAppSound), Ui.lp(c, 8));
+        col.addView(note("The phone sends what it plays (AAC, 128 kbit/s) and the tablet plays it; the phone's own speaker is silent meanwhile "
+                + "(its notification sounds come to the tablet too). Silence sends nothing. If the sound does not start, a message says why. "
+                + "Applies the next time an app is opened; the app's side panel has a Sound button to switch it off and on at once."), Ui.lp(c, 2));
         col.addView(check("Switch the phone's screen panel off while its screen is shared (experimental)", prefs.mirrorPanelOff(), v -> {
             prefs.setMirrorPanelOff(v);
             dirtyVideo = true;

@@ -37,6 +37,7 @@ import java.util.function.IntPredicate;
  *   radio-on             make sure the radio is on
  *   nrdc-set on          allow the 5G leg (NR dual connectivity) again, for what an older version left switched off (see NrLeg)
  *   sleep [nodoze]       put the device to sleep through the power service (nodoze: skip the Always-On Display)
+ *   audio KBPS           capture what the phone plays (REMOTE_SUBMIX, as scrcpy does), encode it as AAC and write it to standard output (AudioHelper)
  *   panel-hold           the same "off", then keeps running: input "on" or its end (the app died) switches the panel on again
  *   panel on|off         switch only the display panel off or on, the phone stays awake (PanelPower, for apps shown on the tablet)
  *   bt-connect ADDR      connect a paired Bluetooth headset (every profile it has: calls and music), as the shell user, which may do what
@@ -90,6 +91,10 @@ public final class ShellMain {
         }
         if (a[0].startsWith("bt-")) {
             return bluetooth(a);
+        }
+        if (a[0].equals("audio")) {
+            AudioHelper.run(a); // writes the phone's sound to standard output and ends the process itself
+            return "ERR the audio ended";
         }
         if (a[0].equals("panel-hold")) {
             return PanelPower.hold(); // says OK once, keeps the panel off until its input ends or says "on" (scrcpy's CleanUp idea)

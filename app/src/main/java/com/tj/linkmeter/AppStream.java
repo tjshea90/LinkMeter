@@ -51,6 +51,9 @@ final class AppStream {
     /** Close and Apps end the app on the phone too; a pause or a lost link only ends the picture. */
     private boolean closeOnPhone;
     private boolean darkReported;
+    private PhoneSound sound;
+    private boolean soundMuted;
+    private int soundFails;
 
     private volatile boolean surfaceReady;
     private volatile boolean open;
@@ -211,6 +214,17 @@ final class AppStream {
         bar.addView(new BarButton(c, Icons.Kind.KEYBOARD, "Type", v -> {
             hidePanel();
             toggleTyping();
+        }));
+        bar.addView(new BarButton(c, Icons.Kind.VOL_UP, "Sound", v -> {
+            soundMuted = !soundMuted;
+            if (soundMuted) {
+                stopSound();
+            } else {
+                soundFails = 0;
+                startSound();
+            }
+            Toast.makeText(act, soundMuted ? "Sound off." : "Sound on.", Toast.LENGTH_SHORT).show();
+            pokePanel();
         }));
         bar.addView(new BarButton(c, Icons.Kind.POWER, "Phone screen on", v -> {
             phoneScreenOn();
@@ -380,6 +394,7 @@ final class AppStream {
                                 gotFrame = true;
                                 failures = 0;
                                 msg.setVisibility(View.GONE);
+                                startSound(); // once; a restart of the picture leaves the sound alone
                                 if (!darkReported && (prefs.appBlackScreen() || prefs.appPanelOff())) {
                                     darkReported = true; // once per app: say what the phone's black screen / panel off did
                                     act.ui.postDelayed(AppStream.this::reportDark, 6000);
@@ -434,6 +449,52 @@ final class AppStream {
                 startVideo();
             }
         }, 700);
+    }
+
+    /** The phone's sound (PhoneSound): started with the first picture, stopped with the app or a pause. A stream that breaks is tried again a few times. */
+    private void startSound() {
+        if (sound != null || soundMuted || !prefs.appSound() || !open || paused) {
+            return;
+        }
+        final String host = Net.phoneHost(act);
+        if (host.isEmpty()) {
+            return;
+        }
+        final PhoneSound[] me = new PhoneSound[1];
+        me[0] = new PhoneSound(host, Cfg.token(act), 128, new PhoneSound.Events() {
+            @Override
+            public void onPlaying() {
+                act.ui.post(() -> soundFails = 0);
+            }
+
+            @Override
+            public void onEnd(final String why) {
+                act.ui.post(() -> {
+                    if (sound != me[0]) {
+                        return; // a sound that was stopped on purpose
+                    }
+                    sound = null;
+                    if (!open || paused || soundMuted) {
+                        return;
+                    }
+                    if (++soundFails <= 3) {
+                        act.ui.postDelayed(AppStream.this::startSound, 1500);
+                    } else {
+                        Toast.makeText(act, "No sound from the phone: " + why, Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        });
+        sound = me[0];
+        me[0].start();
+    }
+
+    private void stopSound() {
+        PhoneSound s = sound;
+        sound = null;
+        if (s != null) {
+            s.stop();
+        }
     }
 
     private void stopVideo() {
@@ -571,6 +632,7 @@ final class AppStream {
             // the tablet's screen went elsewhere (Home, another app, the screen turning off): the video would only waste both batteries
             paused = true;
             stopVideo();
+            stopSound();
             CtlChannel cc = ctl;
             ctl = null;
             if (cc != null) {
@@ -606,6 +668,7 @@ final class AppStream {
         }
         act.ui.removeCallbacks(autoPause);
         stopVideo();
+        stopSound();
         CtlChannel cc = ctl;
         ctl = null;
         if (cc != null) {
