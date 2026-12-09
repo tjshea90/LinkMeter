@@ -126,14 +126,34 @@ final class Screen {
                 case "/screen/band": // ?want=5 (the hotspot to 5 GHz while the tab is open) or ?want=2 (back now)
                     Http.json(out, 200, "5".equals(r.q("want")) ? BandSwap.want5(c) : BandSwap.restoreNow(c));
                     break;
-                case "/screen/video":
+                case "/screen/video": {
                     OPEN.incrementAndGet();
+                    // While the picture of an app, or of the phone's screen with its panel off, is being sent, the phone must not fall asleep
+                    // (an app on a display of its own stops with it, and a sleeping phone shows nothing). The dimmed screen lock does that; it
+                    // is let go when the video ends, and the screen/panel is put back by AppDark.stop.
+                    PowerManager.WakeLock screenLock = null;
+                    if (!r.q("app").isEmpty() || "1".equals(r.q("panel"))) {
+                        try {
+                            screenLock = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "LinkMeter:app-display");
+                            screenLock.setReferenceCounted(false);
+                            screenLock.acquire(6 * 60 * 60 * 1000L); // never longer than six hours, whatever happens
+                        } catch (RuntimeException ignored) {
+                            screenLock = null;
+                        }
+                    }
+                    DARK_STARTED.set(Boolean.FALSE);
                     try {
                         video(c, r, out, pm);
                     } finally {
+                        AppDark.stop(c, DARK_STARTED.get());
+                        DARK_STARTED.set(Boolean.FALSE);
+                        if (screenLock != null && screenLock.isHeld()) {
+                            screenLock.release();
+                        }
                         OPEN.decrementAndGet();
                     }
                     break;
+                }
                 case "/screen/ctl":
                     OPEN.incrementAndGet();
                     try {
@@ -642,29 +662,10 @@ final class Screen {
         if (built != null) {
             cur.set(built.proc);
             appDisplay = appMode ? built.displayId : 0;
-            // An app on its own display stops if the phone goes to sleep (seen on the first test phone) or its screen times out: keep the
-            // phone's screen on, dimmed to the lowest level by the remote session, for as long as the app is shown.
-            PowerManager.WakeLock screenLock = null;
-            final boolean darkStarted = appMode && ("1".equals(r.q("dark")) || "1".equals(r.q("panel")));
-            if (darkStarted) {
-                AppDark.start(c, "1".equals(r.q("dark")), "1".equals(r.q("panel"))); // black screen and/or panel off, undone by AppDark.stop below
-            }
-            if (appMode) {
-                try {
-                    screenLock = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "LinkMeter:app-display");
-                    screenLock.setReferenceCounted(false);
-                    screenLock.acquire(6 * 60 * 60 * 1000L); // never longer than six hours, whatever happens
-                } catch (RuntimeException ignored) {
-                    screenLock = null;
-                }
-            }
+            startDark(c, r, appMode); // black screen and/or panel off, undone by AppDark.stop in serve()
             try {
                 pumpBuiltIn(c, appMode, built, out, r.sock, br, smart, gone);
             } finally {
-                if (screenLock != null && screenLock.isHeld()) {
-                    screenLock.release();
-                }
-                AppDark.stop(c, darkStarted);
                 Awake.workDone(built);
                 appDisplay = 0;
                 cur.set(null);
@@ -672,6 +673,7 @@ final class Screen {
             }
             return;
         }
+        startDark(c, r, appMode);
         try {
             while (!gone.get()) {
                 long started = SystemClock.elapsedRealtime();
@@ -784,6 +786,27 @@ final class Screen {
 
     /** The display an app shown to the tablet runs on (0 = none: touches go to the phone's own screen). */
     private static volatile int appDisplay;
+
+    /** Set by startDark on the thread that serves one video request; read by serve() when that request ends. */
+    private static final ThreadLocal<Boolean> DARK_STARTED = new ThreadLocal<Boolean>() {
+        @Override
+        protected Boolean initialValue() {
+            return Boolean.FALSE;
+        }
+    };
+
+    /**
+     * The phone's own screen while this video is sent: ?dark=1 (a black screen, apps only: on the phone's own shared screen it would be
+     * what the tablet sees) and ?panel=1 (the display panel off, the phone awake: for an app and for the shared phone screen alike).
+     */
+    private static void startDark(Context c, Http.Req r, boolean appMode) {
+        boolean dark = appMode && "1".equals(r.q("dark"));
+        boolean panel = "1".equals(r.q("panel"));
+        if ((dark || panel) && !DARK_STARTED.get()) {
+            DARK_STARTED.set(Boolean.TRUE);
+            AppDark.start(c, dark, panel);
+        }
+    }
 
     /**
      * Hands the built-in engine's pictures to the tablet. The engine already makes exactly one picture per packet, so nothing

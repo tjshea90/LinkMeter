@@ -139,6 +139,10 @@ final class ScreenEncoder {
             System.out.flush();
         }
 
+        if (mirror) {
+            watchRotation(); // the phone turned (or its size changed): end here so the tablet starts again with the new shape
+        }
+
         // commands from the phone app; the end of the input ends the stream
         final MediaCodec fc = codec;
         Thread cmd = new Thread(() -> {
@@ -226,6 +230,54 @@ final class ScreenEncoder {
         return null;
     }
 
+    /**
+     * scrcpy resets its capture when the display's size or rotation changes (DisplayMonitor), otherwise the picture is stretched. Here the
+     * picture size was chosen by the phone app from the shape the phone had when the video was asked for, so a change ends the stream and
+     * the tablet reconnects (it does that by itself after a stream that was working), which picks the new shape. Polled every two seconds
+     * (a display listener is unreliable on Android 14 and 15, scrcpy found); a phone that cannot be asked is simply not watched.
+     */
+    private static void watchRotation() {
+        final int[] first = displayShape();
+        if (first == null) {
+            return;
+        }
+        Thread t = new Thread(() -> {
+            while (true) {
+                try {
+                    Thread.sleep(2000);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                int[] now = displayShape();
+                if (now == null) {
+                    continue;
+                }
+                if (now[0] != first[0] || now[1] != first[1] || now[2] != first[2]) {
+                    System.exit(0);
+                }
+            }
+        }, "linkmeter-rotation");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** {width, height, rotation} of the phone's own display, or null when this phone does not say. */
+    private static int[] displayShape() {
+        try {
+            Class<?> g = Class.forName("android.hardware.display.DisplayManagerGlobal");
+            Object inst = g.getMethod("getInstance").invoke(null);
+            Object info = g.getMethod("getDisplayInfo", int.class).invoke(inst, 0);
+            if (info == null) {
+                return null;
+            }
+            Class<?> c = info.getClass();
+            return new int[] {c.getDeclaredField("logicalWidth").getInt(info), c.getDeclaredField("logicalHeight").getInt(info),
+                c.getDeclaredField("rotation").getInt(info)};
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     /** True when the picture already starts with an SPS or PPS (some encoders glue the header to each keyframe themselves). */
     static boolean startsWithParameterSet(byte[] b, int n) {
         int i = 0;
@@ -260,10 +312,13 @@ final class ScreenEncoder {
             if (fps > 0) {
                 f.setFloat("max-fps-to-encoder", fps);
             }
-            // a still screen produces no pictures at all: have the encoder repeat the last one now and then, so the stream is
-            // never silent for long (the first picture of a screen that does not change always comes out)
-            if (mirror) { // an app's own display needs none (the app draws first, and a still app costs nothing this way)
-                f.setLong("repeat-previous-frame-after", 1_000_000L);
+            // Like scrcpy: a still screen produces no pictures at all, and the last picture of a scroll stays as blurry as the
+            // constant bitrate made it. Have the encoder repeat the last picture after half a second (a few hundred bytes,
+            // better quality each time), so a screen that stops moving sharpens, and the stream is never silent for long.
+            // scrcpy repeats after 0.1 s; half a second costs the radio less.
+            f.setLong("repeat-previous-frame-after", 500_000L);
+            if (Build.VERSION.SDK_INT >= 24) {
+                f.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED); // what scrcpy asks for: the decoder never has to guess
             }
         }
         return f;

@@ -127,6 +127,9 @@ final class ScreenTab extends Tab {
     /** The hotspot is being moved to another band: no video until the link is back. */
     private boolean bandBusy;
     private String bandText = "not used yet";
+    /** What the phone said about switching its panel off for this video ("" = not asked / not used). */
+    private String panelText = "";
+    private boolean panelAsked;
     /** No new try of 5 GHz before this time (elapsed realtime), after a failure or a signal that was too weak. */
     private static long bandBlockedUntil;
     private String ctlText = "not connected yet";
@@ -907,7 +910,9 @@ final class ScreenTab extends Tab {
         stillSeq = -1;
         final int gen = ++videoGen;
         String q = "w=" + prefs.vidWidth() + "&br=" + (prefs.vidKbps() * 1000L) + "&fps=" + prefs.vidFps()
-                + "&eng=" + (prefs.builtInEngine() ? 1 : 0) + "&smart=" + (prefs.smartBitrate() ? 1 : 0);
+                + "&eng=" + (prefs.builtInEngine() ? 1 : 0) + "&smart=" + (prefs.smartBitrate() ? 1 : 0)
+                + (prefs.mirrorPanelOff() ? "&panel=1" : ""); // the phone's own panel off while its screen is shared (experimental)
+        panelAsked = false;
         boolean tune = prefs.lowDelay() == 1 || (prefs.lowDelay() == 0 && !tuneOff);
         setStatus("Starting video…");
         video = new VideoStream(host, Cfg.token(act), q, vid.getHolder().getSurface(), prefs.decoder(), tune,
@@ -940,6 +945,10 @@ final class ScreenTab extends Tab {
                                 failures = 0;
                                 note.setVisibility(View.GONE);
                                 paintLive();
+                                if (prefs.mirrorPanelOff() && !panelAsked) {
+                                    panelAsked = true; // once per video: say whether the phone's panel really went off
+                                    act.ui.postDelayed(() -> askPanel(gen), 6000);
+                                }
                             }
                         });
                     }
@@ -1014,6 +1023,20 @@ final class ScreenTab extends Tab {
                 });
         video.start();
         act.ui.postDelayed(() -> noPictureCheck(gen, false), 8000);
+    }
+
+    /** Asks the phone what it did with "panel off" for this video, for the Information box and a short message. */
+    private void askPanel(final int gen) {
+        if (gen != videoGen || !shown) {
+            return;
+        }
+        Call.runOverHotspot(act, "GET", "/screen/appdark", 15000, (ok, text, json) -> {
+            String s = json == null ? "" : json.optString("s");
+            panelText = ok ? (s.isEmpty() ? "no answer yet" : s) : "the phone did not answer: " + text;
+            if (ok && !s.isEmpty()) {
+                Toast.makeText(act, "Phone: " + s, Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     private void videoEnded(int gen, String why, boolean screenOff) {
@@ -1817,6 +1840,7 @@ final class ScreenTab extends Tab {
                 .append(prefs.vidFps() == 0 ? "no frame-rate cap" : "at most " + prefs.vidFps() + " fps").append(", smart bitrate ")
                 .append(prefs.smartBitrate() ? "on" : "off").append(")\n");
         sb.append("5 GHz while this tab is open: ").append(bandText).append("\n");
+        sb.append("Phone panel off while sharing: ").append(!prefs.mirrorPanelOff() ? "off (Options)" : panelText.isEmpty() ? "asked for, no answer yet" : panelText).append("\n");
         sb.append("Low-delay tuning: ").append(ScreenPrefs.FIX_NAMES[prefs.lowDelay()])
                 .append(tuneOff ? " (switched off for this visit because the decoder showed nothing)" : "").append('\n');
         sb.append(diagText.isEmpty() ? "Stream: not started yet" : diagText).append('\n');

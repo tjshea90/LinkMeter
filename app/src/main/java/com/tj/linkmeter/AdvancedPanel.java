@@ -246,6 +246,14 @@ final class AdvancedPanel {
                 + "signal is strong, the phone moves its hotspot to 5 GHz (the Wi-Fi drops for about 20 seconds while it restarts), "
                 + "and puts it back to 2.4 GHz about three minutes after you leave. If 5 GHz turns out too weak here it goes back "
                 + "at once and does not try again for half an hour."), Ui.lp(c, 2));
+        col.addView(check("Switch the phone's screen panel off while its screen is shared (experimental)", prefs.mirrorPanelOff(), v -> {
+            prefs.setMirrorPanelOff(v);
+            dirtyVideo = true;
+        }), Ui.lp(c, 8));
+        col.addView(note("Shares the phone's own screen with the phone's display switched off (what scrcpy's \"turn screen off\" does): "
+                + "the phone stays awake and unlocked, you see and use it here, and its screen is dark and uses less power. Applies at "
+                + "the next start of the video. The panel is switched back on when you leave this tab, when LinkMeter starts, on any "
+                + "Wake, and if the phone loses LinkMeter. Not every phone allows it: the Information box says what happened."), Ui.lp(c, 2));
         col.addView(check("Black screen on the phone while an app is shown", prefs.appBlackScreen(), prefs::setAppBlackScreen), Ui.lp(c, 8));
         col.addView(note("The app runs on a display of its own, so the phone's own screen is free. This shows pure black at the lowest "
                 + "brightness there (nearly no power on an OLED screen) and keeps the phone awake, which the app needs. Double-tap the "

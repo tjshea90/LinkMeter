@@ -577,3 +577,10 @@ Why no encrypted channel for `/sms/*`: see
   power-off 0`), the device stays awake. `AppDark` keeps the off state in SharedPreferences `appdark` and restores: 3 s after the last app video ends,
   at app start (`recover`, retried for 5 min), on any Wake (`Screen.powerNow`), and `GET /screen/appdark?restore=1` (tablet side-panel button "Phone
   screen on"). `GET /screen/appdark` = `{"s":status,"black":bool}`.
+- scrcpy round (2026-12-09): `PanelPower` follows scrcpy's `Device.setDisplayPower` (all physical displays; DisplayControl via
+  `com.android.internal.os.ClassLoaderFactory` + `SYSTEMSERVERCLASSPATH` on Android 14+; Honor/Android 14 built-in display only; no Android 15
+  `requestDisplayPower`). `panel-hold` = scrcpy's CleanUp: stays alive, switches the panel on when its stdin ends. `Screen.serve` holds the
+  dimmed screen lock for any `app=` or `panel=1` video and calls `AppDark.stop` in its `finally`. `panel=1` also works for the phone's own shared
+  screen (the Screen tab option "Switch the phone's screen panel off while its screen is shared"); `dark=1` (black screen) is for apps only.
+  Encoder repeats the last picture after 0.5 s (sharpens after a scroll); mirror mode ends the stream when the phone rotates (the tablet
+  reconnects). Tablet decoder shows only the newest ready picture.

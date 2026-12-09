@@ -11,6 +11,8 @@ import java.io.IOException;
  * options, each chosen on the tablet and sent with the video request:
  * - black screen ({@link BlackoutActivity}): the phone stays awake, shows pure black at the lowest brightness;
  * - panel off ({@link PanelPower}): the phone stays awake but the display panel itself is switched off, like scrcpy's "turn screen off".
+ *   Works for an app on a display of its own AND for the phone's own screen shared on the tablet (the picture is made from what the
+ *   phone composes, whatever the panel does). A helper process holds it: if this app dies, the helper's input ends and it switches the panel on.
  * Both are undone by {@link #stop} a few seconds after the last video of an app ends (a restart of the video does not make the screen
  * blink), by {@link #recover} when the app starts, and by any Wake request ({@link #panelOnIfWeSwitchedItOff}). The panel is written down
  * as switched off BEFORE it is, so a cut-off can still be undone.
@@ -23,6 +25,8 @@ final class AppDark {
     private static int users;
     private static volatile Context appCtx;
     private static volatile String status = "";
+    /** The "panel-hold" helper while the panel is off; its input ending (this app dying) switches the panel back on. Guarded by WORK. */
+    private static Process holder;
 
     private AppDark() {}
 
@@ -95,20 +99,7 @@ final class AppDark {
                 if (s.length() > 0) {
                     s.append("; ");
                 }
-                try {
-                    prefs(c).edit().putBoolean("panelOff", true).commit(); // written down first: a cut-off must still be undoable
-                    Priv.Result r = Priv.run(Cells.mainCommandExec(c, "panel off"), 25);
-                    String out = r.out.trim();
-                    if (out.startsWith("OK")) {
-                        s.append("panel off (").append(out.substring(2).trim()).append(")");
-                    } else {
-                        prefs(c).edit().putBoolean("panelOff", false).commit();
-                        s.append("panel off failed: ").append(out.isEmpty() ? "no answer" : out.replaceFirst("^ERR\\s*", ""));
-                    }
-                } catch (IOException e) {
-                    prefs(c).edit().putBoolean("panelOff", false).commit();
-                    s.append("panel off failed: ").append(e.getMessage());
-                }
+                s.append(panelOffLocked(c));
             }
             status = s.toString();
         }
@@ -131,11 +122,69 @@ final class AppDark {
         }
     }
 
+    /** Switches the panel off with a helper that stays (and puts the panel back by itself when it loses its input). What happened, for the status. */
+    private static String panelOffLocked(Context c) {
+        if (holder != null && holder.isAlive()) {
+            return "panel off (already)";
+        }
+        try {
+            prefs(c).edit().putBoolean("panelOff", true).commit(); // written down first: a cut-off must still be undoable
+            final Process p = Priv.spawn(Cells.mainCommandExec(c, "panel-hold") + " 2>&1");
+            final String[] first = new String[1];
+            Thread rd = new Thread(() -> {
+                try {
+                    first[0] = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream())).readLine();
+                } catch (IOException e) {
+                    first[0] = "ERR " + e.getMessage();
+                }
+            }, "linkmeter-panel-first");
+            rd.setDaemon(true);
+            rd.start();
+            try {
+                rd.join(25000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            String out = first[0] == null ? "" : first[0].trim();
+            if (out.startsWith("OK")) {
+                holder = p;
+                return "panel off (" + out.substring(2).trim() + ")";
+            }
+            p.destroy();
+            prefs(c).edit().putBoolean("panelOff", false).commit();
+            return "panel off failed: " + (out.isEmpty() ? "no answer in 25 seconds" : out.replaceFirst("^ERR\\s*", ""));
+        } catch (IOException e) {
+            prefs(c).edit().putBoolean("panelOff", false).commit();
+            return "panel off failed: " + e.getMessage();
+        }
+    }
+
     private static void panelOnLocked(Context c) {
+        Process p = holder;
+        holder = null;
+        if (p != null) {
+            try {
+                p.getOutputStream().write("on\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                p.getOutputStream().flush();
+            } catch (IOException ignored) {
+                // it is gone already, which switched the panel on
+            }
+            long end = android.os.SystemClock.elapsedRealtime() + 6000;
+            while (p.isAlive() && android.os.SystemClock.elapsedRealtime() < end) {
+                try {
+                    Thread.sleep(50);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+            p.destroy();
+        }
         if (!prefs(c).getBoolean("panelOff", false)) {
             return;
         }
         try {
+            // the helper is gone (or never ran): switch on once more by itself, whatever state the panel is in
             Priv.Result r = Priv.run(Cells.mainCommandExec(c, "panel on"), 25);
             if (r.out.trim().startsWith("OK")) {
                 prefs(c).edit().putBoolean("panelOff", false).commit();

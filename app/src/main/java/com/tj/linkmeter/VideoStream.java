@@ -368,6 +368,12 @@ final class VideoStream {
             try {
                 int i = dec.dequeueOutputBuffer(info, 20000);
                 if (i >= 0) {
+                    // Like scrcpy's frame buffer: when the decoder is behind and several pictures are ready, only the newest is
+                    // shown; the older ones are dropped instead of being shown one after the other late.
+                    for (int j = dec.dequeueOutputBuffer(info, 0); j >= 0; j = dec.dequeueOutputBuffer(info, 0)) {
+                        dec.releaseOutputBuffer(i, false);
+                        i = j;
+                    }
                     dec.releaseOutputBuffer(i, true);
                     frames.incrementAndGet();
                     if (!first) {

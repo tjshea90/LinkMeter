@@ -11,12 +11,19 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Runs in the shell helper (app_process, see ShellMain, command "panel on|off"): switches only the phone's display PANEL off or on while
- * the phone itself stays awake, so an app on a display of its own keeps running. This is the way scrcpy's "turn screen off" works.
- * Two ways, the first that works wins, and the answer says which one it was:
- * 1. SurfaceControl.setDisplayPowerMode on every physical display (the display tokens come from DisplayControl on Android 14 and later,
- *    from SurfaceControl before);
- * 2. the system's own shell command "cmd display power-off 0" / "power-on 0" (Android 14 and later).
+ * Runs in the shell helper (app_process, see ShellMain, commands "panel on|off" and "panel-hold"): switches only the phone's display PANEL
+ * off or on while the phone itself stays awake, so what runs on the phone (the shared screen, an app on a display of its own) keeps
+ * running. This is the way scrcpy's "turn screen off" works (read from scrcpy's Device.setDisplayPower, SurfaceControl, DisplayControl,
+ * Controller and CleanUp):
+ * - every physical display gets SurfaceControl.setDisplayPowerMode (a foldable has two); Android 10 and later list them
+ *   (getPhysicalDisplayIds + getPhysicalDisplayToken, on Android 14 and later in DisplayControl when SurfaceControl no longer has them),
+ *   older Android has the one built-in display; a Honor phone on Android 14 is given the built-in display only (scrcpy's workaround);
+ * - Android 14 and later keep the display tokens in the system server's classes: a class loader is made over SYSTEMSERVERCLASSPATH with
+ *   com.android.internal.os.ClassLoaderFactory and libandroid_servers is loaded for DisplayControl;
+ * - Android 15's own "requestDisplayPower" is NOT used (scrcpy found it does not work as expected);
+ * - "panel-hold" is scrcpy's CleanUp idea: the helper keeps running with its input open, and when the input ends (the app was killed, the
+ *   phone lost Shizuku, anything) or says "on", it switches the panel back on. It also does that when it is terminated.
+ * Last resort when SurfaceControl will not do: the system's own "cmd display power-off|power-on 0" (Android 14 and later).
  * Not tried on a real phone when written; every failure is described in the answer so the tablet can show it.
  */
 final class PanelPower {
@@ -46,6 +53,36 @@ final class PanelPower {
         return "ERR " + why;
     }
 
+    /**
+     * The helper that keeps the panel off: says "OK ..." (or "ERR ...") once, then waits. "on" or the end of its input switches the panel
+     * on again and ends it; "off" switches it off again (a power key press can turn it on).
+     */
+    static String hold() {
+        final String first = set(false);
+        System.out.println(first);
+        System.out.flush();
+        if (!first.startsWith("OK")) {
+            return first;
+        }
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> set(true)));
+        try {
+            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(System.in));
+            String line;
+            while ((line = r.readLine()) != null) {
+                line = line.trim();
+                if (line.equals("on")) {
+                    break;
+                }
+                if (line.equals("off")) {
+                    set(false);
+                }
+            }
+        } catch (java.io.IOException ignored) {
+            // the input is gone: same as the end of it
+        }
+        return set(true).replaceFirst("^OK", "OK restored:");
+    }
+
     private static String describe(Throwable t) {
         Throwable x = t;
         while (x.getCause() != null && x.getCause() != x) {
@@ -68,62 +105,85 @@ final class PanelPower {
         return tokens.size();
     }
 
-    private static List<IBinder> tokens(Class<?> sc) throws Exception {
-        List<Class<?>> holders = new ArrayList<>();
-        if (Build.VERSION.SDK_INT >= 34) {
-            try {
-                holders.add(displayControl());
-            } catch (Throwable ignored) {
-                // fall back to SurfaceControl itself
-            }
+    private static boolean has(Class<?> c, String name, Class<?>... args) {
+        try {
+            c.getMethod(name, args);
+            return true;
+        } catch (NoSuchMethodException e) {
+            return false;
         }
-        holders.add(sc);
+    }
+
+    private static List<IBinder> tokens(Class<?> sc) throws Exception {
+        boolean multi = Build.VERSION.SDK_INT >= 29;
+        if (multi && Build.VERSION.SDK_INT >= 34 && "honor".equalsIgnoreCase(Build.BRAND) && has(sc, "getInternalDisplayToken")) {
+            multi = false; // scrcpy: the list of displays misbehaves on a Honor with Android 14
+        }
+        List<IBinder> out = new ArrayList<>();
         Throwable last = null;
-        for (Class<?> h : holders) {
+        if (multi) {
+            // Android 14 moved the display list from SurfaceControl to DisplayControl
+            Class<?> holder = sc;
+            if (Build.VERSION.SDK_INT >= 34 && !has(sc, "getPhysicalDisplayIds")) {
+                holder = displayControl();
+            }
             try {
-                long[] ids = (long[]) h.getMethod("getPhysicalDisplayIds").invoke(null);
-                Method tok = h.getMethod("getPhysicalDisplayToken", long.class);
-                List<IBinder> out = new ArrayList<>();
+                long[] ids = (long[]) holder.getMethod("getPhysicalDisplayIds").invoke(null);
+                Method tok = holder.getMethod("getPhysicalDisplayToken", long.class);
                 for (long id : ids) {
                     IBinder t = (IBinder) tok.invoke(null, Long.valueOf(id));
                     if (t != null) {
                         out.add(t);
                     }
                 }
-                if (!out.isEmpty()) {
-                    return out;
-                }
-            } catch (Throwable t) {
-                last = t;
-            }
-            try {
-                IBinder t = (IBinder) h.getMethod("getInternalDisplayToken").invoke(null);
-                if (t != null) {
-                    List<IBinder> out = new ArrayList<>();
-                    out.add(t);
-                    return out;
-                }
             } catch (Throwable t) {
                 last = t;
             }
         }
-        throw last instanceof Exception ? (Exception) last : new IllegalStateException("no display token");
+        if (out.isEmpty()) {
+            // the one built-in display (older Android, or the display list gave nothing)
+            try {
+                IBinder t = Build.VERSION.SDK_INT < 29 ? (IBinder) sc.getMethod("getBuiltInDisplay", int.class).invoke(null, 0)
+                        : (IBinder) sc.getMethod("getInternalDisplayToken").invoke(null);
+                if (t != null) {
+                    out.add(t);
+                }
+            } catch (Throwable t) {
+                last = last == null ? t : last;
+            }
+        }
+        if (out.isEmpty() && last != null) {
+            throw last instanceof Exception ? (Exception) last : new IllegalStateException(describe(last));
+        }
+        return out;
     }
 
-    /** Android 14 and later keep the display tokens in a class of the system server's jar (the way scrcpy gets at them). */
+    /** Android 14 and later keep the display tokens in a class of the system server (the way scrcpy gets at them). */
     @SuppressLint("BlockedPrivateApi") // runs in the shell helper, where hidden-API checks do not apply
     private static Class<?> displayControl() throws Exception {
-        Class<?> factory = Class.forName("android.app.ClassLoaderFactory");
-        Method create = factory.getDeclaredMethod("createClassLoader", String.class, String.class, String.class, ClassLoader.class,
-                int.class, boolean.class, String.class);
-        create.setAccessible(true);
-        ClassLoader loader = (ClassLoader) create.invoke(null, "/system/framework/services.jar", null, null,
-                ClassLoader.getSystemClassLoader(), 0, true, null);
-        Class<?> dc = loader.loadClass("com.android.server.display.DisplayControl");
-        Method load = Runtime.class.getDeclaredMethod("loadLibrary0", Class.class, String.class);
-        load.setAccessible(true);
-        load.invoke(Runtime.getRuntime(), dc, "android_servers");
-        return dc;
+        Throwable first = null;
+        String[][] tries = {{"com.android.internal.os.ClassLoaderFactory", System.getenv("SYSTEMSERVERCLASSPATH")},
+            {"android.app.ClassLoaderFactory", "/system/framework/services.jar"}};
+        for (String[] t : tries) {
+            try {
+                if (t[1] == null || t[1].isEmpty()) {
+                    continue;
+                }
+                Class<?> factory = Class.forName(t[0]);
+                Method create = factory.getDeclaredMethod("createClassLoader", String.class, String.class, String.class, ClassLoader.class,
+                        int.class, boolean.class, String.class);
+                create.setAccessible(true);
+                ClassLoader loader = (ClassLoader) create.invoke(null, t[1], null, null, ClassLoader.getSystemClassLoader(), 0, true, null);
+                Class<?> dc = loader.loadClass("com.android.server.display.DisplayControl");
+                Method load = Runtime.class.getDeclaredMethod("loadLibrary0", Class.class, String.class);
+                load.setAccessible(true);
+                load.invoke(Runtime.getRuntime(), dc, "android_servers");
+                return dc;
+            } catch (Throwable e) {
+                first = first == null ? e : first;
+            }
+        }
+        throw first instanceof Exception ? (Exception) first : new IllegalStateException("DisplayControl not found");
     }
 
     /** null = it worked; else what the command said. */

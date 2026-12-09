@@ -168,6 +168,15 @@ final class ScreenPrefs {
         Cfg.setBool(c, "auto5", v);
     }
 
+    /** EXPERIMENTAL. While the phone's own screen is shared on the tablet: switch the phone's display panel off, the phone stays awake (scrcpy's "turn screen off"). */
+    boolean mirrorPanelOff() {
+        return Cfg.getBool(c, "mirrorPanelOff", false);
+    }
+
+    void setMirrorPanelOff(boolean v) {
+        Cfg.setBool(c, "mirrorPanelOff", v);
+    }
+
     /** While an app is shown on the tablet: show pure black at the lowest brightness on the phone's own screen (the phone stays awake). */
     boolean appBlackScreen() {
         return Cfg.getBool(c, "appDark", false);
