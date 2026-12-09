@@ -237,6 +237,7 @@ final class Api {
         }
         note(r, "pair accepted");
         Cfg.addTrusted(c, r.token);
+        KeeperPhone.ensure(c); // the safety net must know this tablet too
         if (r.peer != null) {
             Cfg.setTablet(c, r.peer.getHostAddress(), r.token);
         }

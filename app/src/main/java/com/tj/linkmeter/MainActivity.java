@@ -96,12 +96,28 @@ public class MainActivity extends Activity {
         FloatingPhone.lookAtAccess(this); // Accessibility is off by default: a service that is not on leaves nothing to switch off (A11yOffRules)
         render();
         fastFromTile(getIntent());
+        keeperStart(getIntent());
     }
 
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         fastFromTile(i);
+        keeperStart(i);
+    }
+
+    /**
+     * Opened by the phone's keeper (KeeperHelper) because Android would not start the service from the background: start it from here, where
+     * Android allows it, and go back to what was on the screen.
+     */
+    private void keeperStart(Intent i) {
+        if (i != null && i.getBooleanExtra("lm_start", false) && Cfg.PHONE.equals(Cfg.mode(this))) {
+            i.removeExtra("lm_start");
+            ui.post(() -> {
+                startService();
+                ui.postDelayed(() -> moveTaskToBack(true), 2500);
+            });
+        }
     }
 
     private void fastFromTile(Intent i) {

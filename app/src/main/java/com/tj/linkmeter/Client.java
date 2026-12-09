@@ -51,6 +51,16 @@ final class Client {
         return m.contains("EPERM") ? "Android blocked this app's network access (check its permissions in Settings > App info, or restart the tablet)" : m;
     }
 
+    /** The phone was reached but nothing listens (the app on it is not running), as opposed to no route or no network. */
+    static boolean refused(ConnectFailed e) {
+        Throwable c = e.getCause();
+        if (!(c instanceof java.net.ConnectException)) {
+            return false;
+        }
+        String m = String.valueOf(c.getMessage());
+        return !m.contains("EPERM") && !m.contains("ENETUNREACH") && !m.contains("EHOSTUNREACH");
+    }
+
     /** For tests only: talk to this port instead of {@link Http#PORT}. */
     static volatile int portOverride = 0;
 

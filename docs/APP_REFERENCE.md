@@ -584,3 +584,23 @@ Why no encrypted channel for `/sms/*`: see
   screen (the Screen tab option "Switch the phone's screen panel off while its screen is shared"); `dark=1` (black screen) is for apps only.
   Encoder repeats the last picture after 0.5 s (sharpens after a scroll); mirror mode ends the stream when the phone rotates (the tablet
   reconnects). Tablet decoder shows only the newest ready picture.
+
+## The keeper (2026-12-09, NOT RUN ON A DEVICE)
+
+Why: the user's phone app stopped answering (connection refused on 8765, Bluetooth gone with it, the hotspot still up) and nothing could start it
+again without touching the phone. The keeper is a helper that outlives the app and can start it for the tablet over the hotspot alone.
+- `KeeperHelper` (run by `ShellMain keeper TOKENS PKG` as the shell user, started with `setsid ... &` by `KeeperPhone.ensure` so it is not the
+  app's child): listens on port 8766 (`KeeperRules.PORT`). One line in (`LMK <token> <ping|restart|restart-force>`), one line out (OK/ERR).
+  `restart`: if 127.0.0.1:8765 accepts it says so; if the app was stopped on purpose (`paused`) it refuses unless `restart-force`; else
+  `cmd activity start-foreground-service -n pkg/.SenderService` (`Menus.serviceStartCommand`), wait 8 s; if still down,
+  `am start -n pkg/.MainActivity --ez lm_start true` (`Menus.activityStartCommand`, MainActivity starts the service and goes back), wait 12 s.
+  From the phone's loopback address only: `local quit|paused|resumed|ping`. Tokens are the phone's trusted tablet tokens (command line).
+- `KeeperPhone` (phone app): `ensure` at service start and after pairing (replaces a keeper whose `sig=` differs: tokens or `KeeperRules.VERSION`);
+  `tell("paused")` in `SenderService.onDestroy` (a crash or kill does not come there, so the keeper then restarts by itself on request).
+  Status field `keeper` = on/off.
+- `KeeperClient` (tablet): Settings > "If LinkMeter stops on the phone": Check, Restart now (force), toggle "Start it again by itself".
+  Automatic: `Call.reach` Wifi route, when a connect is REFUSED (`Client.refused`) and the phone answered in the last 5 minutes, at most once a
+  minute (`KeeperRules.autoRestart`), then a notification with the result. Bluetooth comes back by itself, `BtServer.start` runs at service start.
+- Unknown until a device runs it: that Shizuku does not kill the detached keeper with the app, that Android lets the shell start the foreground
+  service (else the second step), that the phone's firewall lets the tablet reach 8766. Needs Shizuku, and a LinkMeter start since the phone booted.
+- Test: `tools/test/KeeperRulesTest.java`.

@@ -38,8 +38,13 @@ final class Call {
                         throw new Client.ConnectFailed(new IOException("the tablet is not on the phone's hotspot"));
                     }
                     try {
-                        return Client.call(host, method, target, Cfg.token(app), 2500, readMs);
+                        Client.Resp r = Client.call(host, method, target, Cfg.token(app), 2500, readMs);
+                        KeeperClient.sawPhone();
+                        return r;
                     } catch (Client.ConnectFailed e) {
+                        if (Client.refused(e)) {
+                            KeeperClient.onRefused(app); // the phone is there and its app is not: the phone's keeper may start it again
+                        }
                         throw new Client.ConnectFailed(new IOException(Client.why(e))); // still "nothing was sent", in plainer words
                     }
                 }

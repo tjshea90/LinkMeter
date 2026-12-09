@@ -46,6 +46,16 @@ final class Menus {
         return MenuScan.started(r.out) ? null : firstLines(r.out);
     }
 
+    /** For the keeper (KeeperHelper, a process of the shell user): starts LinkMeter's own service again, by name. */
+    static String serviceStartCommand(String pkg) {
+        return "cmd activity start-foreground-service --user 0 -n '" + pkg.replaceAll("[^0-9A-Za-z._]", "") + "/.SenderService' 2>&1 | head -5";
+    }
+
+    /** For the keeper, when Android refused the service above: LinkMeter's own first screen, which starts the service (MainActivity, "lm_start"). */
+    static String activityStartCommand(String pkg) {
+        return "am start -n '" + pkg.replaceAll("[^0-9A-Za-z._]", "") + "/.MainActivity' --ez lm_start true 2>&1 | head -5";
+    }
+
     /** Opens LinkMeter's own black screen on the phone (BlackoutActivity; it closes at once unless AppDark asked for it). Null when it opened, else why not. */
     static String openBlackout(Context c) throws IOException {
         Priv.Result r = Priv.run("am start -n '" + c.getPackageName() + "/.BlackoutActivity' 2>&1 | head -8", 20);
