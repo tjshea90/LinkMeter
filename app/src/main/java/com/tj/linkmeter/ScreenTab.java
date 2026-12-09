@@ -618,6 +618,12 @@ final class ScreenTab extends Tab {
         if (bandBusy) {
             return;
         }
+        if (Cfg.fastWanted(act)) {
+            // Moving the hotspot's band restarts the hotspot: the tablet's Wi-Fi drops (twice: there and back) and Fast Wi-Fi goes down with it.
+            // Fast Wi-Fi is built for 2.4 GHz and must not be interrupted by a picture setting.
+            bandText = "not moved: Fast Wi-Fi is on (the hotspot would restart and cut it)";
+            return;
+        }
         int[] w = wifiNow();
         long now = SystemClock.elapsedRealtime();
         if (!BandRules.shouldSwitch(prefs.auto5Ghz(), w[0], w[1], now, bandBlockedUntil)) {

@@ -161,7 +161,7 @@ final class ScreenPrefs {
 
     /** While the Screen tab is open, ask the phone to move its hotspot to 5 GHz (only on a strong signal; the phone puts 2.4 GHz back after). */
     boolean auto5Ghz() {
-        return Cfg.getBool(c, "auto5", true);
+        return Cfg.getBool(c, "auto5", false); // off unless chosen: moving the band restarts the hotspot (the tablet's Wi-Fi drops twice, Fast Wi-Fi with it)
     }
 
     void setAuto5Ghz(boolean v) {
