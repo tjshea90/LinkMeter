@@ -1,0 +1,213 @@
+package com.tj.linkmeter;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.bluetooth.BluetoothDevice;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ServiceInfo;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+
+/**
+ * Tablet only (Settings > This tablet > "Keep the headset mic on"). Keeps the Bluetooth headset in its call mode (SCO), the mode that
+ * has the microphone. Apps that record on their own (Gboard's voice typing, WhatsApp voice messages) take the tablet's built-in mic
+ * unless that mode is already up; with it up, Android 10 sends every app's recording to the headset. Costs: the headset sounds like a
+ * phone call while it is on (A2DP music quality is gone), and some headsets do not allow it without a call. Not every tablet obeys
+ * (the status says what Android answered). It is a foreground service so the route holds while another app is in front.
+ * Android 12 and later: setCommunicationDevice(headset) instead of startBluetoothSco.
+ */
+public final class HeadsetMicService extends Service {
+    private static final String CHANNEL = "headset_mic";
+    private static final int NOTE_ID = 9;
+    private static final String ACTION_OFF = "com.tj.linkmeter.HEADSET_MIC_OFF";
+
+    private static volatile boolean running;
+    private static volatile String status = "off";
+
+    static boolean running() {
+        return running;
+    }
+
+    /** What the Settings card shows. */
+    static String status() {
+        return status;
+    }
+
+    /** Starts or stops the service to match the setting (call after the setting changes, at boot and after an update). */
+    static void sync(Context c) {
+        Context app = c.getApplicationContext();
+        try {
+            if (Cfg.headsetMic(app)) {
+                app.startForegroundService(new Intent(app, HeadsetMicService.class));
+            } else if (running) {
+                app.stopService(new Intent(app, HeadsetMicService.class));
+            }
+        } catch (RuntimeException e) {
+            status = "Android would not start it: " + e.getMessage();
+        }
+    }
+
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private AudioManager am;
+    private int tries;
+
+    private final Runnable engage = this::engage;
+
+    private final BroadcastReceiver watch = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            String a = i.getAction();
+            if (AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED.equals(a)) {
+                int s = i.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, -1);
+                if (s == AudioManager.SCO_AUDIO_STATE_CONNECTED) {
+                    tries = 0;
+                    status = "on: the headset mic is the tablet's mic";
+                } else if (s == AudioManager.SCO_AUDIO_STATE_DISCONNECTED && Cfg.headsetMic(HeadsetMicService.this)) {
+                    status = "the headset let go of the call mode; trying again";
+                    again(3000);
+                }
+            } else if (BluetoothDevice.ACTION_ACL_CONNECTED.equals(a)) {
+                tries = 0;
+                again(2500); // the headset has just come in range or been switched on
+            }
+        }
+    };
+
+    @Override
+    public IBinder onBind(Intent i) {
+        return null;
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        running = true;
+        am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        IntentFilter f = new IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED);
+        f.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
+        registerReceiver(watch, f);
+    }
+
+    @Override
+    public int onStartCommand(Intent i, int flags, int startId) {
+        startInForeground();
+        if (i != null && ACTION_OFF.equals(i.getAction())) {
+            Cfg.setHeadsetMic(this, false);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        status = "starting…";
+        tries = 0;
+        again(0);
+        return START_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        running = false;
+        h.removeCallbacks(engage);
+        try {
+            unregisterReceiver(watch);
+        } catch (RuntimeException ignored) {
+            // not registered
+        }
+        release();
+        status = "off";
+        super.onDestroy();
+    }
+
+    private void again(long ms) {
+        h.removeCallbacks(engage);
+        h.postDelayed(engage, ms);
+    }
+
+    private void engage() {
+        if (!Cfg.headsetMic(this)) {
+            return;
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                AudioDeviceInfo found = null;
+                for (AudioDeviceInfo d : am.getAvailableCommunicationDevices()) {
+                    if (d.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || d.getType() == AudioDeviceInfo.TYPE_BLE_HEADSET) {
+                        found = d;
+                        break;
+                    }
+                }
+                if (found == null) {
+                    waitForHeadset("no Bluetooth headset is connected to this tablet");
+                    return;
+                }
+                boolean ok = am.setCommunicationDevice(found);
+                status = ok ? "on: the headset mic is the tablet's mic" : "Android refused the headset (" + found.getProductName() + ")";
+                return;
+            }
+            if (!am.isBluetoothScoAvailableOffCall()) {
+                status = "this tablet does not allow the headset's call mode outside a call";
+                return;
+            }
+            am.setBluetoothScoOn(true);
+            am.startBluetoothSco();
+            status = "asking the headset…";
+            h.postDelayed(() -> {
+                if (running && !am.isBluetoothScoOn() && Cfg.headsetMic(this)) {
+                    waitForHeadset("the headset did not switch to its call mode");
+                }
+            }, 6000);
+        } catch (RuntimeException e) {
+            status = "failed: " + e;
+        }
+    }
+
+    /** Not connected or not answering: try again now and then (a headset switched on later is also seen through ACL_CONNECTED). */
+    private void waitForHeadset(String why) {
+        tries++;
+        status = why + "; will keep trying";
+        again(Math.min(60000, 5000L * tries));
+    }
+
+    private void release() {
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                am.clearCommunicationDevice();
+            } else {
+                am.stopBluetoothSco();
+                am.setBluetoothScoOn(false);
+            }
+        } catch (RuntimeException ignored) {
+            // nothing to let go
+        }
+    }
+
+    private void startInForeground() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Headset mic", NotificationManager.IMPORTANCE_MIN));
+        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent off = PendingIntent.getService(this, 3, new Intent(this, HeadsetMicService.class).setAction(ACTION_OFF),
+                PendingIntent.FLAG_IMMUTABLE);
+        Notification n = new Notification.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.ic_launcher)
+                .setContentTitle("Headset mic is on")
+                .setContentText("Apps record from the Bluetooth headset. Music sounds like a call meanwhile.")
+                .setContentIntent(open)
+                .setOngoing(true)
+                .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_launcher),
+                        "Turn off", off).build())
+                .build();
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        } else {
+            startForeground(NOTE_ID, n);
+        }
+    }
+}

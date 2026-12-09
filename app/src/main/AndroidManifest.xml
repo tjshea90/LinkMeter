@@ -240,5 +240,15 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Answers status and switch requests from the user's own tablet over the phone's hotspot or over Bluetooth" />
         </service>
+
+        <!-- Tablet: keeps the Bluetooth headset's call mode (microphone) on so Gboard and voice messages use it. -->
+        <service
+            android:name=".HeadsetMicService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the user's Bluetooth headset in its call mode so the user's apps record from its microphone" />
+        </service>
     </application>
 </manifest>

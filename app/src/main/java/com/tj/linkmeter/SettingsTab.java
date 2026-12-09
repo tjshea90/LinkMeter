@@ -380,6 +380,21 @@ final class SettingsTab extends Tab {
 
     // ------------------------------------------------------------------------------------------------ this tablet
 
+    private TextView headsetState;
+    private final Runnable headsetTick = this::refreshHeadsetState;
+
+    /** The headset mic line under its switch; looks again a few times, because Android answers after a second or two. */
+    private void refreshHeadsetState() {
+        if (headsetState == null) {
+            return;
+        }
+        headsetState.setText(Cfg.headsetMic(act) ? "Headset mic: " + HeadsetMicService.status() : "Headset mic: off");
+        headsetState.removeCallbacks(headsetTick); // one timer only, however often the switch is tapped
+        if (Cfg.headsetMic(act)) {
+            headsetState.postDelayed(headsetTick, 2000);
+        }
+    }
+
     private void buildTablet(LinearLayout col) {
         LinearLayout card = Ui.card(act, "This tablet", null);
         Ui.Toggle follow = new Ui.Toggle(act, "Switch the tablet's Wi-Fi with the hotspot",
@@ -402,6 +417,21 @@ final class SettingsTab extends Tab {
                     act.applyKeepOn();
                 });
         card.addView(keep.view, Ui.lp(act, 6));
+        headsetState = new TextView(act);
+        headsetState.setTextSize(13);
+        Ui.Toggle mic = new Ui.Toggle(act, "Keep the headset mic on",
+                "Gboard's voice typing and WhatsApp voice messages use the tablet's own mic unless the Bluetooth headset is already in its "
+                + "call mode. This keeps it there (a notification shows while it is on), so they record from the headset. The headset "
+                + "then sounds like a phone call (no music quality), so switch it off when you only listen. Some tablets or headsets "
+                + "ignore it: the line below says what Android answered.",
+                Cfg.headsetMic(act), (b, on) -> {
+                    Cfg.setHeadsetMic(act, on);
+                    HeadsetMicService.sync(act);
+                    refreshHeadsetState();
+                });
+        card.addView(mic.view, Ui.lp(act, 6));
+        card.addView(headsetState, Ui.lp(act, 6));
+        refreshHeadsetState();
         Ui.Toggle share = new Ui.Toggle(act, "Let the phone browse this tablet's files",
                 "Runs a small file service on the tablet (a notification shows while it is on). The " + FILES + " tab on the tablet does "
                 + "not need it.", Cfg.shareFiles(act), (b, on) -> {

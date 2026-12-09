@@ -37,6 +37,15 @@ final class Cfg {
         sp(c).edit().putInt(key, v).apply();
     }
 
+    /** Tablet: keep the Bluetooth headset in its call mode so every app records from its mic (HeadsetMicService). */
+    static boolean headsetMic(Context c) {
+        return getBool(c, "headsetMic", false);
+    }
+
+    static void setHeadsetMic(Context c, boolean v) {
+        setBool(c, "headsetMic", v);
+    }
+
     static boolean getBool(Context c, String key, boolean def) {
         return sp(c).getBoolean(key, def);
     }

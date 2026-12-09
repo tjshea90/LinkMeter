@@ -29,6 +29,9 @@ public class BootReceiver extends BroadcastReceiver {
                 // Android refused a background start; the user can start it from the app.
             }
         }
+        if (Cfg.TABLET.equals(mode) && Cfg.headsetMic(c)) {
+            HeadsetMicService.sync(c); // the headset mic switch survives a restart and an update
+        }
         // Tablet: the floating phone comes back by itself if it is on and Android allows it (it draws nothing until a call rings)
         if (Cfg.TABLET.equals(mode)) {
             FloatingPhone.sync(c);
