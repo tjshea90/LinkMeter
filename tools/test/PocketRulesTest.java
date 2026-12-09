@@ -36,6 +36,7 @@ public final class PocketRulesTest {
     private static final class Sim implements PocketRules.Phone, PocketRules.Sink {
         final List<String> log = new ArrayList<>();
         final List<String> acts = new ArrayList<>();
+        PocketRules.Reply tidy = PocketRules.Reply.done("Nothing of LinkMeter was open on the phone.");
         PocketRules.Reply wifi = PocketRules.Reply.done("The phone's Wi-Fi is off.");
         PocketRules.Reply saver = PocketRules.Reply.done("LinkMeter's saver is on.");
         PocketRules.Reply sleep = PocketRules.Reply.sent("Sent. The phone will do it in a moment.");
@@ -62,6 +63,7 @@ public final class PocketRulesTest {
                 ordered = true;
             }
             switch (name) {
+                case PocketRules.TIDY: return tidy;
                 case PocketRules.WIFI_OFF: return wifi;
                 case PocketRules.SAVER: return saver;
                 case PocketRules.SLEEP: return sleep;
@@ -142,7 +144,7 @@ public final class PocketRulesTest {
         p.looks.add(asleepPsm(Boolean.TRUE));  // after the second ask: on
         PocketRules.Out out = PocketRules.run(p, p);
         eq(PocketRules.State.DONE, out.state, "saver took the second ask: done");
-        eq(list("wifi_off", "eco_auto_on", "hotspot_off_deep", "eco_android_keep", "eco_android_keep"), p.acts, "saver asked a second time after the read-back said off");
+        eq(list("phone_tidy", "wifi_off", "eco_auto_on", "hotspot_off_deep", "eco_android_keep", "eco_android_keep"), p.acts, "saver asked a second time after the read-back said off");
         yes(out.text.contains("The phone says Android's Battery saver is on."), "the text ends with the phone's own word: " + out.text);
     }
 
@@ -167,7 +169,7 @@ public final class PocketRulesTest {
         p.looks.add(asleepPsm(Boolean.TRUE));
         PocketRules.Out out = PocketRules.run(p, p);
         eq(PocketRules.State.DONE, out.state, "saver on: done");
-        eq(list("wifi_off", "eco_auto_on", "hotspot_off_deep", "eco_android_keep"), p.acts, "asked once, not again when the phone says it is on");
+        eq(list("phone_tidy", "wifi_off", "eco_auto_on", "hotspot_off_deep", "eco_android_keep"), p.acts, "asked once, not again when the phone says it is on");
     }
 
     private static void androidSaverOlderPhoneAppGetsTheOldName() {
@@ -176,7 +178,7 @@ public final class PocketRulesTest {
         p.looks.add(working());
         p.looks.add(asleepPsm(Boolean.TRUE));
         PocketRules.Out out = PocketRules.run(p, p);
-        eq(list("wifi_off", "eco_auto_on", "hotspot_off_deep", "eco_android_keep", "eco_android_on"), p.acts, "older phone app: the old name is tried next");
+        eq(list("phone_tidy", "wifi_off", "eco_auto_on", "hotspot_off_deep", "eco_android_keep", "eco_android_on"), p.acts, "older phone app: the old name is tried next");
         eq(PocketRules.State.DONE, out.state, "and it counts when it took");
     }
 
@@ -186,7 +188,7 @@ public final class PocketRulesTest {
         p.looks.add(asleep()); // an older status without psm
         PocketRules.Out out = PocketRules.run(p, p);
         eq(PocketRules.State.DONE, out.state, "no psm: the answer it gave is believed");
-        eq(list("wifi_off", "eco_auto_on", "hotspot_off_deep", "eco_android_keep"), p.acts, "no retry for a phone that does not say");
+        eq(list("phone_tidy", "wifi_off", "eco_auto_on", "hotspot_off_deep", "eco_android_keep"), p.acts, "no retry for a phone that does not say");
     }
 
     private static void happyPathOverTheHotspot() {
@@ -195,7 +197,7 @@ public final class PocketRulesTest {
         p.looks.add(asleep());
         PocketRules.Out out = PocketRules.run(p, p);
         eq(PocketRules.State.DONE, out.state, "happy path: done");
-        eq(list("wifi_off", "eco_auto_on", "hotspot_off_deep", "eco_android_keep"), p.acts, "happy path: steps in order, no second screen-off when the status shows the screen off");
+        eq(list("phone_tidy", "wifi_off", "eco_auto_on", "hotspot_off_deep", "eco_android_keep"), p.acts, "happy path: steps in order, no second screen-off when the status shows the screen off");
         eq(1, p.sentCalls, "happy path: the tablet's Wi-Fi is released once");
         int sentAt = p.log.indexOf("sent");
         int sleepAt = p.log.indexOf("act:hotspot_off_deep");
@@ -211,18 +213,55 @@ public final class PocketRulesTest {
         PocketRules.Status almost = new PocketRules.Status(Boolean.FALSE, Boolean.TRUE, Boolean.TRUE, "all but the screen");
         p.looks.add(almost);
         PocketRules.Out out = PocketRules.run(p, p);
-        eq(list("wifi_off", "eco_auto_on", "hotspot_off_deep", "eco_android_keep", "screen_off"), p.acts, "screen on: the screen step runs last");
+        eq(list("phone_tidy", "wifi_off", "eco_auto_on", "hotspot_off_deep", "eco_android_keep", "screen_off"), p.acts, "screen on: the screen step runs last");
         yes(out.state == PocketRules.State.FAILED, "screen on after the sleep: not reported as done (the status never showed the end state)");
     }
 
     private static void unreachableAtTheStartEndsTheRun() {
         Sim p = new Sim();
-        p.wifi = PocketRules.Reply.unreachable("Bluetooth is off on this tablet");
+        p.tidy = PocketRules.Reply.unreachable("Bluetooth is off on this tablet");
         PocketRules.Out out = PocketRules.run(p, p);
         eq(PocketRules.State.FAILED, out.state, "unreachable: failed");
-        eq(list("wifi_off"), p.acts, "unreachable: nothing else is tried");
+        eq(list("phone_tidy"), p.acts, "unreachable: nothing else is tried");
         eq(0, p.sentCalls, "unreachable: the tablet's Wi-Fi is not released by sent (the caller decides at the end)");
         yes(out.text.contains("could not be reached") && out.text.contains("Bluetooth is off"), "unreachable: the words say why");
+    }
+
+    private static void tidyComesFirstAndNeverBlocksTheRest() {
+        // the tidy-up is the first request, before any radio or the screen is touched, and its words are kept
+        Sim p = new Sim();
+        p.tidy = PocketRules.Reply.done("Kalshi was closed. The tablet's connections were closed.");
+        p.looks.add(asleep());
+        PocketRules.Out out = PocketRules.run(p, p);
+        eq("phone_tidy", p.acts.get(0), "tidy: the first request");
+        yes(out.text.indexOf("Kalshi was closed") >= 0 && out.text.indexOf("Kalshi was closed") < out.text.indexOf("Wi-Fi"), "tidy: its words come first");
+        eq(PocketRules.State.DONE, out.state, "tidy done: the run can be done");
+
+        // a failed tidy-up is said, and every later step still runs
+        p = new Sim();
+        p.tidy = PocketRules.Reply.failed("Kalshi: the phone could not close it");
+        p.looks.add(asleep());
+        out = PocketRules.run(p, p);
+        eq(list("phone_tidy", "wifi_off", "eco_auto_on", "hotspot_off_deep", "eco_android_keep"), p.acts, "tidy failed: the other steps still run");
+        eq(PocketRules.State.FAILED, out.state, "tidy failed: not reported as done");
+        yes(out.text.contains("Kalshi: the phone could not close it"), "tidy failed: the words say which app");
+        eq(1, p.sentCalls, "tidy failed: the sleep order is still released to the tablet's Wi-Fi");
+
+        // an older phone app does not know the step: skipped without a word, and the run can still be done
+        p = new Sim();
+        p.tidy = PocketRules.Reply.failed("unknown action: phone_tidy");
+        p.looks.add(asleep());
+        out = PocketRules.run(p, p);
+        eq(PocketRules.State.DONE, out.state, "older phone app: the missing tidy step is not a failure");
+        yes(!out.text.contains("unknown action") && !out.text.contains("Closing what LinkMeter"), "older phone app: nothing is said about the step");
+
+        // the phone vanishes right after the tidy-up: what happened is kept
+        p = new Sim();
+        p.tidy = PocketRules.Reply.done("Kalshi was closed.");
+        p.wifi = PocketRules.Reply.unreachable("no answer");
+        out = PocketRules.run(p, p);
+        eq(list("phone_tidy", "wifi_off"), p.acts, "gone after the tidy: the run ends");
+        yes(out.text.contains("Kalshi was closed"), "gone after the tidy: its words are kept");
     }
 
     private static void oneFailureNeverStopsTheNext() {
@@ -230,7 +269,7 @@ public final class PocketRulesTest {
         p.wifi = PocketRules.Reply.failed("The phone's Wi-Fi did not switch off");
         p.looks.add(asleep());
         PocketRules.Out out = PocketRules.run(p, p);
-        eq(list("wifi_off", "eco_auto_on", "hotspot_off_deep", "eco_android_keep"), p.acts, "wifi failed: the other steps still run");
+        eq(list("phone_tidy", "wifi_off", "eco_auto_on", "hotspot_off_deep", "eco_android_keep"), p.acts, "wifi failed: the other steps still run");
         eq(PocketRules.State.FAILED, out.state, "wifi failed: the run is not 'done'");
         yes(out.text.contains("did not switch off"), "wifi failed: the phone's words are kept");
     }
@@ -297,7 +336,7 @@ public final class PocketRulesTest {
         Sim p = new Sim();
         p.saver = PocketRules.Reply.unreachable("no answer");
         PocketRules.Out out = PocketRules.run(p, p);
-        eq(list("wifi_off", "eco_auto_on"), p.acts, "gone after step 1: the run ends");
+        eq(list("phone_tidy", "wifi_off", "eco_auto_on"), p.acts, "gone after step 1: the run ends");
         eq(PocketRules.State.FAILED, out.state, "gone after step 1: failed");
         yes(out.text.contains("Wi-Fi"), "gone after step 1: what already happened is kept in the words");
     }
@@ -312,8 +351,9 @@ public final class PocketRulesTest {
             {new PocketRules.Status(null, null, null, "")},
             {new PocketRules.Status(Boolean.FALSE, Boolean.TRUE, Boolean.TRUE, "words")},
         };
-        List<String> order = list("wifi_off", "eco_auto_on", "hotspot_off_deep", "eco_android_keep", "screen_off");
+        List<String> order = list("phone_tidy", "wifi_off", "eco_auto_on", "hotspot_off_deep", "eco_android_keep", "screen_off");
         int runs = 0;
+        for (PocketRules.Reply t : kinds) {
         for (PocketRules.Reply w : kinds) {
             for (PocketRules.Reply v : kinds) {
                 for (PocketRules.Reply s : kinds) {
@@ -321,6 +361,7 @@ public final class PocketRulesTest {
                         for (PocketRules.Reply c : kinds) {
                             for (PocketRules.Status[] story : stories) {
                                 Sim p = new Sim();
+                                p.tidy = t;
                                 p.wifi = w;
                                 p.saver = v;
                                 p.sleep = s;
@@ -329,7 +370,7 @@ public final class PocketRulesTest {
                                 p.looks.addAll(Arrays.asList(story));
                                 PocketRules.Out out = PocketRules.run(p, p);
                                 runs++;
-                                String id = w.text + "/" + v.text + "/" + s.text + "/" + y.text + "/" + c.text + "/" + story.length;
+                                String id = t.text + ">" + w.text + "/" + v.text + "/" + s.text + "/" + y.text + "/" + c.text + "/" + story.length;
                                 yes(out.state == PocketRules.State.DONE || out.state == PocketRules.State.FAILED, "combo " + id + ": ends done or failed");
                                 yes(p.sentCalls <= 1, "combo " + id + ": released at most once");
                                 yes(p.sentCalls == 0 || (s.reached && s.ok && !p.log.isEmpty()), "combo " + id + ": released only for an accepted order");
@@ -345,11 +386,13 @@ public final class PocketRulesTest {
                                 yes(inOrder, "combo " + id + ": actions in the fixed order");
                                 yes(p.pauses <= (int) (PocketRules.FOLLOW_MS / PocketRules.LOOK_EVERY_MS) + 3, "combo " + id + ": bounded waiting");
                                 if (out.state == PocketRules.State.DONE) {
-                                    yes(w.ok && v.ok && s.ok && y.ok, "combo " + id + ": done only when every answer was ok");
+                                    yes(t.ok && w.ok && v.ok && s.ok && y.ok, "combo " + id + ": done only when every answer was ok");
                                     yes(p.acts.contains("hotspot_off_deep") && p.acts.contains("eco_android_keep"), "combo " + id + ": done only after both savers were asked");
                                 }
-                                if (!w.reached) {
+                                if (!t.reached) {
                                     eq(1, p.acts.size(), "combo " + id + ": unreachable at the start = one request");
+                                } else if (!w.reached) {
+                                    eq(2, p.acts.size(), "combo " + id + ": gone after the tidy-up = two requests");
                                 }
                                 if (!s.ok) {
                                     eq(0, p.pauses, "combo " + id + ": a refused sleep is never waited for");
@@ -360,7 +403,8 @@ public final class PocketRulesTest {
                 }
             }
         }
-        yes(runs == 4 * 4 * 4 * 4 * 4 * 6, "combinations counted: " + runs);
+        }
+        yes(runs == 4 * 4 * 4 * 4 * 4 * 4 * 6, "combinations counted: " + runs);
     }
 
     // ------------------------------------------------------------------------------------------------------------ the identity
@@ -407,6 +451,7 @@ public final class PocketRulesTest {
         androidSaverNotSaidByThePhoneIsNotRetried();
         screenStillOnGetsOneMoreSleep();
         unreachableAtTheStartEndsTheRun();
+        tidyComesFirstAndNeverBlocksTheRest();
         oneFailureNeverStopsTheNext();
         sleepRefusedIsNotSentAndNotWaitedFor();
         overBluetoothTheSleepAnswersAfterActing();

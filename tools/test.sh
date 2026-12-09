@@ -37,6 +37,10 @@ echo "== The phone lets go when the tablet is gone (GuardRules: a stream and its
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/GuardRules.java tools/test/GuardRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.GuardRulesTest || fail=1
 
+echo "== Closing and tidying what LinkMeter has open on the phone, first, before it rests (TidyRules: connections, then apps, then a system screen, then the settings an app session changed, then the panel and the screen timeout, then a read-back; one failing or throwing step never stops the next; 'done' only when nothing is held; every combination)"
+javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/TidyRules.java app/src/main/java/com/tj/linkmeter/SwitchWords.java tools/test/TidyRulesTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.TidyRulesTest || fail=1
+
 echo "== Video bitrate on a weak link (BitrateGovernor: slow writes lower it quickly, calm seconds raise it slowly, within the chosen limit)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/BitrateGovernor.java tools/test/BitrateGovernorTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.BitrateGovernorTest || fail=1

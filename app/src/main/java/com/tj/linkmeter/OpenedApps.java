@@ -13,7 +13,7 @@ import java.util.Set;
  * - an APP started on a display of its own for the tablet's "Run app" ({@link Menus#openOnDisplay}): its package, to be force-stopped at the end
  *   (closing the display ends the app's screen, but the app's process, its connections and its notifications would stay behind);
  * - a SCREEN opened on the phone's own display (a Phone info or Bluetooth settings screen, {@link Menus}): only a note that one was opened,
- *   because a system screen is never force-stopped; it is put away with the Home key.
+ *   because a system screen is never force-stopped; it is put away by showing the phone's home screen.
  * Stored in SharedPreferences, so a restart of this app does not forget what it opened. Nothing here touches the phone.
  */
 final class OpenedApps {

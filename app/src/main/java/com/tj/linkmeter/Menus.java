@@ -46,6 +46,24 @@ final class Menus {
         return MenuScan.started(r.out) ? null : firstLines(r.out);
     }
 
+    /**
+     * Shows the phone's home screen, opened by name like every screen here (the home app is found by asking the system which one it uses).
+     * Used to put away a screen that this app opened on the phone's own display when the phone is put to rest. Null when it opened, else why not.
+     */
+    static String goHome(Context c) throws IOException {
+        android.content.Intent home = new android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME);
+        android.content.pm.ResolveInfo ri = c.getPackageManager().resolveActivity(home, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+        if (ri == null || ri.activityInfo == null) {
+            return "this phone's home screen could not be found";
+        }
+        String component = ri.activityInfo.packageName + "/" + ri.activityInfo.name;
+        if (!MenuScan.isComponent(component) || !MenuScan.safeScreen(component)) {
+            return "that is not a screen LinkMeter opens";
+        }
+        Priv.Result r = Priv.run("am start -n '" + component + "' 2>&1 | head -8", 15);
+        return MenuScan.started(r.out) ? null : firstLines(r.out);
+    }
+
     /** Opens LinkMeter's own black screen on the phone (BlackoutActivity; it closes at once unless AppDark asked for it). Null when it opened, else why not. */
     static String openBlackout(Context c) throws IOException {
         Priv.Result r = Priv.run("am start -n '" + c.getPackageName() + "/.BlackoutActivity' 2>&1 | head -8", 20);
@@ -91,7 +109,7 @@ final class Menus {
      * reset (network types); a band chosen inside a menu itself is put back by choosing "all bands" / "auto" there.
      */
     private static void menuOpened(Context c) {
-        OpenedApps.screen(c); // a system screen on the phone's own display: put away with the Home key when the phone is put to rest (PhoneTidy)
+        OpenedApps.screen(c); // a system screen on the phone's own display: put away with the home screen when the phone is put to rest (PhoneTidy)
         Saved.rememberMenuAt(c, System.currentTimeMillis());
         Guard.arm(c);
     }

@@ -870,6 +870,9 @@ final class Screen {
         }
         try {
             Priv.Result res = Priv.run("am force-stop " + pkg, 10);
+            if (res.ok()) {
+                OpenedApps.closed(c, pkg); // the tablet closed it itself: nothing left for the tidy-up before the phone rests
+            }
             return res.ok() ? "{\"ok\":true}" : "{\"err\":" + org.json.JSONObject.quote("The phone could not close it: " + res.out) + "}";
         } catch (IOException e) {
             return "{\"err\":" + org.json.JSONObject.quote(String.valueOf(e.getMessage())) + "}";

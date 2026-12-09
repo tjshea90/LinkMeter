@@ -20,8 +20,8 @@ final class PocketJob {
     private PocketJob() {}
 
     private static final String PREFS = "pocket_job";
-    /** The wake lock outlives the longest run (about 25 s + 100 s + the last steps) and then lets go by itself. */
-    private static final long LOCK_MS = 200_000L;
+    /** The wake lock outlives the longest run (the tidy-up about 40 s + about 25 s + 100 s + the last steps) and then lets go by itself. */
+    private static final long LOCK_MS = 260_000L;
 
     /** What the bridge tells the Launcher. */
     static final class Snapshot {

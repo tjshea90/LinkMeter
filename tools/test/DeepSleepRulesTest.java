@@ -37,6 +37,8 @@ public final class DeepSleepRulesTest {
 
     /** A phone that does what it is told to do, and writes down what it was asked. */
     private static class Sim implements DeepSleepRules.Phone {
+        SwitchWords.Said tidyAnswer = said(true, "");
+        boolean tidyThrows;
         boolean hotspotOffDone = true;
         Boolean location = Boolean.TRUE;
         boolean locationOffDone = true;
@@ -48,6 +50,15 @@ public final class DeepSleepRulesTest {
         boolean airplane;
         boolean hotspotOnDone = true;
         final List<String> log = new ArrayList<>();
+
+        @Override
+        public SwitchWords.Said tidy() {
+            log.add("tidy");
+            if (tidyThrows) {
+                throw new IllegalStateException("boom");
+            }
+            return tidyAnswer;
+        }
 
         @Override
         public SwitchWords.Said hotspotOff() {
@@ -139,7 +150,7 @@ public final class DeepSleepRulesTest {
         // the usual night
         Sim s = new Sim();
         DeepSleepRules.Result r = DeepSleepRules.sleep(s);
-        eq("[hotspotOff, locationOn, locationOff, linkIsUp, airplaneOn, linkStaysUp, screenOff]", s.log, "the usual night: the steps in the order asked for");
+        eq("[tidy, hotspotOff, locationOn, locationOff, linkIsUp, airplaneOn, linkStaysUp, screenOff]", s.log, "the usual night: the steps in the order asked for");
         eq("The hotspot is off. Location is off. Airplane mode is on, and Bluetooth stays on so that the tablet can wake the phone. The screen is off.",
                 r.text, "the usual night: the words");
         yes(r.done && r.airplane, "the usual night: done, airplane mode left on");
@@ -176,7 +187,7 @@ public final class DeepSleepRulesTest {
         s = new Sim();
         s.staysUp = false;
         r = DeepSleepRules.sleep(s);
-        eq("[hotspotOff, locationOn, locationOff, linkIsUp, airplaneOn, linkStaysUp, airplaneOff, screenOff]", s.log, "Bluetooth not back: airplane mode is undone, then the screen");
+        eq("[tidy, hotspotOff, locationOn, locationOff, linkIsUp, airplaneOn, linkStaysUp, airplaneOff, screenOff]", s.log, "Bluetooth not back: airplane mode is undone, then the screen");
         yes(!s.airplane && !r.airplane, "Bluetooth not back: the phone is not left in airplane mode");
         yes(r.text.contains("Airplane mode was switched off again: Bluetooth could not stay on"), "Bluetooth not back: says so: " + r.text);
         yes(!r.text.contains("Airplane mode is on"), "Bluetooth not back: never says airplane mode is on");
@@ -206,6 +217,29 @@ public final class DeepSleepRulesTest {
         yes(has(s, "airplaneOn") && has(s, "screenOff") && has(s, "locationOff"), "hotspot would not go off: the rest is done");
         yes(r.text.startsWith("The hotspot could not be switched off."), "hotspot would not go off: says so first");
         yes(!r.done, "hotspot would not go off: not done");
+
+        // the tidy-up (connections, apps, settings) comes FIRST and says what it did; nothing open = nothing said
+        s = new Sim();
+        s.tidyAnswer = said(true, "Kalshi was closed. The tablet's connections were closed.");
+        r = DeepSleepRules.sleep(s);
+        eq("tidy", s.log.get(0), "tidy: the very first step, before the hotspot, location, airplane mode and the screen");
+        yes(r.text.startsWith("Kalshi was closed. The tablet's connections were closed. The hotspot is off."), "tidy: its words come first: " + r.text);
+        yes(r.done && r.airplane, "tidy done: the night is done");
+
+        // the tidy-up could not finish: it is said, the sleep still happens in full, and the result is not 'done'
+        s = new Sim();
+        s.tidyAnswer = said(false, "Kalshi: the phone could not close it.");
+        r = DeepSleepRules.sleep(s);
+        eq("[tidy, hotspotOff, locationOn, locationOff, linkIsUp, airplaneOn, linkStaysUp, screenOff]", s.log, "tidy failed: every later step still runs");
+        yes(!r.done && r.airplane, "tidy failed: not done, but airplane mode is on");
+        yes(r.text.startsWith("Kalshi: the phone could not close it."), "tidy failed: says which app: " + r.text);
+
+        // a bug in the tidy-up cannot end the sleep
+        s = new Sim();
+        s.tidyThrows = true;
+        r = DeepSleepRules.sleep(s);
+        yes(has(s, "hotspotOff") && has(s, "airplaneOn") && has(s, "screenOff"), "tidy throws: the sleep goes on");
+        yes(!r.done && r.text.contains("could not be tidied"), "tidy throws: said, not done: " + r.text);
 
         // a sentence that has no full stop gets one, and two sentences never run together
         s = new Sim() {
@@ -247,6 +281,7 @@ public final class DeepSleepRulesTest {
                                                 + " airOff=" + airOff + " scr=" + scr + " -> " + s.log + " | " + r.text;
                                         // the steps, in order, each only when it is its turn
                                         List<String> want = new ArrayList<>();
+                                        want.add("tidy");
                                         want.add("hotspotOff");
                                         want.add("locationOn");
                                         if (Boolean.TRUE.equals(loc)) {

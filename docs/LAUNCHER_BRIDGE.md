@@ -19,6 +19,10 @@ name alone (a debug Launcher has another key). If the Launcher's keystore ever c
 | `pocket_state` | the same without starting anything. `state`: IDLE / RUNNING / SENT / DONE / FAILED; `sent` = the phone's sleep order was accepted |
 
 ## The job (`PocketRules`, pure and tested in `tools/test/PocketRulesTest.java`; `PocketJob` = the real phone behind it)
+0. (2026-12-09, round 23) `phone_tidy` FIRST — everything LinkMeter has open on the phone closed and tidied (the tablet's connections, the apps LinkMeter opened for the
+tablet, the text size / density / location an app session changed, the held-off panel, the screen timeout), read back, before any radio or the screen is touched
+(`TidyRules`, `PhoneTidy`; docs/APP_REFERENCE.md "Closing and tidying before the phone rests"). An older phone app answers "unknown action": skipped without a word.
+Step 3 does the same tidy-up again as its own first step. The numbers below are unchanged.
 1. `wifi_off` — the phone's own Wi-Fi.  2. `eco_auto_on` — LinkMeter's saver.  3. `hotspot_off_deep` — the existing deep sleep (hotspot off, location off, airplane mode on ONLY
 while Bluetooth stays up, screen off; `DeepSleepRules` keeps its own rule that the phone is never left in airplane mode with no way to wake it). 4. wait (at most 100 s, a look every
 3 s) until the phone's status shows hotspot off + airplane on + screen off, or the phone's own words (`dres`) say how the sleep ended.  5. `eco_android_on` — Android's own Battery

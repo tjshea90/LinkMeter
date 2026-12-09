@@ -6,9 +6,13 @@ package com.tj.linkmeter;
  * actions the phone already knows (/act names), in this order:
  *
  * <pre>
+ *   0. everything LinkMeter has open on the phone closed and tidied: the tablet's connections, the apps it opened, the settings an app
+ *      session changed (phone_tidy; an older phone app does not know the name and the step is skipped). FIRST, while the hotspot still
+ *      carries the answer, so that it is finished and read back before any radio or the screen is touched
  *   1. the phone's Wi-Fi off                           (wifi_off)
  *   2. LinkMeter's battery saver on                    (eco_auto_on)
- *   3. the deep sleep: hotspot off, location off, airplane mode on (only while Bluetooth stays up), screen off   (hotspot_off_deep)
+ *   3. the deep sleep: (the same tidy-up again, for anything opened meanwhile), hotspot off, location off, airplane mode on (only while
+ *      Bluetooth stays up), screen off   (hotspot_off_deep)
  *   4. wait until the phone says it has finished       (status: hotspot off, airplane on, screen off)
  *   5. Android's own Battery saver on and KEPT on, AFTER the hotspot is down (eco_android_keep: nothing of LinkMeter's puts it back off
  *      when LinkMeter's saver ends; an older phone app that does not know the name gets eco_android_on)
@@ -30,6 +34,7 @@ final class PocketRules {
 
     enum State { IDLE, RUNNING, SENT, DONE, FAILED }
 
+    static final String TIDY = "phone_tidy";
     static final String WIFI_OFF = "wifi_off";
     static final String SAVER = "eco_auto_on";
     static final String SLEEP = "hotspot_off_deep";
@@ -43,7 +48,7 @@ final class PocketRules {
     static final String SCREEN_OFF = "screen_off";
 
     /** How long an action may take (the hotspot route; the Bluetooth route gives actions at least a minute by itself, see Reach). */
-    static final int WIFI_MS = 25_000, SAVER_MS = 40_000, SLEEP_MS = 60_000, SYSTEM_MS = 40_000, SCREEN_MS = 30_000, STATUS_MS = 8_000;
+    static final int TIDY_MS = 40_000, WIFI_MS = 25_000, SAVER_MS = 40_000, SLEEP_MS = 60_000, SYSTEM_MS = 40_000, SCREEN_MS = 30_000, STATUS_MS = 8_000;
     /** The phone's sleep (hotspot, location, airplane mode with its Bluetooth checks, screen) takes up to about 50 s; this is how long the tablet waits for it. */
     static final long FOLLOW_MS = 100_000L;
     /** Between two looks at the phone's status, and before the first one (the phone starts the sleep 0.8 s after it answered). */
@@ -158,15 +163,24 @@ final class PocketRules {
         return label + ": " + (r.text.isEmpty() ? "the phone did not do it" : r.text);
     }
 
-    /** Runs the six steps against a phone. Synchronous; the caller gives it a thread. Never throws. */
+    /** Runs the steps against a phone. Synchronous; the caller gives it a thread. Never throws. */
     static Out run(Phone p, Sink sink) {
         StringBuilder text = new StringBuilder();
         boolean allGood = true;
         sink.state(State.RUNNING, "");
 
+        Reply tidy = p.act(TIDY, TIDY_MS);
+        if (!tidy.reached) {
+            return end(sink, State.FAILED, "The phone could not be reached, so nothing was changed on it: " + dot(tidy.text));
+        }
+        if (tidy.ok || !tidy.text.contains("unknown action")) { // an older phone app has no such step: nothing to say about it
+            add(text, said("Closing what LinkMeter had open on the phone", tidy));
+            allGood &= tidy.ok;
+        }
+
         Reply wifi = p.act(WIFI_OFF, WIFI_MS);
         if (!wifi.reached) {
-            return end(sink, State.FAILED, "The phone could not be reached, so nothing was changed on it: " + dot(wifi.text));
+            return end(sink, State.FAILED, text + " " + "The phone stopped answering before its Wi-Fi, saver and sleep: " + dot(wifi.text));
         }
         add(text, said("The phone's Wi-Fi", wifi));
         allGood &= wifi.ok;

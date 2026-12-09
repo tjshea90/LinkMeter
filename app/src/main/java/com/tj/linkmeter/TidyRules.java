@@ -9,7 +9,7 @@ import java.util.List;
  * <pre>
  *   1. the tablet's picture / sound / touch connections closed, and their own clean-up waited for (a bounded wait)
  *   2. the apps LinkMeter opened for the tablet closed (force-stop: the display's end would leave the app's process and connections behind)
- *   3. the Home key, if LinkMeter opened a system screen on the phone's own display
+ *   3. the phone's home screen, if LinkMeter opened a system screen on the phone's own display
  *   4. the text size, screen density and location that an app session changed put back, NOW (they used to come back 5 s after the last video)
  *   5. the black screen / held-off panel put back (the screen is then put to sleep by the sleep itself)
  *   6. the screen timeout and brightness that a remote session changed put back
@@ -48,8 +48,8 @@ final class TidyRules {
         /** LinkMeter opened a system screen on the phone's own display and has not put it away. */
         boolean screenOpened();
 
-        /** The Home key. */
-        SwitchWords.Said homeKey();
+        /** The phone's home screen, shown by name (see Menus.goHome). A home screen that cannot be shown is not a failure. */
+        SwitchWords.Said homeScreen();
 
         /** Text size, screen density and location of an app session, put back now. */
         SwitchWords.Said sessionBack();
@@ -137,7 +137,7 @@ final class TidyRules {
         try {
             if (p.screenOpened()) {
                 work = true;
-                SwitchWords.Said s = p.homeKey();
+                SwitchWords.Said s = p.homeScreen();
                 add(text, s.done ? (s.text.isEmpty() ? "The screen LinkMeter opened on the phone was put away" : s.text)
                         : "The screen LinkMeter opened on the phone could not be put away: " + s.text);
                 done &= s.done;
@@ -157,7 +157,9 @@ final class TidyRules {
         try {
             held = p.stillHeld();
         } catch (RuntimeException e) {
-            held = "";
+            held = null;
+            done = false; // what is still held could not be read: nothing is claimed
+            add(text, "What LinkMeter still holds on the phone could not be read (" + e + ")");
         }
         if (held != null && !held.isEmpty()) {
             done = false;

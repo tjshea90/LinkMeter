@@ -619,6 +619,43 @@ location and text size, `RemoteProfile`'s long screen timeout (it waits for `Scr
 - Not known until a device runs it: that the kernel accepts the keep-alive numbers on every socket here (the watcher does not depend on them), that
   closing the stream really removes the app's display on this phone, how the phone behaves after a real pocket return with an app shown.
 
+## Closing and tidying before the phone rests: PhoneTidy (2026-12-09 twenty-third round, NOT RUN ON A DEVICE)
+
+Why (the user, 2026-12-09, about the Launcher's "Back to custom" tile = pocket return): the tile must put the phone to rest in a logical order, close the
+phone apps LinkMeter opened, and leave only the Bluetooth door awake, so that no step can prevent the next. Before this round nothing closed an app LinkMeter
+had opened (an app shown on the tablet runs on a display of its own; ending the display does not end the app's process, its connections or its notifications),
+and what a session had changed (text size, density, location, the held-off panel, the screen timeout) came back only when a stream's own thread noticed
+that the tablet was gone, i.e. in the middle of the sleep: a panel restored after the screen went off, a setting put back after the sleep had switched
+location off.
+- `TidyRules` (pure, `TidyRulesTest`: 3,646 checks, every combination of 9 things that may be open or go wrong, 4 mutants caught) is the order: 1. the
+  tablet's picture / sound / touch connections closed (`StreamGuard.releaseAll`) and their clean-up waited for (`Screen.openStreams()` to 0, at most 6 s);
+  2. every app LinkMeter opened closed (`am force-stop`, only an app with a launcher icon, never LinkMeter / Shizuku / the system: `Screen.mayClose`); 3. the
+  phone's home screen if LinkMeter opened a system screen on the phone's own display (`Menus.goHome`, by component name like every `am start` here; a home
+  screen that cannot be shown is not a failure); 4. `AppSession.restoreNow` (text size, density, location, NOW instead of 5 s after the last video);
+  5. `AppDark.restore` (black screen, held-off panel; the sleep then switches the screen off); 6. `RemoteProfile.end` (screen timeout and brightness of a remote
+  session); 7. read-back: `Status.holds` must be empty, else the words say what is still held and the result is not "done". A step that fails or throws never
+  stops the next; every app is tried.
+- `OpenedApps` (phone, SharedPreferences `opened_apps`): the packages written down by `Screen.launchOnDisplay` once the phone said they started (at most 12),
+  and a note that a system screen was opened (`Menus.menuOpened`, the Bluetooth settings screen in `HeadsetLink.settings`). `Status.holds` lists them
+  ("1 app opened for the tablet").
+- `PhoneTidy` (phone) is the real phone behind it, and also opens a REST WINDOW of 90 s: `Screen.serve` answers 409 "The phone is going to rest" to every
+  `/screen/*` request except the power routes, `/screen/state`, `/screen/profile` and `/screen/appdark`, so that a tablet that tries again a moment after its
+  connections were closed cannot light the screen, type the stored PIN and start the app again in the middle of the sleep. "Hotspot on" (`hotspot_on`,
+  `boot_hotspot_on`) ends the window at once (`PhoneTidy.wake`).
+- Where it runs: (a) the new `/act` name `phone_tidy` (the tablet's first pocket-return request, `PocketRules.TIDY`: the hotspot still carries the answer, the
+  words are the real result; an older phone app answers "unknown action" and the step is skipped without a word); (b) as step 0 of `DeepSleepRules.sleep`
+  (`DeepSleep.tidy`), again, for anything opened meanwhile and for the Phone tab's own Hotspot off (deep); (c) first in `Actions.standby`. Plain `hotspot_off`
+  only calls `StreamGuard.releaseAll` as before. The delayed actions hold the processor 210 s (was 150 s) for the longer sequence; the tablet's pocket job holds
+  its wake lock 260 s (was 200 s).
+- The whole pocket return, in the order it runs (tablet = `PocketRules` + `PocketJob`, phone = `Actions` + `DeepSleepRules`): `phone_tidy` -> `wifi_off` ->
+  `eco_auto_on` -> `hotspot_off_deep` [phone: tidy again, hotspot off, location off, airplane mode on only while Bluetooth stays up, screen off] -> wait for the
+  phone's status (hotspot off, airplane on, screen off) -> `eco_android_keep` (Android's Battery saver, only after the hotspot is down) -> `screen_off` if the
+  screen is on -> Android's saver read back (`psm`) and asked again up to 3 times. The Launcher (`PocketReturn`) switches the tablet's own Wi-Fi off when the
+  phone accepted the sleep order and leaves the tablet's Bluetooth on while the job runs; it needed no change.
+- Not known until a device runs it: that `am force-stop` of the app is enough on this phone (its notifications go with it), how long the tidy takes with a real
+  app shown (the Launcher's `SENT_CAP_MS` of 25 s only matters if tidy + Wi-Fi + saver take longer than that: then the tablet's Wi-Fi goes off a little early and
+  Bluetooth carries the rest), whether the phone's own home app answers `Menus.goHome`.
+
 ## Run app: PIN, wake, sizing (2026-12-09 fifteenth round, NOT RUN ON A DEVICE)
 
 - PIN: `PhonePin` (phone, SharedPreferences `phonepin`: pin, wrong-try count) is set by `PUT /screen/pinsave` (4 to 16 digits, empty = forget; `GET /screen/pinstate`

@@ -24,9 +24,9 @@ phone.** Notes of the work: `tools/progress.sh --show deep`.
 
 | Home button | The phone does (in this order) |
 |---|---|
-| **Hotspot off** (the deep form) | 1. the hotspot off (the clean way only, no airplane blip) 2. location off, **only if it was on** 3. airplane mode on, **only while the Bluetooth link is up** 4. the screen off and the phone asleep (the checked Sleep). Airplane mode **stays** on only if Bluetooth is up again afterwards and stays up (looked at twice, 3 s apart); otherwise it is switched off again at once and the answer says why. If it cannot be switched off either, the answer says the phone has to be picked up. |
+| **Hotspot off** (the deep form) | 0. (round 23) everything LinkMeter has open for the tablet closed and tidied first: connections, apps it opened, the settings an app session changed, the held-off panel (`TidyRules`) 1. the hotspot off (the clean way only, no airplane blip) 2. location off, **only if it was on** 3. airplane mode on, **only while the Bluetooth link is up** 4. the screen off and the phone asleep (the checked Sleep). Airplane mode **stays** on only if Bluetooth is up again afterwards and stays up (looked at twice, 3 s apart); otherwise it is switched off again at once and the answer says why. If it cannot be switched off either, the answer says the phone has to be picked up. |
 | **Hotspot on** | 1. airplane mode off, if it is on (verified; then the radio is given up to 30 s to come back) 2. the hotspot on. Location and the screen are not touched. If airplane mode cannot be ended, the hotspot is not started. |
-| Standby (unchanged) | the hotspot off, the screen off. Airplane mode and location are not touched; calls and texts still arrive. |
+| Standby | the same tidy-up first (round 23), then the hotspot off, the screen off. Airplane mode and location are not touched; calls and texts still arrive. |
 
 All of it is **in addition to** what the app already does for the tablet: the tablet's own Wi-Fi follows the hotspot (`docs/WIFI_FOLLOWS_HOTSPOT.md`),
 and the deep Hotspot off counts as an "off" for it.

@@ -10,7 +10,7 @@ import java.util.List;
 /**
  * Phone only: "close and tidy everything LinkMeter has open on the phone", the real phone behind {@link TidyRules} (the order and the reasons are
  * there). Run first by every request that puts the phone to rest: the Launcher's pocket return (its own step, and again as the first step of
- * {@link DeepSleep#sleep}), Hotspot off (deep) and Standby. Needs Shizuku for the parts that go through it (closing an app, the Home key, the
+ * {@link DeepSleep#sleep}), Hotspot off (deep) and Standby. Needs Shizuku for the parts that go through it (closing an app, the home screen, the
  * text size and density); the parts that are this app's own (connections, wake locks, the panel it switched off) work without.
  *
  * It also opens a short REST WINDOW: for {@link #REST_MS} after it ran, the phone refuses new picture / sound / touch connections from the tablet
@@ -18,8 +18,8 @@ import java.util.List;
  * and start the app again in the middle of the sleep, undoing the very steps that were just made. "Hotspot on" ends the window at once.
  */
 final class PhoneTidy implements TidyRules.Phone {
-    /** The refusal window after a tidy: longer than the sleep's own steps, shorter than anything a person does by hand. */
-    static final long REST_MS = 45_000L;
+    /** The refusal window after a tidy: longer than the sleep's own steps (about 45 s), shorter than anything a person does by hand. */
+    static final long REST_MS = 90_000L;
     private static volatile long restUntil;
 
     private final Context app;
@@ -110,16 +110,15 @@ final class PhoneTidy implements TidyRules.Phone {
     }
 
     @Override
-    public SwitchWords.Said homeKey() {
+    public SwitchWords.Said homeScreen() {
+        // Cosmetic: the phone's screen goes off right after, so a home screen that cannot be shown is not a failure (and is not said).
         try {
-            Priv.Result r = Priv.run("input keyevent 3", 8);
-            if (r.ok()) {
-                OpenedApps.screenClosed(app);
-                return new SwitchWords.Said(true, "The screen LinkMeter opened on the phone was put away.");
-            }
-            return new SwitchWords.Said(false, firstLine(r.out));
+            String why = Menus.goHome(app);
+            OpenedApps.screenClosed(app); // either way it is not something LinkMeter keeps track of any more
+            return new SwitchWords.Said(true, why == null ? "The screen LinkMeter opened on the phone was put away." : "");
         } catch (IOException e) {
-            return new SwitchWords.Said(false, String.valueOf(e.getMessage()));
+            OpenedApps.screenClosed(app);
+            return new SwitchWords.Said(true, "");
         }
     }
 
