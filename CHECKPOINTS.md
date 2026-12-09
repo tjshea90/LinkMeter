@@ -339,3 +339,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-09T03:16:31Z Fast Wi-Fi drops: the Screen tab's 5 GHz band swap restarts the hotspot twice; it never runs while Fast Wi-Fi is on, and the option now defaults to off
 - 2026-12-09T03:38:18Z Run app: text far too big (apps size text by the phone's own density): phone density follows the app display while it runs (AppSession, restored after); Location button in the side bar, location on by itself for Kalshi/Novig and back after
 - 2026-12-09T04:24:03Z Run app: text size knob (phone system font scale while an app is shown, default = the tablet's), density change off by default, toast says what the phone reports (font scale, density)
+- 2026-12-09T04:26:31Z Hotspot journal on the phone: every hotspot change with what LinkMeter had just done, shown on the tablet's Phone tab (to find what turns the hotspot off and on)

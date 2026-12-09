@@ -39,6 +39,7 @@ final class Radios {
                 int st = i.getIntExtra("wifi_state", -1);
                 if (st >= 10 && st <= 14) {
                     announced = st;
+                    HotspotJournal.hotspot(ctx, st); // the record of every hotspot change, with what LinkMeter had just done
                 }
             }
         };

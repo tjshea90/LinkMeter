@@ -587,7 +587,9 @@ final class ControlTab extends Tab {
         fPhoneApp.set(PhoneTabRules.versionText(lastPhone == null ? "" : lastPhone.optString("vn", ""), phoneCode), reachable ? Ui.FG : Ui.DIM);
         String upd = lastPhone == null ? "" : lastPhone.optString("upd", "");
         String crash = lastPhone == null ? "" : lastPhone.optString("crash", "");
-        String both = (upd.isEmpty() ? "" : "Last update on the phone: " + upd) + (upd.isEmpty() || crash.isEmpty() ? "" : "\n") + crash;
+        String hlog = lastPhone == null ? "" : lastPhone.optString("hlog", "");
+        String both = (upd.isEmpty() ? "" : "Last update on the phone: " + upd) + (upd.isEmpty() || crash.isEmpty() ? "" : "\n") + crash
+                + (hlog.isEmpty() ? "" : (upd.isEmpty() && crash.isEmpty() ? "" : "\n") + "Hotspot changes (newest last):\n" + hlog);
         tLastUpdate.setText(both);
         tLastUpdate.setVisibility(both.isEmpty() ? View.GONE : View.VISIBLE);
         String blocked = PhoneTabRules.updateBlocked(reachable, overBluetooth());

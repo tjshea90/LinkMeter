@@ -54,6 +54,10 @@ final class Status {
             if (!crash.isEmpty()) {
                 o.put("crash", crash);
             }
+            String hlog = HotspotJournal.text(c, 6);
+            if (!hlog.isEmpty()) {
+                o.put("hlog", hlog);
+            }
             String upd = Updater.lastResult(c);
             if (!upd.isEmpty()) {
                 o.put("upd", upd.length() > 200 ? upd.substring(0, 200) : upd);

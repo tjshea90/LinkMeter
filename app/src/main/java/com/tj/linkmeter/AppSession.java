@@ -46,6 +46,7 @@ final class AppSession {
             H.removeCallbacks(RESTORE);
         }
         StringBuilder s = new StringBuilder();
+        HotspotJournal.note("app session begin (text size " + fontPct + ", density " + dpi + ", location " + loc + ")");
         synchronized (WORK) {
             try {
                 s.append(readings(c));
@@ -107,6 +108,7 @@ final class AppSession {
     }
 
     private static void restore(Context c) {
+        HotspotJournal.note("app session restore");
         synchronized (WORK) {
             StringBuilder s = new StringBuilder();
             try {

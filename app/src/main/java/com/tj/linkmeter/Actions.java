@@ -111,6 +111,7 @@ final class Actions {
      * {@link NotDone} when it plainly did not.
      */
     static String perform(Context app, String name, boolean viaBluetooth) throws IOException {
+        HotspotJournal.note("action " + name);
         switch (name) {
             case "hotspot_on":
             case "boot_hotspot_on":

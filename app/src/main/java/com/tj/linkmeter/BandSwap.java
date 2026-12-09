@@ -123,6 +123,7 @@ final class BandSwap {
                 new Thread(() -> {
                     try {
                         Thread.sleep(1500); // the answer to the tablet leaves first
+                        HotspotJournal.note("band swap to 5 GHz: hotspot restart");
                         Cells.shellMain(c, "hotspot-restart", 55);
                     } catch (IOException | InterruptedException ignored) {
                         // the band is saved; the phone's idle check puts it back
@@ -144,6 +145,7 @@ final class BandSwap {
                 new Thread(() -> {
                     try {
                         Thread.sleep(1500);
+                        HotspotJournal.note("band swap back to 2.4 GHz: hotspot restart");
                         Cells.shellMain(c, "hotspot-restart", 55);
                     } catch (IOException | InterruptedException ignored) {
                         // the band is saved
@@ -161,6 +163,7 @@ final class BandSwap {
                 return;
             }
             if (restoreBand(c)) {
+                HotspotJournal.note("band swap idle restore: hotspot restart");
                 Cells.shellMain(c, "hotspot-restart", 55);
             }
         }

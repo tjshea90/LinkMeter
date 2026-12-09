@@ -53,6 +53,7 @@ public class SenderService extends Service {
             return START_NOT_STICKY;
         }
         lastFailure = "";
+        HotspotJournal.note("phone app service started");
         try {
             startInForeground();
         } catch (RuntimeException e) {
