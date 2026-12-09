@@ -16,7 +16,7 @@ final class Icons {
         // the two ways to the phone
         BLUETOOTH, HOTSPOT,
         // the Texts screens
-        PLUS, SEARCH, TRASH, PIN, ARCHIVE, SEND, MORE, CHECK, MUTE,
+        PLUS, SEARCH, TRASH, PIN, LOCATION, ARCHIVE, SEND, MORE, CHECK, MUTE,
         // a conversation's "jump to the newest message" button, and the smiling face of the reactions
         CHEVRON_DOWN, SMILE,
         // the Calls screens: the handset, the hang-up, the dial pad, recents, a person, the headset and the arrows of the call list
@@ -316,6 +316,12 @@ final class Icons {
             case PIN:
                 p.poly(pts(cx, cy, r, -0.34f, -0.86f, 0.34f, -0.86f, 0.26f, -0.1f, 0.58f, 0.2f, -0.58f, 0.2f, -0.26f, -0.1f), true, false);
                 p.line(cx, cy + 0.2f * r, cx, cy + 0.92f * r);
+                break;
+            case LOCATION: // a map marker: a round head, a point below, a dot inside
+                p.circle(cx, cy - 0.28f * r, 0.5f * r);
+                p.line(cx - 0.44f * r, cy - 0.06f * r, cx, cy + 0.92f * r);
+                p.line(cx + 0.44f * r, cy - 0.06f * r, cx, cy + 0.92f * r);
+                p.circle(cx, cy - 0.28f * r, 0.14f * r);
                 break;
             case ARCHIVE:
                 p.rrect(cx - 0.88f * r, cy - 0.78f * r, cx + 0.88f * r, cy - 0.3f * r, 0.08f * r);

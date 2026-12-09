@@ -221,6 +221,24 @@ final class ScreenPrefs {
         Cfg.setInt(c, "appSizePct", v);
     }
 
+    /** While an app is shown: set the phone's own screen density to the app display's, so the app's text is not about 2.4 times too big (see AppSession). */
+    boolean appMatchDensity() {
+        return Cfg.getBool(c, "appDens", true);
+    }
+
+    void setAppMatchDensity(boolean v) {
+        Cfg.setBool(c, "appDens", v);
+    }
+
+    /** Switch the phone's location on by itself while Kalshi or Novig is shown, and off again when it is left. */
+    boolean appLocationAuto() {
+        return Cfg.getBool(c, "appLocAuto", true);
+    }
+
+    void setAppLocationAuto(boolean v) {
+        Cfg.setBool(c, "appLocAuto", v);
+    }
+
     /** The phone's lock-screen PIN, kept here so it can be shown and changed, and sent to the phone ({@link PinSync}); "" = none. */
     String phonePin() {
         return Cfg.getStr(c, "phonePin", "");

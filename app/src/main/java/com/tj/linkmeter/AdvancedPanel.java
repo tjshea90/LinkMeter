@@ -277,6 +277,13 @@ final class AdvancedPanel {
         }));
         col.addView(note("Native: an app lays itself out like one of this tablet's own apps (same text and button size). Smaller fits more on the "
                 + "screen, Larger makes everything bigger. It applies the next time an app is started."), Ui.lp(c, 2));
+        col.addView(check("Match the phone's screen density to the app (fixes text far too big)", prefs.appMatchDensity(), prefs::setAppMatchDensity), Ui.lp(c, 8));
+        col.addView(note("Some apps size their text by the phone's own screen density, not the density of the display they run on, so on the tablet "
+                + "the text came out about 2.4 times too big and clipped. While an app is shown the phone's screen density is set to the app's, "
+                + "and put back a few seconds after you leave. If something looks wrong, turn this off."), Ui.lp(c, 2));
+        col.addView(check("Turn the phone's location on by itself for Kalshi and Novig", prefs.appLocationAuto(), prefs::setAppLocationAuto), Ui.lp(c, 8));
+        col.addView(note("On when the app opens, back to what it was when you leave the app or this feature. The Location button in the app's side bar "
+                + "switches it by hand for any app."), Ui.lp(c, 2));
         col.addView(check("Sound from the phone while an app is shown", prefs.appSound(), prefs::setAppSound), Ui.lp(c, 8));
         col.addView(note("The phone sends what it plays (AAC, 128 kbit/s) and the tablet plays it; the phone's own speaker is silent meanwhile "
                 + "(its notification sounds come to the tablet too). Silence sends nothing. If the sound does not start, a message says why. "

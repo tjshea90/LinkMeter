@@ -142,11 +142,14 @@ final class Screen {
                         }
                     }
                     DARK_STARTED.set(Boolean.FALSE);
+                    SESSION_BEGUN.set(Boolean.FALSE);
                     try {
                         video(c, r, out, pm);
                     } finally {
                         AppDark.stop(c, DARK_STARTED.get());
                         DARK_STARTED.set(Boolean.FALSE);
+                        AppSession.end(c, SESSION_BEGUN.get());
+                        SESSION_BEGUN.set(Boolean.FALSE);
                         if (screenLock != null && screenLock.isHeld()) {
                             screenLock.release();
                         }
@@ -214,6 +217,11 @@ final class Screen {
                         PhonePin.set(c, p);
                         ok(out, p.isEmpty() ? "The phone no longer keeps a PIN." : "The phone keeps the PIN and types it after a Wake.");
                     }
+                    break;
+                }
+                case "/screen/location": { // the side bar's Location button: ?on=1|0 switches, none reads; during an app it goes back when the app is left
+                    String on = r.q("on");
+                    Http.json(out, 200, AppSession.location(c, on.isEmpty() ? null : Boolean.valueOf("1".equals(on))));
                     break;
                 }
                 case "/screen/pinstate":
@@ -636,6 +644,14 @@ final class Screen {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
+            // ?dens=1: the phone's own density is set to the app display's (?dpi) so the app's text is the right size; ?loc=1: location on.
+            // Both are put back by AppSession.end (called by serve() when this video ends).
+            boolean dens = "1".equals(r.q("dens"));
+            boolean loc = "1".equals(r.q("loc"));
+            if (dens || loc) {
+                SESSION_BEGUN.set(Boolean.TRUE);
+                AppSession.begin(c, dens ? (int) Math.max(120, Math.min(640, r.qLong("dpi", 320))) : 0, loc);
+            }
         }
         int[] real = realSize(c);
         int tw = (int) Math.max(240, Math.min(1920, r.qLong("w", 720))) / 16 * 16;
@@ -944,6 +960,14 @@ final class Screen {
             p.destroy();
         }
     }
+
+    /** Set when AppSession.begin ran for the video request this thread serves; read by serve() when that request ends. */
+    private static final ThreadLocal<Boolean> SESSION_BEGUN = new ThreadLocal<Boolean>() {
+        @Override
+        protected Boolean initialValue() {
+            return Boolean.FALSE;
+        }
+    };
 
     /** Set by startDark on the thread that serves one video request; read by serve() when that request ends. */
     private static final ThreadLocal<Boolean> DARK_STARTED = new ThreadLocal<Boolean>() {

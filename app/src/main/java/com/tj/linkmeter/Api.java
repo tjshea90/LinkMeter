@@ -111,6 +111,7 @@ final class Api {
             case "/screen/text":
             case "/screen/pin":
             case "/screen/pinsave":
+            case "/screen/location":
             case "/screen/pinstate":
                 if (phone) {
                     Screen.serve(c, r, out);

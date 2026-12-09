@@ -1,0 +1,188 @@
+package com.tj.linkmeter;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import java.io.IOException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Phone only: two things the phone's settings do for as long as an app is shown on the tablet, both undone a few seconds after the last
+ * app video ends (a restart of the video does not flip them) and recorded in SharedPreferences BEFORE they change, so a cut-off can still
+ * be undone ({@link #recover}, from the service start):
+ * - the phone's SCREEN DENSITY (`wm density`). Field report 2026-12-09 (screenshots of Novig and Kalshi): with the app's own display at the
+ *   tablet's density the layout was right but every text was about 2.4 times too big and clipped: the text kept the size of the phone's real
+ *   density (420 dpi). So while an app is shown the phone's own density is set to the SAME value as the app's display (the phone's screen is
+ *   dark meanwhile, or shows only what the user chose), and put back after.
+ * - the phone's LOCATION (for Kalshi and Novig, or the Location button of the app's side bar): switched on, and back to what it was before.
+ */
+final class AppSession {
+    private AppSession() {}
+
+    private static final Handler H = new Handler(Looper.getMainLooper());
+    private static final Object LOCK = new Object();
+    private static final Object WORK = new Object();
+    private static final long RESTORE_DELAY_MS = 5000;
+    private static final Pattern OVERRIDE = Pattern.compile("Override density:\\s*(\\d+)");
+    private static int users;
+    private static volatile Context appCtx;
+    private static volatile String status = "";
+
+    private static SharedPreferences prefs(Context c) {
+        return c.getApplicationContext().getSharedPreferences("appsession", Context.MODE_PRIVATE);
+    }
+
+    static String status() {
+        return status;
+    }
+
+    /** Before the app's display is made: density (dpi > 0) and location (loc). Blocks for a second or two. Pair with {@link #end}. */
+    static void begin(Context c, int dpi, boolean loc) {
+        appCtx = c.getApplicationContext();
+        synchronized (LOCK) {
+            users++;
+            H.removeCallbacks(RESTORE);
+        }
+        StringBuilder s = new StringBuilder();
+        synchronized (WORK) {
+            try {
+                if (dpi > 0) {
+                    s.append(densityLocked(c, dpi));
+                }
+                if (loc) {
+                    if (s.length() > 0) {
+                        s.append("; ");
+                    }
+                    s.append(locationLocked(c, true));
+                }
+            } catch (RuntimeException e) {
+                s.append("failed: ").append(e);
+            }
+        }
+        status = s.toString();
+    }
+
+    /** The video that called {@link #begin} ended. */
+    static void end(Context c, boolean wasBegun) {
+        if (!wasBegun) {
+            return;
+        }
+        synchronized (LOCK) {
+            if (users > 0) {
+                users--;
+            }
+            if (users == 0) {
+                H.postDelayed(RESTORE, RESTORE_DELAY_MS);
+            }
+        }
+    }
+
+    private static final Runnable RESTORE = new Runnable() {
+        @Override
+        public void run() {
+            synchronized (LOCK) {
+                if (users > 0) {
+                    return;
+                }
+            }
+            final Context app = appCtx;
+            if (app != null) {
+                new Thread(() -> restore(app), "linkmeter-appsession-restore").start();
+            }
+        }
+    };
+
+    /** Puts density and location back (from the service start too: the app died while an app was shown). */
+    static void recover(Context c) {
+        appCtx = c.getApplicationContext();
+        if (prefs(c).getBoolean("densityOn", false) || prefs(c).getBoolean("locSet", false)) {
+            new Thread(() -> restore(c.getApplicationContext()), "linkmeter-appsession-recover").start();
+        }
+    }
+
+    private static void restore(Context c) {
+        synchronized (WORK) {
+            StringBuilder s = new StringBuilder();
+            try {
+                SharedPreferences p = prefs(c);
+                if (p.getBoolean("densityOn", false)) {
+                    String orig = p.getString("origDensity", "reset");
+                    Priv.Result r = Priv.run(orig.matches("\\d+") ? "wm density " + orig : "wm density reset", 15);
+                    if (r.ok()) {
+                        p.edit().putBoolean("densityOn", false).commit();
+                        s.append("density back");
+                    } else {
+                        s.append("density NOT back: ").append(r.out.trim());
+                    }
+                }
+                if (p.getBoolean("locSet", false)) {
+                    int orig = p.getInt("locOrig", -1);
+                    if (orig == 0) {
+                        SwitchWords.Said said = PhoneLocation.set(c, false);
+                        if (said.done) {
+                            p.edit().putBoolean("locSet", false).commit();
+                        }
+                        s.append(s.length() > 0 ? "; " : "").append(said.text);
+                    } else {
+                        p.edit().putBoolean("locSet", false).commit(); // it was on (or not known) before: left alone
+                    }
+                }
+            } catch (IOException | RuntimeException e) {
+                s.append("restore failed: ").append(e.getMessage());
+            }
+            if (s.length() > 0) {
+                status = s.toString();
+            }
+        }
+    }
+
+    private static String densityLocked(Context c, int dpi) {
+        SharedPreferences p = prefs(c);
+        try {
+            if (!p.getBoolean("densityOn", false)) {
+                Priv.Result now = Priv.run("wm density 2>&1", 8);
+                Matcher m = OVERRIDE.matcher(now.out);
+                p.edit().putString("origDensity", m.find() ? m.group(1) : "reset").putBoolean("densityOn", true).commit(); // written down first
+            }
+            Priv.Result r = Priv.run("wm density " + dpi + " 2>&1", 15);
+            if (!r.ok()) {
+                return "density not changed: " + r.out.trim();
+            }
+            Thread.sleep(1200); // the phone re-lays-out its screens; the app's display is made after that
+            return "density " + dpi;
+        } catch (IOException e) {
+            return "density not changed: " + e.getMessage();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "density: interrupted";
+        }
+    }
+
+    private static String locationLocked(Context c, boolean on) {
+        SharedPreferences p = prefs(c);
+        if (!p.getBoolean("locSet", false)) {
+            Boolean before = PhoneLocation.on(c);
+            p.edit().putInt("locOrig", before == null ? -1 : before ? 1 : 0).putBoolean("locSet", true).commit(); // written down first
+        }
+        return PhoneLocation.set(c, on).text;
+    }
+
+    /** The side bar's Location button (and a plain read when on is null). Answer: JSON. */
+    static String location(Context c, Boolean on) {
+        synchronized (WORK) {
+            String text = "";
+            boolean active;
+            synchronized (LOCK) {
+                active = users > 0;
+            }
+            if (on != null) {
+                // during an app: remembered, so that it goes back to what it was when the app is left
+                text = active ? locationLocked(c, on) : PhoneLocation.set(c, on).text;
+            }
+            Boolean now = PhoneLocation.on(c);
+            return "{\"on\":" + (now != null && now) + ",\"known\":" + (now != null) + ",\"msg\":" + org.json.JSONObject.quote(text) + "}";
+        }
+    }
+}

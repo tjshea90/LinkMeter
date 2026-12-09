@@ -40,6 +40,9 @@ final class AppStream {
     private final ScreenPrefs prefs;
     private final String pkg;
     private final String label;
+    /** The phone's location is wanted on for this app (Kalshi or Novig by themselves, or the side bar's button): sent with every video request. */
+    private boolean locOn;
+    private BarButton locBtn;
 
     private Dialog dlg;
     private AspectSurfaceView vid;
@@ -75,6 +78,8 @@ final class AppStream {
         this.prefs = new ScreenPrefs(act);
         this.pkg = pkg;
         this.label = label;
+        String both = (pkg + " " + label).toLowerCase(java.util.Locale.ROOT);
+        this.locOn = prefs.appLocationAuto() && (both.contains("kalshi") || both.contains("novig"));
     }
 
     // ------------------------------------------------------------ choosing the app
@@ -239,6 +244,12 @@ final class AppStream {
             dlg.dismiss();
             pick(act);
         }));
+        locBtn = new BarButton(c, Icons.Kind.LOCATION, "Location", v -> {
+            toggleLocation();
+            pokePanel();
+        });
+        locBtn.setActive(locOn);
+        bar.addView(locBtn);
         panel = new FrameLayout(c);
         panel.setBackgroundColor(0xEE0B0D10);
         panel.setClickable(true); // a tap on the panel must not reach the app behind it
@@ -354,6 +365,22 @@ final class AppStream {
         connectCtl();
     }
 
+    /** The side bar's Location button: the phone's location on or off (back to what it was when the app is left). */
+    private void toggleLocation() {
+        final boolean want = !locOn;
+        Call.runOverHotspot(act, "POST", "/screen/location?on=" + (want ? 1 : 0), 30000, (ok, text, json) -> {
+            if (ok && json != null) {
+                locOn = json.optBoolean("on", want);
+                Toast.makeText(act, locOn ? "The phone's location is on." : "The phone's location is off.", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(act, "Location did not change: " + text, Toast.LENGTH_LONG).show();
+            }
+            if (locBtn != null) {
+                locBtn.setActive(locOn);
+            }
+        });
+    }
+
     private void startVideo() {
         stopVideo();
         final String host = Net.phoneHost(act);
@@ -377,7 +404,7 @@ final class AppStream {
         int dpi = AppSizing.density(shortSide, stageShort, tabletDpi, prefs.appSizePct());
         String q = "app=" + pkg + "&w=" + w + "&h=" + h + "&dpi=" + dpi + "&br=" + (Math.max(prefs.vidKbps(), 3000) * 1000L)
                 + "&fps=" + Math.max(30, prefs.vidFps() == 0 ? 60 : prefs.vidFps()) + "&smart=" + (prefs.smartBitrate() ? 1 : 0)
-                + prefs.codecQuery() + (prefs.appBlackScreen() ? "&dark=1" : "") + (prefs.appPanelOff() ? "&panel=1" : ""); // what the phone's own screen does meanwhile
+                + (prefs.appMatchDensity() ? "&dens=1" : "") + (locOn ? "&loc=1" : "") + prefs.codecQuery() + (prefs.appBlackScreen() ? "&dark=1" : "") + (prefs.appPanelOff() ? "&panel=1" : ""); // what the phone's own screen does meanwhile
         gotFrame = false;
         final int g = ++gen;
         say(failures > 0 ? "Reconnecting…" : "Starting " + label + " on the phone…");

@@ -617,3 +617,7 @@ again without touching the phone. The keeper is a helper that outlives the app a
   170 dpi = 565 dp), scaled by Options > "App size" (`ScreenPrefs.appSizePct`: 85/100/115/135). The old rule (a fixed 360 dp phone layout) made apps 1.57 times too big and
   cut text off. The picture is never wider than the tablet's pixels (rounded up to 16: 608 for 600) so less is encoded and sent.
 - Panel off while an app is shown is now ON by default (`ScreenPrefs.appPanelOff`).
+- Density and location while an app is shown (2026-12-09 seventeenth round, NOT RUN ON A DEVICE): `AppSession` (phone). `dens=1` + `dpi` on the app video request: `wm density <dpi>` on the phone itself
+  (text of some apps follows the phone's density, not the display's), `loc=1`: `PhoneLocation.set(true)`. Both written down in prefs `appsession` first and undone 5 s after the last app
+  video (`Screen.serve` finally -> `AppSession.end`) and by `AppSession.recover` at the service start. `/screen/location[?on=1|0]` is the side bar's Location button. Tablet: `AppStream` (`locOn`, `locBtn`,
+  Kalshi/Novig match on package + label), options in `AdvancedPanel`, prefs `appDens`, `appLocAuto`.
