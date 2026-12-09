@@ -397,7 +397,7 @@ final class Screen {
 
     private static synchronized boolean injectorReady(Context c) {
         try {
-            if (injector != null && injector.isAlive()) {
+            if (Priv.alive(injector)) {
                 return true;
             }
         } catch (RuntimeException ignored) {

@@ -124,6 +124,25 @@ final class Priv {
     }
 
     /** Starts a long-running shell command and returns it. The caller must destroy the process. */
+    /**
+     * Is this process still running? Process.isAlive() asks exitValue() and reads "has not exited" as a IllegalThreadStateException;
+     * a Shizuku process carries that answer over Binder, which turns it into a plain IllegalArgumentException ("process hasn't exited"):
+     * that means RUNNING here, not a failure. Any other error (the binder is dead) means it is gone.
+     */
+    static boolean alive(Process p) {
+        if (p == null) {
+            return false;
+        }
+        try {
+            p.exitValue();
+            return false;
+        } catch (IllegalArgumentException e) { // includes IllegalThreadStateException
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     static Process spawn(String shellCmd) throws IOException {
         if (state() != READY) {
             throw new IOException(stateText(state()));

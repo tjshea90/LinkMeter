@@ -136,7 +136,7 @@ final class AppDark {
 
     /** Switches the panel off with a helper that stays (and puts the panel back by itself when it loses its input). What happened, for the status. */
     private static String panelOffLocked(Context c) {
-        if (holder != null && holder.isAlive()) {
+        if (Priv.alive(holder)) {
             return "panel off (already)";
         }
         try {
@@ -182,7 +182,7 @@ final class AppDark {
                 // it is gone already, which switched the panel on
             }
             long end = android.os.SystemClock.elapsedRealtime() + 6000;
-            while (p.isAlive() && android.os.SystemClock.elapsedRealtime() < end) {
+            while (Priv.alive(p) && android.os.SystemClock.elapsedRealtime() < end) {
                 try {
                     Thread.sleep(50);
                 } catch (InterruptedException e) {
