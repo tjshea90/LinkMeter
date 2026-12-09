@@ -18,7 +18,7 @@ import java.util.regex.Pattern;
  * - the band is changed only when the hotspot is on 2.4 GHz now (never "either", never when it is already 5 GHz), and only
  *   believed when the phone gives the new band back (Samsung may keep its own);
  * - the hotspot is restarted only if it is ON (a band change alone never switches a hotspot on);
- * - the phone puts the band back by itself once the tablet has been silent for three minutes with no stream open, so a tablet
+ * - the phone puts the band back by itself once the tablet has not used the Screen tab or Run app for three minutes (no stream open), so a tablet
  *   that crashed or cannot reach 5 GHz is never left locked out.
  */
 final class BandSwap {
@@ -49,7 +49,7 @@ final class BandSwap {
                 return;
             }
             long since = System.currentTimeMillis() - prefs(app).getLong("at", 0);
-            if (BandRules.restoreDue(true, Screen.openStreams(), RemoteProfile.idleMs(), since) && Priv.ready()) {
+            if (BandRules.restoreDue(true, Screen.openStreams(), Screen.screenIdleMs(), since) && Priv.ready()) {
                 new Thread(() -> {
                     try {
                         restore(app);

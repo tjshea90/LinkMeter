@@ -340,3 +340,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-09T03:38:18Z Run app: text far too big (apps size text by the phone's own density): phone density follows the app display while it runs (AppSession, restored after); Location button in the side bar, location on by itself for Kalshi/Novig and back after
 - 2026-12-09T04:24:03Z Run app: text size knob (phone system font scale while an app is shown, default = the tablet's), density change off by default, toast says what the phone reports (font scale, density)
 - 2026-12-09T04:26:31Z Hotspot journal on the phone: every hotspot change with what LinkMeter had just done, shown on the tablet's Phone tab (to find what turns the hotspot off and on)
+- 2026-12-09T04:31:21Z Hotspot stuck on 5 GHz after the Screen tab: the phone put 2.4 GHz back only when the tablet was silent, which never happens; now after 3 min without Screen tab / Run app use

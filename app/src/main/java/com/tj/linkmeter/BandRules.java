@@ -20,7 +20,7 @@ final class BandRules {
     static final long BLOCK_MS = 30 * 60 * 1000L;
     /** How long the tablet waits for the link to come back after the hotspot restarted. */
     static final long WAIT_MS = 60 * 1000L;
-    /** The phone puts the band back when the tablet has been silent this long, and not sooner than MIN_HOLD_MS after the change. */
+    /** The phone puts the band back when the tablet has not used the Screen tab or Run app for this long, and not sooner than MIN_HOLD_MS after the change. */
     static final long IDLE_MS = 3 * 60 * 1000L;
     static final long MIN_HOLD_MS = 60 * 1000L;
 
