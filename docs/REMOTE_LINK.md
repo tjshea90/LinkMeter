@@ -36,7 +36,7 @@ exist too, but they say plainly that someone has to touch the phone afterwards.
   caller).
   At most 2 connections are open; one more closes a connection that has not yet sent a properly signed request before one that
   has (`RemoteRoutes.givesWay`), so a stranger in range cannot push the tablet out.
-  Needs the `BLUETOOTH_CONNECT` permission on Android 12+ (the phone is Android 16): given through Shizuku by `bt_setup`
+  Needs the `BLUETOOTH_CONNECT` permission on Android 12+ (the phone was Android 16 and has been Android 17 since 2026-12-09): given through Shizuku by `bt_setup`
   (`pm grant`), or by Android's own "Nearby devices" question on the phone.
   The phone's own screen (LinkMeter on the phone, "Tablet link") has the switch "Let the tablet reach this phone over Bluetooth",
   the state of the link in words, and ONE button for what is missing: "Allow Bluetooth" (`BtServer.grantPermission` through Shizuku
@@ -282,6 +282,51 @@ Nothing here has run on the devices, so the tablet is written to claim only what
   tablet while its app is open, so it cannot tell "nobody uses the hotspot" from "the user is watching a film in another app".
   The phone's own setting does this properly (Samsung: Mobile Hotspot > Configure > Advanced > Turn off when no device connected),
   and with the Bluetooth link a hotspot that switched itself off is one tap away.
+
+## Staying reachable while the phone sleeps, and what it costs (audit and keep-on guard, 2026-12-09)
+
+The user's wish: the Bluetooth link must ALWAYS be available (the tablet turns the hotspot, Wi-Fi, airplane mode, the screen back on),
+and it must cost as little battery as possible: it only has to hear the tablet. What the code does, read line by line (NOTHING was
+measured on a device; the battery figures are Android's, not ours):
+
+- **What the door is.** `listenUsingInsecureRfcommWithServiceRecord`: a service record plus the radio's normal "connectable" state.
+  It is passive. The app never makes the phone discoverable, never advertises or scans (no `BLUETOOTH_ADVERTISE` / `BLUETOOTH_SCAN`
+  in the door), never starts a device search (`startDiscovery` exists only in `HeadsetLink`, the Calls feature, when the tablet's Calls screen asks it to look for headsets), and
+  has no timer, alarm or poller for it. The accept thread blocks in `accept()`. How often the Bluetooth chip itself listens for a
+  call is Android's setting and cannot be changed by an app.
+- **What wakes the phone.** Only a call from the tablet. The chip wakes the processor; `Awake.linkBusy` holds it 5 s (the greeting),
+  then only while a request is answered (120 s at most, released when the answer is out); a caller that stays silent is hung up
+  after 15 s (90 s once it has made a good request). Every hold runs out by itself.
+- **What the phone does by itself otherwise: nothing periodic.** `Guard` ticks only while a radio change is waiting to be undone,
+  `Eco` has an alarm only while its saver is in use, `Radios` and `BtServer` only listen to broadcasts, `FastRelay` sleeps until the
+  paired tablet uses it.
+- **The tablet.** One connection, reused for 25 s, closed 30 s after the last use or when the app leaves the screen; the questions a
+  screen repeats (`Reach.hotspotOnly`, `PollPace`) never go over Bluetooth; a status read never switches the tablet's own Bluetooth
+  on. The link itself runs nothing on the tablet while the app is closed: a connection is made only for a request.
+- **What could still shut the door, and what covers it:**
+
+| What happens | What covers it |
+| :- | :- |
+| Bluetooth switched off (by hand, by Android, airplane mode started by hand) | NEW `BtKeepRules` + `BtServer.keepWatch`: below |
+| the app process is killed (memory, crash) | `SenderService` is START_STICKY: Android restarts it and `BtServer.start` listens again; `CrashNote` / `ExitWords` say why it ended (Android 17's memory limit has its own words) |
+| the phone restarts | `BootReceiver` starts the service (`Cfg.autoStart`, on by default). It can only run after the FIRST UNLOCK after a restart (LinkMeter's settings live in credential-encrypted storage; there is no Direct Boot support): a phone that restarted by itself overnight stays out of reach until it is unlocked once. NOT changed: it would mean moving the pairing secret out of the normal storage. |
+| Shizuku is not running | the keep-on guard cannot act (a normal app may not switch Bluetooth on any more); the phone's screen says so |
+| the user's own switch "Let the tablet reach this phone over Bluetooth" is off | respected: nothing is held, nothing is switched on |
+
+- **The keep-on guard (`BtKeepRules`, hooked into `BtServer`).** When Android reports Bluetooth OFF (`ACTION_STATE_CHANGED`, the same
+  receiver that already closes and reopens the listener), and also when the service starts with Bluetooth off, and when the tablet's
+  status read passes while it is off (`poke`), `keepWatch` asks `BtKeepRules.offSeen`. If the user's switch is on and Shizuku is
+  ready it schedules ONE switch-on 4 s later (`svc bluetooth enable`, the same `BtServer.switchOn` the phone's button and the deep
+  sleep already use), holding the processor for those few seconds so a phone that is going to sleep cannot freeze it (the longer
+  retry waits do not hold it). Failure: retry after 30 s, then 2 min, then it gives up for 15 min. A person who switches Bluetooth
+  off again within a minute of LinkMeter switching it on, twice, is believed: it leaves Bluetooth alone for 15 min. Whatever
+  happens it switches on at most 6 times an hour (a simulated phone that is switched off every 64 s showed 53 an hour before the
+  cap existed; the test pins 6). Moving the switch on the phone's screen, "Try again" and a new start of the service forget what
+  was held back (`BtServer.userAsked`, `KEEP.reset`). The airplane mode of the deep sleep needs no special case: Android takes
+  Bluetooth away, the guard and `DeepSleep.airplane` both put it back (the command is harmless twice, and `keepRun` looks first).
+  Tests: `tools/test/BtKeepRulesTest.java` (70 checks, 9 hand-made mutants caught).
+  NOT KNOWN until a device tries it: whether `svc bluetooth enable` works for the shell user on Android 17 (the fallback
+  `cmd bluetooth_manager enable` is in the same command line), and whether the phone's maker adds its own Bluetooth timeout.
 
 ## Safety
 

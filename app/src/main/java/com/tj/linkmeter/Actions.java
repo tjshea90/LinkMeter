@@ -979,6 +979,12 @@ final class Actions {
             "settings get global low_power; settings get global low_power_sticky; settings get system psm_switch; "
                     + "dumpsys power 2>&1 | grep -iE 'mBatterySaver|PowerSaveMode|low.?power' | head -12",
             "cat /sys/class/power_supply/battery/current_now 2>&1; dumpsys battery 2>&1 | head -30",
+            // Android 17 (API 37): the full SDK number, the commands the link and the sleep depend on, and whether Bluetooth is one of the radios
+            // airplane mode takes away (airplane_mode_radios) and whether it may be switched back on inside it (the toggleable list)
+            "getprop ro.build.version.sdk_full; getprop ro.build.version.security_patch",
+            "svc bluetooth 2>&1 | head -6; cmd bluetooth_manager help 2>&1 | head -12",
+            "settings get global bluetooth_on; settings get global airplane_mode_radios; settings get global airplane_mode_toggleable_radios",
+            "am memory-limiter status 2>&1 | head -12",
         };
         StringBuilder sb = new StringBuilder();
         for (String cmd : cmds) {

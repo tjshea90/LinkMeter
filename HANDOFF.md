@@ -8,6 +8,25 @@ session's transcript.
 
 ## RESUME HERE (newest session first)
 
+**2026-12-09 (twenty-fourth round, same branch; NOT RUN ON A DEVICE; code and docs FINISHED, closing save = the release after v0.2.250; CHECK its CI run + release first thing).** THE USER SAID (3rd message of the
+session): the phone now has ANDROID 17: "optimize everything for Android 17 and make sure all the features of the apps and Shizuku still work"; and "audit the Bluetooth link path from LinkMeter phone to tablet: the
+Bluetooth must always be available so the tablet can turn on all the phone features, the hotspot, turn off airplane mode; keep it available but use as little battery as possible; it only needs to hear the
+tablet's commands". DONE: (1) BLUETOOTH AUDIT (code reading, docs/REMOTE_LINK.md "Staying reachable while the phone sleeps"): the door is already passive (insecure RFCOMM listener: no discoverable mode, no
+scan/advertise, no polling, wake lock only per connection and bounded); the phone does nothing periodic by itself; the tablet makes a connection only for a request. ONE REAL GAP found and fixed: when Bluetooth
+went OFF (by hand, by Android, airplane mode by hand) the door closed and NOTHING switched Bluetooth on again, so the tablet was locked out. NEW `BtKeepRules` (pure) + `BtServer.keepWatch/keepRun`: after
+Bluetooth reports OFF (also at service start, and when the tablet's status read passes) it switches Bluetooth on 4 s later through Shizuku (`BtServer.switchOn`), only while the user's switch "Let the tablet
+reach this phone over Bluetooth" is on and Shizuku is ready; failures retry after 30 s / 2 min then pause 15 min; a person who switches it off again within a minute, twice, is believed (15 min pause); at most
+6 switch-ons an hour (the simulation found 53 an hour without that cap). `tools/test/BtKeepRulesTest.java` (70 checks, 9 mutants caught). The switch's explanation text says so (`PhoneScreenRules.BT_EXPLAIN`).
+(2) ANDROID 17 REVIEW (docs/APP_REFERENCE.md "Android 17 (API 37) review"): targetSdk/compileSdk STAY 34 on purpose (target 37 needs ACCESS_LOCAL_NETWORK for the phone<->tablet TCP link; platform 37 is not
+installed here); RFCOMM -1 change already handled; cleartext / foreground-service / re-pairing items need nothing; Android 17's MEMORY LIMIT kill now has words (`ExitWords` + `CrashNote`, 69 checks); the phone
+Probe (`Actions.probe`) now also reports `ro.build.version.sdk_full`, `svc bluetooth` / `cmd bluetooth_manager` help, whether Bluetooth is one of the radios airplane mode takes (`airplane_mode_radios`,
+`airplane_mode_toggleable_radios`) and `am memory-limiter status`. SHIZUKU is third-party: its issue #2180 (13.6.0 root mode on an Android 17 Pixel) is named in the docs; nothing about it could be tested here.
+Full `tools/test.sh` green, `assembleRelease` OK before the closing save. LIMITS NOT CHANGED: LinkMeter cannot start after a restart until the phone is unlocked once (credential-encrypted storage, no Direct
+Boot); Boot assist needs the home Wi-Fi to be an allowed network for Android 17's ADB Wi-Fi 2.0.
+ASK THE USER (after installing the new release on BOTH devices): (a) on the phone, Phone tab > Safety check / tablet's Probe: do `svc bluetooth`, `cmd bluetooth_manager`, `cmd connectivity airplane-mode`
+still answer on Android 17? (b) switch Bluetooth off on the phone: does it come back within ~10 s (needs Shizuku ready)? Does the tablet's Home card still show the link "Ready"? (c) after the pocket return /
+Hotspot off (airplane mode): is the phone's Bluetooth still listening and does "Hotspot on" from the tablet wake it? (d) does Shizuku still start after the Android 17 update?
+
 **2026-12-09 (twenty-third round, same branch; NOT RUN ON A DEVICE; FINISHED, closing save = the next release after v0.2.249).** THE USER SAID (2nd message of the session): keep the OLD manual
 "Hotspot Wi-Fi band" choice (2.4 / 5 / Either), only the AUTOMATIC 5 GHz swap stays gone; and the Launcher's "return to custom launcher" quick settings tile (= pocket return) must
 turn the phone screen off, Android battery saver on, airplane mode on, CLOSE the phone apps opened by LinkMeter, and put the phone to sleep with nothing draining the battery, only

@@ -284,6 +284,49 @@ given a colour or alpha, the bug that dimmed the picture). Android code itself c
   switch glide off for both); then the incognito flag and the text that always read back as empty. NOT VERIFIED on a device.
 - screenrecord refuses on this Samsung build (the status line will say what it printed): the last resort is the own-encoder engine.
 
+## Android 17 (API 37) review (2026-12-09; the phone got Android 17; NOT RUN ON A DEVICE)
+
+Method: Google's pages "Behavior changes: all apps" and "Behavior changes: apps targeting Android 17" (fetched 2026-12-09), the
+Android Developers Blog on ADB Wi-Fi 2.0, the Shizuku issue tracker, and every place the app touches the platform (manifest, `Priv`,
+`ShellMain`, `Cells`, `PanelPower`, `ScreenEncoder`, `BtServer`, `CrashNote`). This sandbox has no Android 17 and no phone, so what follows
+is reading, not testing.
+
+- **targetSdk stays 34, compileSdk 34 (deliberately).** Apps that target 37 must hold the new `ACCESS_LOCAL_NETWORK` permission for
+  incoming AND outgoing TCP on the local network: that is exactly the phone to tablet link (port 8765 over the hotspot), so raising the
+  target would put a permission question in front of the core feature (and Android says apps targeting 36 or lower get local network
+  access implicitly and should NOT declare it: the manifest does not). Raising the target would also bring the RFCOMM `read()` change
+  (returns -1 on a closed socket instead of an exception; `LinkClient`, `Http.readHead` and `LinkServer` already treat -1 as the end,
+  so that part is ready), edge-to-edge and other UI rules, and platform 37 is not installed here (android-29, 34 and 36 are; AGP 8.7.3).
+  An app that targets 34 installs and runs on Android 17 as before. Decide the target together with a phone to test on.
+- **Memory limits (all apps).** Android 17 ends an app whose memory is far beyond other apps' on a phone of that size. The phone
+  process does little while idle, and its streams end when the tablet is gone (`StreamGuard`); nothing here was measured. If
+  it ever happens: `ApplicationExitInfo` says `REASON_MEMORY_LIMITER` (17, from 17 QPR2) or `REASON_OTHER` with "MemoryLimiter:AnonSwap"
+  (17.0 and 17.1). `CrashNote` now gives both their own words through `ExitWords` ("stopped by Android 17's memory limit ..."), shown
+  on the tablet's Phone tab as "Last time the app ended". The service is START_STICKY, so the door comes back by itself.
+- **Bluetooth.** Autonomous re-pairing, `EXTRA_PAIRING_CONTEXT`: irrelevant, the link is an insecure RFCOMM socket (no bond needed) and
+  every request is signed. The RFCOMM -1 change: see above. Audit of the door and the new keep-on guard: docs/REMOTE_LINK.md "Staying
+  reachable while the phone sleeps".
+- **Cleartext.** `usesCleartextTraffic` is to be deprecated: the app sets neither it nor a network security config, and its plain
+  HTTP between the two devices runs on raw sockets (`Client`, `SenderService`), which that policy does not govern. Nothing to change.
+- **Foreground service.** `SenderService` is type `specialUse` (no timeout; only data-sync and media-processing types have one).
+- **ADB Wi-Fi 2.0 (Android 17).** The system now turns wireless debugging off on a network the user has not allowed and on again on
+  an allowed one (trusted networks are told apart by SSID and BSSID). Boot assist (`BootAssist`, wireless debugging after a restart
+  so Shizuku can start) therefore needs the phone's home Wi-Fi to be a network the user has allowed once on Android 17. It cannot
+  answer that question itself. If Shizuku is not running after a restart: open Wireless debugging once while connected to the home Wi-Fi.
+- **Shizuku is third-party and not part of this app.** What this app needs of it (a shell for `svc`, `cmd`, `settings`, `pm`, `am`,
+  `dumpsys`, `wm`, `input`) is unchanged on Android 17 as far as the documentation says. KNOWN REPORT: Shizuku 13.6.0 failed to start in
+  ROOT mode on an Android 17 Pixel (issue #2180); if the phone's Shizuku runs in root mode that report may apply to it; if Shizuku does not start after the update, update Shizuku first
+  (the Boot assist way, wireless debugging, is not what that report is about). If a command of ours is changed or removed in Android 17 the
+  Safety check / the Probe on the phone shows which one answers "not found" (`Actions` reports every command's output).
+- **Not verified (needs the phone):** every Shizuku command listed above, the hidden-API reflection in the shell-user process
+  (`ShellMain`, `ScreenEncoder`: they run in the shell user's process, outside the app's own hidden-API limits, and try more than one way), the screen
+  stream, sound for apps, calls. Ask the user to run the Phone tab's Safety check and one Screen tab session after installing.
+- Android 18 note (not now): implicit read/write URI grants for `ACTION_SEND` / `ACTION_SEND_MULTIPLE` / `ACTION_IMAGE_CAPTURE`
+  intents stop in Android 18.
+
+- Round 24 classes (2026-12-09): `BtKeepRules` (pure; `BtKeepRulesTest`) decides when the phone's Bluetooth is switched on again; `BtServer.keepWatch / keepRun /
+  userAsked` do it; `ExitWords` (pure; `ExitWordsTest`) puts Android's process-exit reasons, including Android 17's memory limit, into words for `CrashNote`.
+
 ## Releases and the automatic merge (`.github/workflows/build.yml`)
 
 Three jobs run on every push to `main` or `ccr-*` (and on manual runs):
