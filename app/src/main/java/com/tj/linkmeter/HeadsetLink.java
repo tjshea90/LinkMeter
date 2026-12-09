@@ -671,6 +671,9 @@ final class HeadsetLink {
         }
         try {
             String said = Menus.bluetoothSettings();
+            if (!said.isEmpty()) {
+                OpenedApps.screen(app);
+            }
             return said.isEmpty() ? Calls.Result.fail("This phone's Bluetooth settings screen could not be opened. Open Settings > Connections > Bluetooth.")
                     : Calls.Result.ok(said + " The Screen tab shows it.");
         } catch (IOException e) {

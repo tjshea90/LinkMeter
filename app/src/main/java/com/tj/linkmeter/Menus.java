@@ -91,6 +91,7 @@ final class Menus {
      * reset (network types); a band chosen inside a menu itself is put back by choosing "all bands" / "auto" there.
      */
     private static void menuOpened(Context c) {
+        OpenedApps.screen(c); // a system screen on the phone's own display: put away with the Home key when the phone is put to rest (PhoneTidy)
         Saved.rememberMenuAt(c, System.currentTimeMillis());
         Guard.arm(c);
     }

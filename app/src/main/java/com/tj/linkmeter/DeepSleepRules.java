@@ -5,7 +5,9 @@ package com.tj.linkmeter;
  * "Hotspot on" as it undoes it:
  *
  * <pre>
- *   going to sleep:  1. the hotspot off   2. location off, if it was on   3. airplane mode on   4. the screen off (and the phone asleep)
+ *   going to sleep:  0. everything LinkMeter has open for the tablet closed and tidied ({@link TidyRules}: connections, apps, the settings an
+ *                       app session changed, the panel), FIRST, so that none of it is put back in the middle of the steps below
+ *                    1. the hotspot off   2. location off, if it was on   3. airplane mode on   4. the screen off (and the phone asleep)
  *   waking up:       1. airplane mode off, if it is on   2. the hotspot on   (location and the screen are left alone)
  * </pre>
  *
@@ -24,6 +26,9 @@ final class DeepSleepRules {
     /** What the phone can do. Every method is a whole step, checked before it answers; none throws. */
     interface Phone {
         // ---- going to sleep
+        /** Closes and tidies everything LinkMeter has open for the tablet ({@link TidyRules}); every step of it is read back. Never throws. */
+        SwitchWords.Said tidy();
+
         /** The hotspot off, the clean way only (the airplane blip would end in airplane mode anyway). */
         SwitchWords.Said hotspotOff();
 
@@ -89,10 +94,19 @@ final class DeepSleepRules {
         sb.append(SwitchWords.dot(t));
     }
 
-    /** The four steps of "Hotspot off", always in this order; the screen step is tried whatever came before it. */
+    /** The steps of "Hotspot off", always in this order; each is tried whatever came before it (the tidy-up first, the screen last). */
     static Result sleep(Phone p) {
         StringBuilder text = new StringBuilder();
         boolean done = true;
+
+        SwitchWords.Said tidy;
+        try {
+            tidy = p.tidy();
+        } catch (RuntimeException e) {
+            tidy = new SwitchWords.Said(false, "What LinkMeter had open could not be tidied (" + e + ").");
+        }
+        add(text, tidy.text);
+        done &= tidy.done;
 
         SwitchWords.Said hotspot = p.hotspotOff();
         add(text, hotspot.text);

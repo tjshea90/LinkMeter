@@ -88,8 +88,10 @@ final class Actions {
         switch (name) {
             case "hotspot_on":
             case "boot_hotspot_on":
-            case "hotspot_off_deep":
                 return 150_000L;
+            case "hotspot_off_deep": // the tidy-up (connections, apps, settings) comes first, then the steps above
+            case "standby":
+                return 210_000L;
             default:
                 return 90_000L;
         }
@@ -121,6 +123,8 @@ final class Actions {
                 FastDirect.end(app); // the hotspot buttons always mean the normal hotspot: Fast Wi-Fi's own network goes first
                 if (!name.equals("hotspot_on") && !name.equals("boot_hotspot_on")) {
                     StreamGuard.releaseAll(); // the phone is going to rest: no video, sound or touch connection of the tablet is kept for it
+                } else {
+                    PhoneTidy.wake(); // the phone is wanted again: new connections of the tablet are accepted at once
                 }
                 break;
             default:
@@ -211,8 +215,15 @@ final class Actions {
      * one of them did not move is decided in {@link SwitchWords#standby}.
      */
     private static String standby(Context app, boolean viaBluetooth) throws IOException {
+        // what LinkMeter has open for the tablet is closed and tidied FIRST (TidyRules), so none of it is put back during the two switches
+        TidyRules.Result tidy = PhoneTidy.run(app);
+        String lead = tidy.hadWork || !tidy.done ? SwitchWords.dot(tidy.text) + " " : "";
         SwitchWords.Said hotspot = hotspotOff(app, viaBluetooth);
-        return said(SwitchWords.standby(hotspot, screenOff(app), viaBluetooth));
+        SwitchWords.Said s = SwitchWords.standby(hotspot, screenOff(app), viaBluetooth);
+        if (!s.done || !tidy.done) {
+            throw new NotDone(lead + s.text);
+        }
+        return lead + s.text;
     }
 
     /** The checked Sleep (the same steps as the Screen tab's Sleep button). */
@@ -258,6 +269,14 @@ final class Actions {
                     throw new NotDone("Fast Wi-Fi is allowed on the phone, but its relay did not start. Restart LinkMeter on the phone.");
                 }
                 return "Fast Wi-Fi is allowed on the phone, and its relay is ready.";
+            case "phone_tidy": {
+                // the first step of the Launcher's pocket return: close and tidy everything LinkMeter has open on the phone (TidyRules)
+                TidyRules.Result t = PhoneTidy.run(c);
+                if (!t.done) {
+                    throw new NotDone(t.text);
+                }
+                return t.text;
+            }
             case "location_on":
                 return said(PhoneLocation.set(c, true));
             case "location_off":

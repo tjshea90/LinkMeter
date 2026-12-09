@@ -93,7 +93,7 @@ final class StreamGuard {
      * open on the phone for hours). Closes every connection, which runs each stream's own cleanup (the screen, the panel, the app's display, the
      * location and text size), and lets go of the wake locks at once.
      */
-    static void releaseAll() {
+    static int releaseAll() {
         List<Socket> doomed;
         synchronized (LOCK) {
             doomed = new ArrayList<>(SOCKETS);
@@ -117,6 +117,7 @@ final class StreamGuard {
                 // closed
             }
         }
+        return doomed.size();
     }
 
     /** What is held for the tablet right now, in words ("" = nothing), for the line "what LinkMeter holds on the phone". */

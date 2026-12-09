@@ -58,6 +58,12 @@ final class DeepSleep implements DeepSleepRules.Phone {
     // ------------------------------------------------------------------------------------------------------ the steps
 
     @Override
+    public SwitchWords.Said tidy() {
+        TidyRules.Result r = PhoneTidy.run(app);
+        return new SwitchWords.Said(r.done, r.hadWork || !r.done ? r.text : ""); // nothing open = nothing to say
+    }
+
+    @Override
     public SwitchWords.Said hotspotOff() {
         try {
             String direct = SwitchWords.resultLine(Cells.shellMain(app, "hotspot-stop").out);

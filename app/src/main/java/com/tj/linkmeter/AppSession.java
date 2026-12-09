@@ -110,7 +110,7 @@ final class AppSession {
             }
             final Context app = appCtx;
             if (app != null) {
-                new Thread(() -> restore(app), "linkmeter-appsession-restore").start();
+                new Thread(() -> { restore(app); }, "linkmeter-appsession-restore").start();
             }
         }
     };
@@ -119,11 +119,27 @@ final class AppSession {
     static void recover(Context c) {
         appCtx = c.getApplicationContext();
         if (prefs(c).getBoolean("densityOn", false) || prefs(c).getBoolean("locSet", false) || prefs(c).getBoolean("fontOn", false)) {
-            new Thread(() -> restore(c.getApplicationContext()), "linkmeter-appsession-recover").start();
+            new Thread(() -> { restore(c.getApplicationContext()); }, "linkmeter-appsession-recover").start();
         }
     }
 
-    private static void restore(Context c) {
+    /**
+     * Puts the three settings back RIGHT NOW and ends every session, for "put the phone to rest" ({@link PhoneTidy}): the delayed restore would
+     * come 5 s after the last video, in the middle of the sleep. "" when this app had changed nothing. Safe to call at any time.
+     */
+    static String restoreNow(Context c) {
+        appCtx = c.getApplicationContext();
+        synchronized (LOCK) {
+            users = 0;
+            H.removeCallbacks(RESTORE);
+        }
+        if (holding(c).isEmpty()) {
+            return "";
+        }
+        return restore(appCtx);
+    }
+
+    private static String restore(Context c) {
         HotspotJournal.note("app session restore");
         synchronized (WORK) {
             StringBuilder s = new StringBuilder();
@@ -167,6 +183,7 @@ final class AppSession {
             if (s.length() > 0) {
                 status = s.toString();
             }
+            return s.toString();
         }
     }
 

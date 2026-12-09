@@ -286,9 +286,9 @@ final class Status {
     }
 
     /** Everything LinkMeter keeps on the phone for the tablet, in words; "" when nothing: then the phone can sleep. */
-    private static String holds(Context c) {
+    static String holds(Context c) {
         StringBuilder sb = new StringBuilder();
-        for (String part : new String[] {StreamGuard.holding(), AppDark.holding(c), AppSession.holding(c)}) {
+        for (String part : new String[] {StreamGuard.holding(), AppDark.holding(c), AppSession.holding(c), OpenedApps.holding(c)}) {
             if (!part.isEmpty()) {
                 sb.append(sb.length() > 0 ? "; " : "").append(part);
             }

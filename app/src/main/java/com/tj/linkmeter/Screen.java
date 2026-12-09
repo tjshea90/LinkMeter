@@ -102,6 +102,12 @@ final class Screen {
                     + ",\"prof\":" + RemoteProfile.isOn(c) + ",\"ds\":" + displayState(c) + ",\"vn\":\"" + vn + "\"}");
             return;
         }
+        if (PhoneTidy.resting() && !RemoteRoutes.screenPower(r.path) && !"/screen/appdark".equals(r.path)) {
+            // a moment after "put the phone to rest": a tablet that tries again now would light the screen, type the PIN and start the app
+            // in the middle of the sleep (see PhoneTidy)
+            Http.err(out, 409, "The phone is going to rest, so it shows nothing of itself for a moment.");
+            return;
+        }
         if (!Priv.ready()) {
             Http.err(out, 409, "The phone can't do that: " + Priv.stateText(Priv.state()) + ".");
             return;
@@ -852,9 +858,14 @@ final class Screen {
     private static volatile String builtInBadWhy = "";
 
     /** Stops an app that was opened for the tablet. Only an app with a launcher icon, never LinkMeter itself or Shizuku. */
+    /** An app LinkMeter may stop: one with a launcher icon, never LinkMeter itself, Shizuku or the system. */
+    static boolean mayClose(Context c, String pkg) {
+        return !(pkg == null || pkg.isEmpty() || pkg.equals(c.getPackageName()) || pkg.equals("moe.shizuku.privileged.api") || pkg.equals("android")
+                || c.getPackageManager().getLaunchIntentForPackage(pkg) == null);
+    }
+
     private static String closeApp(Context c, String pkg) {
-        if (pkg.isEmpty() || pkg.equals(c.getPackageName()) || pkg.equals("moe.shizuku.privileged.api") || pkg.equals("android")
-                || c.getPackageManager().getLaunchIntentForPackage(pkg) == null) {
+        if (!mayClose(c, pkg)) {
             return "{\"err\":\"That is not an app LinkMeter will close.\"}";
         }
         try {
@@ -1053,6 +1064,7 @@ final class Screen {
         } catch (IOException e) {
             return "The phone could not open " + pkg + ": " + e.getMessage();
         }
+        OpenedApps.app(c, pkg); // written down: "put the phone to rest" closes it again (PhoneTidy)
         return null;
     }
 
