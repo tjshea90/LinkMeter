@@ -49,6 +49,10 @@ echo "== Why the app ended, in words (ExitWords: Android 17's memory-limit kill 
 javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/ExitWords.java tools/test/ExitWordsTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.ExitWordsTest || fail=1
 
+echo "== Shizuku on Android 17 (ShizukuRules: a hint only on Android 17 or later, only for a Shizuku not numbered above the official 13.6.0, nothing for one that works; the Probe's block of Shizuku facts)"
+javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/ShizukuRules.java tools/test/ShizukuRulesTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.ShizukuRulesTest || fail=1
+
 echo "== Video bitrate on a weak link (BitrateGovernor: slow writes lower it quickly, calm seconds raise it slowly, within the chosen limit)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/BitrateGovernor.java tools/test/BitrateGovernorTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.BitrateGovernorTest || fail=1

@@ -29,6 +29,8 @@ final class PhoneScreenFacts {
 
     // ---- Shizuku and the permissions (an Android that has no such permission says "allowed")
     Shizuku shizuku = Shizuku.OFF;
+    /** An extra sentence for the "Shizuku is not running" card (Android 17: the Shizuku build installed; {@link ShizukuRules#hint}), "" = none. */
+    String shizukuHint = "";
     boolean phoneStateAllowed;
     boolean notificationsAllowed;
     boolean filesAllowed;

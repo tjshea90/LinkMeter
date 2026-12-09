@@ -204,6 +204,17 @@ public final class PhoneScreenRulesTest {
         eq("Allow LinkMeter in Shizuku", PhoneScreenRules.attentionButton(Attention.SHIZUKU_NOT_ALLOWED), "button");
         eq("Allow Bluetooth", PhoneScreenRules.attentionButton(Attention.BLUETOOTH_NOT_ALLOWED), "button");
         eq("Switch Bluetooth on", PhoneScreenRules.attentionButton(Attention.BLUETOOTH_OFF), "button");
+        // Android 17: the "Shizuku is not running" card may carry one extra sentence about the build; no other card ever does
+        PhoneScreenFacts hf = new PhoneScreenFacts();
+        eq(PhoneScreenRules.attentionText(Attention.SHIZUKU_OFF), PhoneScreenRules.attentionText(Attention.SHIZUKU_OFF, hf), "no hint, the same sentence");
+        eq(PhoneScreenRules.attentionText(Attention.SHIZUKU_OFF), PhoneScreenRules.attentionText(Attention.SHIZUKU_OFF, null), "no facts, the same sentence");
+        hf.shizukuHint = "This is Shizuku 13.6.0. Install the fix.";
+        yes(PhoneScreenRules.attentionText(Attention.SHIZUKU_OFF, hf).equals(PhoneScreenRules.attentionText(Attention.SHIZUKU_OFF) + " " + hf.shizukuHint), "the hint follows the sentence");
+        for (Attention at : Attention.values()) {
+            if (at != Attention.SHIZUKU_OFF) {
+                eq(PhoneScreenRules.attentionText(at), PhoneScreenRules.attentionText(at, hf), "the hint belongs to the Shizuku card only: " + at);
+            }
+        }
         for (Attention a : Attention.values()) {
             say(PhoneScreenRules.attentionHeading(a));
             say(PhoneScreenRules.attentionText(a));

@@ -985,8 +985,14 @@ final class Actions {
             "svc bluetooth 2>&1 | head -6; cmd bluetooth_manager help 2>&1 | head -12",
             "settings get global bluetooth_on; settings get global airplane_mode_radios; settings get global airplane_mode_toggleable_radios",
             "am memory-limiter status 2>&1 | head -12",
+            // Shizuku on Android 17: the app's version and age as Android records them, whether the package manager answers a plain list, and which process is the server
+            "dumpsys package moe.shizuku.privileged.api 2>&1 | grep -E 'versionName|versionCode|lastUpdateTime|installerPackageName' | head -6",
+            "pm list packages 2>&1 | head -3; cmd package list packages -U 2>&1 | head -3",
+            "ps -A -o USER,PID,ARGS 2>&1 | grep -E 'shizuku|rikka' | grep -v grep | cut -c1-200 | head -5",
         };
         StringBuilder sb = new StringBuilder();
+        // Android 17 and Shizuku: which Shizuku app and server this is (the app's own view first, then what the shell sees)
+        sb.append("$ shizuku, as this app sees it\n").append(Priv.facts(c)).append("\n\n");
         for (String cmd : cmds) {
             sb.append("$ ").append(cmd).append('\n');
             sb.append(Priv.run(cmd, 20).out).append("\n\n");

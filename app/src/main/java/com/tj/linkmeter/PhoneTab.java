@@ -546,7 +546,7 @@ final class PhoneTab extends Tab {
         visible(attentionCard, a != PhoneScreenRules.Attention.NONE);
         if (a != PhoneScreenRules.Attention.NONE) {
             attentionHeading.setText(PhoneScreenRules.attentionHeading(a));
-            attentionText.setText(PhoneScreenRules.attentionText(a));
+            attentionText.setText(PhoneScreenRules.attentionText(a, f));
             attentionButton.setText(PhoneScreenRules.attentionButton(a));
         }
 
@@ -905,6 +905,9 @@ final class PhoneTab extends Tab {
         f.lastAtText = f.requests == 0 ? "" : DateFormat.getTimeInstance().format(new Date(Api.lastAt));
 
         f.shizuku = PhoneScreenFacts.shizukuFrom(Priv.state());
+        if (f.shizuku == PhoneScreenFacts.Shizuku.OFF && Build.VERSION.SDK_INT >= ShizukuRules.ANDROID_17_SDK) {
+            f.shizukuHint = ShizukuRules.hint(Build.VERSION.SDK_INT, Priv.managerVersionName(a)); // Android 17: which Shizuku build is installed
+        }
         f.phoneStateAllowed = a.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED;
         f.notificationsAllowed = Build.VERSION.SDK_INT < 33
                 || a.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;

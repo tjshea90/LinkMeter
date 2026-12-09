@@ -1,6 +1,9 @@
 package com.tj.linkmeter;
 
+import android.content.Context;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -43,6 +46,53 @@ final class Priv {
         } catch (Throwable t) {
             return OFF;
         }
+    }
+
+    /** The version name of the installed Shizuku app, "" when it has none, null when it is not installed (or this app may not see it). */
+    static String managerVersionName(Context c) {
+        try {
+            PackageInfo pi = c.getPackageManager().getPackageInfo(ShizukuRules.PACKAGE, 0);
+            return pi.versionName == null ? "" : pi.versionName;
+        } catch (Throwable notInstalled) {
+            return null;
+        }
+    }
+
+    /** What the Probe prints about Shizuku (ShizukuRules.describe): the app's version, the server's, the user it runs as. No IDs. Never throws. */
+    static String facts(Context c) {
+        String vn = managerVersionName(c);
+        long code = 0;
+        try {
+            PackageInfo pi = c.getPackageManager().getPackageInfo(ShizukuRules.PACKAGE, 0);
+            code = pi.getLongVersionCode();
+        } catch (Throwable ignored) {
+            // not installed: the line says so
+        }
+        boolean binder = false;
+        int version = -1;
+        int patch = -1;
+        int uid = -1;
+        String context = null;
+        try {
+            binder = Shizuku.pingBinder();
+            if (binder) {
+                version = Shizuku.getVersion();
+                uid = Shizuku.getUid();
+                try {
+                    patch = Shizuku.getServerPatchVersion();
+                } catch (Throwable older) {
+                    // a server that is too old to say
+                }
+                try {
+                    context = Shizuku.getSELinuxContext();
+                } catch (Throwable older) {
+                    // the same
+                }
+            }
+        } catch (Throwable t) {
+            // the server went away between the questions: what was read stays, the rest says "not reached"
+        }
+        return ShizukuRules.describe(Build.VERSION.SDK_INT, "", vn, code, binder, version, patch, uid, context);
     }
 
     static boolean ready() {

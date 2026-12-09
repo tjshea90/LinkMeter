@@ -149,6 +149,15 @@ final class PhoneScreenRules {
         }
     }
 
+    /** The card's sentence with what is known about this phone: on Android 17 the "Shizuku is not running" card may carry advice about the Shizuku build. */
+    static String attentionText(Attention a, PhoneScreenFacts f) {
+        String t = attentionText(a);
+        if (a == Attention.SHIZUKU_OFF && f != null && f.shizukuHint != null && !f.shizukuHint.isEmpty()) {
+            return t + " " + f.shizukuHint;
+        }
+        return t;
+    }
+
     static String attentionButton(Attention a) {
         switch (a) {
             case STOPPED:
