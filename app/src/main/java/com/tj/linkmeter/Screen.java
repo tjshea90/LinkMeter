@@ -645,7 +645,24 @@ final class Screen {
                 if (launchErr == null && !built.awaitFirst(12000, why)) {
                     launchErr = "The app was opened on the other display but it showed nothing: " + why;
                 }
+                if (launchErr != null && hevcUsed) {
+                    // an H.265 encoder that starts but makes no picture: the same again with H.264, instead of failing the app
+                    built.close();
+                    hevcUsed = false;
+                    codecNote = ", H.264 (H.265 gave no picture: " + why.toString().replaceAll("[^\\x20-\\x7e]", " ") + ")";
+                    why.setLength(0);
+                    built = BuiltInVideo.open(c, false, tw, th, (int) (br / 1000), fps, dpiAsked, false, vbr, false, why);
+                    launchErr = built == null ? "The phone could not show that app on a display of its own: " + why
+                            : launchOnDisplay(c, app, built.displayId);
+                    if (built != null && launchErr == null && !built.awaitFirst(12000, why)) {
+                        launchErr = "The app was opened on the other display but it showed nothing: " + why;
+                    }
+                }
                 if (launchErr != null) {
+                    if (built == null) {
+                        Http.err(out, 409, launchErr);
+                        return;
+                    }
                     built.close();
                     Http.err(out, 409, launchErr);
                     return;
