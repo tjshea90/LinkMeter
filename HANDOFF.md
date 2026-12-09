@@ -8,6 +8,21 @@ session's transcript.
 
 ## RESUME HERE (newest session first)
 
+**2026-12-09 (twenty-fifth round, same branch; NOT RUN ON A DEVICE; code and docs FINISHED, closing save = the release after v0.2.251; CHECK its CI run + release first thing).** THE USER SAID (4th message of the
+session): "research and implement the best version or fork of Shizuku for Android 17, LinkMeter and the custom launcher"; optimise LinkMeter / Shizuku / the Launcher's PHONE features for Android 17; the TABLET (Android 10 Go) must
+stay unchanged (or the minimum); resources: ShizukuPlus, Shizuku issue 2180, tripbaxup/shizuku-android17, Cinnazuku, the XDA thread, thedjchi/Shizuku. DONE (full reasoning: `docs/SHIZUKU_ANDROID17.md`): (1) RESEARCH from the
+five repos' sources (shallow clones; the XDA thread is behind a bot shield and issue 2180's text was not readable): the real Android 17 break is the hidden `IPackageManager.getInstalledPackages(long,int)` return type
+(`ParceledListSlice` -> `PackageInfoList`) that official Shizuku 13.6.0 uses in its server and manager. RECOMMENDED BUILD: thedjchi's `v13.7.0-thedjchi` (drop-in package `moe.shizuku.privileged.api`; the ONLY release with the
+fix: its older tags do not have it; extras: start after restart waits for Wi-Fi, watchdog, TCP mode; but maintenance PAUSED since 2026-07-14). Fallback Cinnazuku (drop-in, fixes the manager list too, one beta). NOT
+recommended: ShizukuPlus (other package by default, huge surface), tripbaxup (a binary zip, no source). (2) LAUNCHER: no Shizuku code at all (searched) -> NOTHING changed there; TABLET: NOTHING changed. (3) LINKMETER (phone only): new
+pure `ShizukuRules` (+ `ShizukuRulesTest`, 252 checks, mutants caught): on Android 17+ the "Shizuku is not running" card gets ONE extra sentence when the installed Shizuku is not numbered above 13.6.0 (or is missing), saying
+"if starting it does not help, install the build with the fix" + where the steps are; nothing on older Androids, nothing for a build >= 13.7.0, nothing when Shizuku works (`PhoneScreenFacts.shizukuHint` set in `PhoneTab.readFacts`,
+`PhoneScreenRules.attentionText(a, f)`, 16 checks in `PhoneScreenRulesTest`); the Probe (tablet Control > More > "Probe phone") now starts with a Shizuku block (`Priv.facts`: SDK, manager version name/code, server api/patch/uid/context)
+and asks the shell for the package's version, a plain `pm list packages`, and the server process. `Priv`, `BootFlow`, `BootAssist`, the client library (13.1.5) are UNCHANGED on purpose: every drop-in keeps the client interface.
+`docs/APP_REFERENCE.md` bullet about Shizuku corrected (it said the issue is root-mode only). Full `tools/test.sh` green, `assembleRelease` OK before the closing save.
+ASK THE USER (after installing the new release): (a) does the phone's Shizuku work after the Android 17 update at all (Phone tab: "Shizuku ready")? If yes: leave it. If not, follow the steps in docs/SHIZUKU_ANDROID17.md (uninstall official,
+install v13.7.0-thedjchi, start by wireless debugging, allow LinkMeter); (b) run Control > More > "Probe phone" and send the first block (which Shizuku build, server uid): that tells the next session if the fork works.
+
 **2026-12-09 (twenty-fourth round, same branch; NOT RUN ON A DEVICE; code and docs FINISHED, closing save = the release after v0.2.250; CHECK its CI run + release first thing).** THE USER SAID (3rd message of the
 session): the phone now has ANDROID 17: "optimize everything for Android 17 and make sure all the features of the apps and Shizuku still work"; and "audit the Bluetooth link path from LinkMeter phone to tablet: the
 Bluetooth must always be available so the tablet can turn on all the phone features, the hotspot, turn off airplane mode; keep it available but use as little battery as possible; it only needs to hear the

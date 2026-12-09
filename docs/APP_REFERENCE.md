@@ -313,17 +313,23 @@ is reading, not testing.
   an allowed one (trusted networks are told apart by SSID and BSSID). Boot assist (`BootAssist`, wireless debugging after a restart
   so Shizuku can start) therefore needs the phone's home Wi-Fi to be a network the user has allowed once on Android 17. It cannot
   answer that question itself. If Shizuku is not running after a restart: open Wireless debugging once while connected to the home Wi-Fi.
-- **Shizuku is third-party and not part of this app.** What this app needs of it (a shell for `svc`, `cmd`, `settings`, `pm`, `am`,
-  `dumpsys`, `wm`, `input`) is unchanged on Android 17 as far as the documentation says. KNOWN REPORT: Shizuku 13.6.0 failed to start in
-  ROOT mode on an Android 17 Pixel (issue #2180); if the phone's Shizuku runs in root mode that report may apply to it; if Shizuku does not start after the update, update Shizuku first
-  (the Boot assist way, wireless debugging, is not what that report is about). If a command of ours is changed or removed in Android 17 the
-  Safety check / the Probe on the phone shows which one answers "not found" (`Actions` reports every command's output).
+- **Shizuku is third-party and not part of this app, and it IS affected by Android 17 (round 25: docs/SHIZUKU_ANDROID17.md).** What this app needs of it (a
+  shell for `svc`, `cmd`, `settings`, `pm`, `am`, `dumpsys`, `wm`, `input`) is unchanged on Android 17 as far as the documentation says; what broke is Shizuku
+  itself: the official 13.6.0 (last official release) calls the hidden `IPackageManager.getInstalledPackages(long, int)` whose return type Android 17
+  changed (`ParceledListSlice` to `PackageInfoList`), in its server (handing its connection to apps, loading its allowed list) and in its manager (an empty list of
+  apps). Read from the forks' sources, not seen on a phone. The build to install if Shizuku does not work after the update: thedjchi's v13.7.0-thedjchi (same
+  package name, the only stable release with the fix; maintenance paused since 2026-07-14); fallback Cinnazuku. `ShizukuRules` puts one sentence about this on the
+  "Shizuku is not running" card, only on Android 17+ and only for a build not numbered above 13.6.0; the Probe starts with a Shizuku block (`Priv.facts`). The older
+  note in this bullet (issue #2180 is about ROOT mode) is only what a search snippet said; the issue's text was not readable.
+  If a command of ours is changed or removed in Android 17 the Safety check / the Probe on the phone shows which one answers "not found" (`Actions` reports every command's output).
 - **Not verified (needs the phone):** every Shizuku command listed above, the hidden-API reflection in the shell-user process
   (`ShellMain`, `ScreenEncoder`: they run in the shell user's process, outside the app's own hidden-API limits, and try more than one way), the screen
   stream, sound for apps, calls. Ask the user to run the Phone tab's Safety check and one Screen tab session after installing.
 - Android 18 note (not now): implicit read/write URI grants for `ACTION_SEND` / `ACTION_SEND_MULTIPLE` / `ACTION_IMAGE_CAPTURE`
   intents stop in Android 18.
 
+- Round 25 class (2026-12-09): `ShizukuRules` (pure; `ShizukuRulesTest`) words the Android 17 advice about the installed Shizuku build and the Probe's Shizuku block;
+  `Priv.managerVersionName / facts` read the facts; `PhoneScreenRules.attentionText(a, f)` adds the hint to the Shizuku card (`PhoneScreenFacts.shizukuHint`, set in `PhoneTab.readFacts`).
 - Round 24 classes (2026-12-09): `BtKeepRules` (pure; `BtKeepRulesTest`) decides when the phone's Bluetooth is switched on again; `BtServer.keepWatch / keepRun /
   userAsked` do it; `ExitWords` (pure; `ExitWordsTest`) puts Android's process-exit reasons, including Android 17's memory limit, into words for `CrashNote`.
 
