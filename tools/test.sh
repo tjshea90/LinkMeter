@@ -41,6 +41,14 @@ echo "== Closing and tidying what LinkMeter has open on the phone, first, before
 javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/TidyRules.java app/src/main/java/com/tj/linkmeter/SwitchWords.java tools/test/TidyRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.TidyRulesTest || fail=1
 
+echo "== Bluetooth stays available (BtKeepRules: switched on again a few seconds after it went off, only with the user's switch on and Shizuku ready, 30 s / 2 min / give up after three failures, left alone after a person switches it off right again, at most six switch-ons an hour, whole days of simulated phones)"
+javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/BtKeepRules.java tools/test/BtKeepRulesTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.BtKeepRulesTest || fail=1
+
+echo "== Why the app ended, in words (ExitWords: Android 17's memory-limit kill by its own number and by the older REASON_OTHER description, every other reason keeps its words)"
+javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/ExitWords.java tools/test/ExitWordsTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.ExitWordsTest || fail=1
+
 echo "== Video bitrate on a weak link (BitrateGovernor: slow writes lower it quickly, calm seconds raise it slowly, within the chosen limit)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/BitrateGovernor.java tools/test/BitrateGovernorTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.BitrateGovernorTest || fail=1

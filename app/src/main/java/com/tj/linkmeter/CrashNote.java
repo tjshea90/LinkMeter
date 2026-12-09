@@ -96,45 +96,12 @@ final class CrashNote {
                     continue; // a helper process of ours: only the app itself matters here
                 }
                 String d = i.getDescription();
-                return stamp(i.getTimestamp()) + ": " + reason(i.getReason()) + (d == null || d.isEmpty() ? "" : " (" + d + ")");
+                return stamp(i.getTimestamp()) + ": " + ExitWords.of(i.getReason(), d) + (d == null || d.isEmpty() ? "" : " (" + d + ")");
             }
         } catch (RuntimeException ignored) {
             // an Android that does not keep it
         }
         return "";
-    }
-
-    private static String reason(int r) {
-        switch (r) {
-            case ApplicationExitInfo.REASON_CRASH:
-                return "crashed (an error in the app)";
-            case ApplicationExitInfo.REASON_CRASH_NATIVE:
-                return "crashed (native)";
-            case ApplicationExitInfo.REASON_ANR:
-                return "did not answer (ANR)";
-            case ApplicationExitInfo.REASON_LOW_MEMORY:
-                return "killed for memory";
-            case ApplicationExitInfo.REASON_USER_REQUESTED:
-                return "stopped by the user";
-            case ApplicationExitInfo.REASON_USER_STOPPED:
-                return "force-stopped by the user";
-            case ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE:
-                return "killed for using too much";
-            case ApplicationExitInfo.REASON_FREEZER:
-                return "frozen by Android";
-            case ApplicationExitInfo.REASON_PERMISSION_CHANGE:
-                return "ended by a permission change";
-            case ApplicationExitInfo.REASON_DEPENDENCY_DIED:
-                return "ended because something it needs died";
-            case ApplicationExitInfo.REASON_SIGNALED:
-                return "killed by a signal";
-            case ApplicationExitInfo.REASON_EXIT_SELF:
-                return "exited by itself";
-            case ApplicationExitInfo.REASON_INITIALIZATION_FAILURE:
-                return "failed to start";
-            default:
-                return "ended (reason " + r + ")";
-        }
     }
 
     /** One text for the status: the exit record, and the error that went with it when it was a crash. */

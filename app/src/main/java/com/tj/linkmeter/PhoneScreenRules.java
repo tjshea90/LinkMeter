@@ -518,8 +518,10 @@ final class PhoneScreenRules {
     static final String TABLET_SETTINGS_TAB = "Settings";
 
     static final String BT_EXPLAIN = "While the hotspot is off, the tablet can still reach this phone over Bluetooth (within Bluetooth "
-            + "range): it can switch the hotspot on, and switch Wi-Fi, the screen and Standby. Off: with the hotspot off, only you can "
-            + "switch it on, at the phone.";
+            + "range): it can switch the hotspot on, and switch Wi-Fi, the screen and Standby. To keep that possible, LinkMeter switches "
+            + "this phone's Bluetooth on again if it gets switched off (it needs Shizuku, and it gives up for a while if you keep "
+            + "switching Bluetooth off). Off: with the hotspot off, only you can switch it on, at the phone, and LinkMeter leaves "
+            + "Bluetooth alone.";
     static final String SCREEN_SWITCH = "Let the tablet see and control this screen";
     static final String SCREEN_EXPLAIN = "The tablet's Screen tab: the picture, touches and typing. Off: the tablet still gets the "
             + "status and can still put the screen to sleep and wake it.";

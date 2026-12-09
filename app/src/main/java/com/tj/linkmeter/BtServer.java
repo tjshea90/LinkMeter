@@ -71,6 +71,10 @@ final class BtServer {
     private static final List<Conn> OPEN = new ArrayList<>();
     private static ScheduledThreadPoolExecutor timer;
     private static int quickEnds;
+    /** When the phone's Bluetooth is put back on after something switched it off (see {@link BtKeepRules}). */
+    private static final BtKeepRules KEEP = new BtKeepRules();
+    /** A switch-on that is waiting to run (null = none). Changed under LOCK. */
+    private static volatile ScheduledFuture<?> keepTry;
 
     /** Opens and closes the door, one job after the other. No thread exists while there is nothing to do. */
     private static final ThreadPoolExecutor DOOR = new ThreadPoolExecutor(1, 1, 10, TimeUnit.SECONDS, new LinkedBlockingQueue<Runnable>(), r -> {
@@ -116,8 +120,11 @@ final class BtServer {
         switch (state) {
             case "on":
                 return "on, listening for the paired tablet";
-            case "off":
-                return "Bluetooth is switched off on this phone";
+            case "off": {
+                Context c = app;
+                String w = c == null ? "" : KEEP.words(SystemClock.elapsedRealtime(), Cfg.btLink(c), Priv.ready(), keepTry != null);
+                return "Bluetooth is switched off on this phone" + (w.isEmpty() ? "" : ". " + w);
+            }
             case "perm":
                 return "LinkMeter is not allowed to use Bluetooth yet (the \"Nearby devices\" permission)";
             case "disabled":
@@ -191,10 +198,14 @@ final class BtServer {
                 app = a;
                 wanted = true;
                 quickEnds = 0;
+                KEEP.reset(); // a new start is a fresh look at Bluetooth
                 registerLocked();
                 listenLocked();
             }
             secondTry();
+            if ("off".equals(state)) {
+                keepWatch(); // Bluetooth was already off when the service started
+            }
         });
     }
 
@@ -209,6 +220,7 @@ final class BtServer {
                 int st = i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1);
                 if (st == BluetoothAdapter.STATE_ON || st == BluetoothAdapter.STATE_OFF || st == BluetoothAdapter.STATE_TURNING_OFF) {
                     final boolean gone = st != BluetoothAdapter.STATE_ON;
+                    final boolean off = st == BluetoothAdapter.STATE_OFF;
                     // Android calls this on the screen's thread: the Bluetooth calls go to the door's
                     door(() -> {
                         synchronized (LOCK) {
@@ -216,9 +228,14 @@ final class BtServer {
                                 closeServerLocked();
                             }
                             listenLocked();
+                            if (!gone) {
+                                cancelKeepLocked(); // it is on again: a switch-on that was waiting is not needed
+                            }
                         }
                         if (!gone) {
                             secondTry();
+                        } else if (off) {
+                            keepWatch(); // Bluetooth is off for good (not just going): see BtKeepRules
                         }
                     });
                 }
@@ -249,6 +266,8 @@ final class BtServer {
                     }
                 }
                 receiver = null;
+                cancelKeepLocked();
+                KEEP.reset();
                 closeServerLocked();
                 closeAllLocked();
                 if (timer != null) {
@@ -265,7 +284,118 @@ final class BtServer {
      * or stop listening and hang up, as things are now. Does nothing unless the service is running. Never blocks the caller.
      */
     static void recheck() {
-        door(BtServer::listenNow);
+        door(() -> {
+            listenNow();
+            if ("off".equals(state)) {
+                keepWatch(); // the tablet's status read came by while Bluetooth is off: the safety net of the safety net
+            }
+        });
+    }
+
+    /**
+     * The user asked for the door themselves (moved the switch, pressed "Try again"): whatever LinkMeter was holding back after a
+     * failed or undone switch-on is forgotten, and the door is looked at now. Never blocks the caller.
+     */
+    static void userAsked() {
+        KEEP.reset();
+        recheck();
+    }
+
+    // ------------------------------------------------------------------------------------- keeping Bluetooth on (BtKeepRules)
+
+    /**
+     * Bluetooth is off: if the user's switch is on and Shizuku is ready, switch it on again in a few seconds. Runs on the door's
+     * thread (it asks Shizuku whether it is ready). Does nothing when a switch-on is already waiting.
+     */
+    private static void keepWatch() {
+        final Context c;
+        synchronized (LOCK) {
+            if (!wanted || app == null || keepTry != null) {
+                return;
+            }
+            c = app;
+        }
+        boolean link = Cfg.btLink(c);
+        boolean helper = link && Priv.ready();
+        synchronized (LOCK) {
+            if (!wanted || keepTry != null) {
+                return;
+            }
+            long d = KEEP.offSeen(SystemClock.elapsedRealtime(), link, helper);
+            if (d >= 0) {
+                scheduleKeepLocked(d);
+            }
+        }
+    }
+
+    private static void scheduleKeepLocked(long ms) {
+        try {
+            if (ms <= 10_000L) {
+                // a phone that is going to sleep must not freeze the few seconds of settling: Bluetooth would stay off until something
+                // else woke it (and nothing can wake it with the door shut). The longer retries wait without holding the processor.
+                Awake.work(app, KEEP, ms + KEEP_RUN_MS);
+            }
+            keepTry = timer().schedule(() -> {
+                Thread t = new Thread(BtServer::keepRun, "linkmeter-bt-keep");
+                t.setDaemon(true);
+                t.start();
+            }, ms, TimeUnit.MILLISECONDS);
+        } catch (RuntimeException e) {
+            keepTry = null; // the service is stopping
+            Awake.workDone(KEEP);
+        }
+    }
+
+    private static void cancelKeepLocked() {
+        ScheduledFuture<?> f = keepTry;
+        keepTry = null;
+        if (f != null) {
+            f.cancel(false);
+            Awake.workDone(KEEP);
+        }
+    }
+
+    /** The processor is kept for at most this long while Bluetooth is switched on (the command waits up to ~28 s for it). */
+    private static final long KEEP_RUN_MS = 40_000L;
+
+    /** The switch-on itself. Its own thread: it waits for Shizuku and then for Bluetooth. */
+    private static void keepRun() {
+        final Context c;
+        synchronized (LOCK) {
+            keepTry = null;
+            if (!wanted || app == null) {
+                Awake.workDone(KEEP);
+                return;
+            }
+            c = app;
+        }
+        final Object run = new Object(); // its own hold, so a new settle hold of a later try is never dropped with this one
+        Awake.work(c, run, KEEP_RUN_MS);
+        Awake.workDone(KEEP); // the settle hold, now that the run holds the processor itself
+        try {
+            if (!Cfg.btLink(c) || enabled(c) || !Priv.ready()) {
+                return; // the user's switch moved, it came back by itself, or Shizuku left: the next sign of Bluetooth looks again
+            }
+            boolean ok;
+            try {
+                ok = switchOn(c);
+            } catch (IOException | RuntimeException e) {
+                ok = false;
+            }
+            synchronized (LOCK) {
+                long now = SystemClock.elapsedRealtime();
+                if (ok) {
+                    KEEP.restored(now);
+                } else {
+                    long d = KEEP.failed(now);
+                    if (d >= 0 && wanted) {
+                        scheduleKeepLocked(d);
+                    }
+                }
+            }
+        } finally {
+            Awake.workDone(run);
+        }
     }
 
     private static void listenNow() {

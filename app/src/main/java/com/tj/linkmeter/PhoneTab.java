@@ -144,7 +144,7 @@ final class PhoneTab extends Tab {
 
     private final CompoundButton.OnCheckedChangeListener bluetoothListener = (v, on) -> {
         Cfg.setBtLink(act, on);
-        BtServer.recheck(); // never blocks: the listener opens or closes on its own thread
+        BtServer.userAsked(); // never blocks: the listener opens or closes on its own thread (and what it held back is forgotten)
         refresh();
     };
     private final CompoundButton.OnCheckedChangeListener screenListener = (v, on) -> Cfg.setScreenControl(act, on);
@@ -690,7 +690,7 @@ final class PhoneTab extends Tab {
                 break;
             case TRY_AGAIN:
                 say("Bluetooth link", "Trying again…", true);
-                BtServer.recheck();
+                BtServer.userAsked();
                 break;
             default:
                 break;
