@@ -8,6 +8,18 @@ session's transcript.
 
 ## RESUME HERE (newest session first)
 
+**2026-12-09 (twenty-sixth round, same branch; NOT RUN ON A DEVICE; code and docs FINISHED, closing save = the release after v0.2.252; CHECK its CI run + release first thing).** THE USER SAID (5th message of the
+session): Run app (app sharing) made NOVIG reject the phone's location (spoofing / remote detection); the ordinary remote control of the phone's screen from the tablet did not. "Make Novig always open on the phone using the
+phone screen and nothing that could trigger spoofing or remote detection; other apps keep Run app." CAUSE (read, not seen on the device): Run app runs the app on a PUBLIC virtual display named "LinkMeter" (`ScreenEncoder.newDisplay`; the
+built-in MIRROR engine makes one too; only `screenrecord` registers none) and also changes the phone (font_scale, location, panel off, audio capture). DONE (full text: docs/APP_REFERENCE.md "Apps that stay on the phone's own screen"):
+pure `RealScreenRules` (+ `RealScreenRulesTest`, 40 checks, 9 mutants caught): an app whose package/label contains a word of Options > "Apps that stay on the phone's own screen" (default `novig`; the picker marks them) is NOT given a
+display: tablet `AppStream.real` asks `/screen/video?launch=<pkg>&eng=0&smart=0[&loc=1]` and touches the phone's own display (`/screen/ctl` without `app=1`); phone `Screen.video` (`launch`) wakes, unlocks, opens the app with
+`am start -n` on its own screen (`Menus.openOnScreen`) and sends the screen with screenrecord ONLY (no display, no density / text size / panel / black screen, no audio capture until the Sound button). Also: the Screen tab starts no video while an app is shown (`ScreenTab.appShown`; its poll could restart its own built-in mirror display behind the dialog) and the phone waits for any built-in helper to end before it opens the app (`BuiltInVideo.awaitNone`); `VideoStream` waits 45 s for
+`launch=` requests, `AppStream.onDamaged` gives up after 6 restarts in 30 s, the Probe now prints `dumpsys display` + the developer / ADB / mock-location switches. Full `tools/test.sh` green, `assembleRelease` OK. COST: the phone's screen is on
+(dimmed) while Novig is shown and the picture is the phone's portrait shape. ASK THE USER (after installing on BOTH devices): does Novig (list says "on the phone's own screen") open, show, take touch and typing, and is the location
+accepted? Run "Probe phone" while it is open and send the `dumpsys display` + switch lines. If it STILL refuses: docs list the next suspects (the earlier Screen tab may have used the built-in engine; the auto location switch; developer options / debugging /
+Shizuku running; the touch helper).
+
 **2026-12-09 (twenty-fifth round, same branch; NOT RUN ON A DEVICE; code and docs FINISHED, closing save = the release after v0.2.251; CHECK its CI run + release first thing).** THE USER SAID (4th message of the
 session): "research and implement the best version or fork of Shizuku for Android 17, LinkMeter and the custom launcher"; optimise LinkMeter / Shizuku / the Launcher's PHONE features for Android 17; the TABLET (Android 10 Go) must
 stay unchanged (or the minimum); resources: ShizukuPlus, Shizuku issue 2180, tripbaxup/shizuku-android17, Cinnazuku, the XDA thread, thedjchi/Shizuku. DONE (full reasoning: `docs/SHIZUKU_ANDROID17.md`): (1) RESEARCH from the

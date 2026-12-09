@@ -233,6 +233,19 @@ final class ScreenPrefs {
         Cfg.setInt(c, "appText", v);
     }
 
+    /**
+     * The words (see {@link RealScreenRules}) that name the apps Run app must NOT give a display of its own: they are opened on the phone's
+     * own screen and shown the way the phone's screen is shared. Novig by default (it refused the phone's location on a display of its own).
+     * An empty text is the user's choice too: every app gets its own display.
+     */
+    String realScreenWords() {
+        return Cfg.getStr(c, "realScreenWords", RealScreenRules.DEFAULT_WORDS);
+    }
+
+    void setRealScreenWords(String v) {
+        Cfg.setStr(c, "realScreenWords", RealScreenRules.normalize(v));
+    }
+
     /** Switch the phone's location on by itself while Kalshi or Novig is shown, and off again when it is left. */
     boolean appLocationAuto() {
         return Cfg.getBool(c, "appLocAuto", true);

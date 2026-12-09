@@ -15,6 +15,29 @@ import java.nio.charset.StandardCharsets;
 final class BuiltInVideo {
     private static final String ERR_FILE = "/data/local/tmp/linkmeter-stream.err";
 
+    /**
+     * The helper processes that are running right now (each one holds a virtual display on the phone while it lives). An app that must
+     * stay on the phone's own screen (RealScreenRules) is opened only after they are gone, see {@link #awaitNone}.
+     */
+    private static final java.util.Set<Process> LIVE = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** Waits until no built-in helper is running, at most ms. True when none is (a stream the tablet closed a moment ago is still shutting down). */
+    static boolean awaitNone(long ms) {
+        long end = android.os.SystemClock.elapsedRealtime() + ms;
+        while (!LIVE.isEmpty()) {
+            if (android.os.SystemClock.elapsedRealtime() >= end) {
+                return false;
+            }
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return true;
+    }
+
     final Process proc;
     final DataInputStream in;
     private final OutputStream cmd;
@@ -40,6 +63,18 @@ final class BuiltInVideo {
             p = Priv.spawn(Cells.mainCommandExec(c, "stream " + (mirror ? "mirror" : "new") + " " + w + " " + h + " " + kbps + " " + fps
                     + " " + dpi + " " + (hevc ? "hevc" : "avc") + " " + (vbr ? 1 : 0)) + " 2>" + ERR_FILE);
             final Process fp = p;
+            LIVE.add(fp);
+            Thread live = new Thread(() -> {
+                try {
+                    fp.waitFor();
+                } catch (InterruptedException | RuntimeException ignored) {
+                    // the app is stopping, or the helper's binder died (the process is gone then): the entry goes with the process
+                } finally {
+                    LIVE.remove(fp);
+                }
+            }, "linkmeter-stream-live");
+            live.setDaemon(true);
+            live.start();
             final DataInputStream din = new DataInputStream(fp.getInputStream());
             final String[] line = new String[1];
             Thread t = new Thread(() -> line[0] = readLine(din), "linkmeter-stream-head");

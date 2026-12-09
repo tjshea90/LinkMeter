@@ -47,6 +47,22 @@ final class Menus {
     }
 
     /**
+     * Opens an app's launcher screen on the phone's OWN screen, the plain way a person would: no display of its own. For the apps that must
+     * stay on the real screen (RealScreenRules: Novig rejected the phone's location when it ran on a display of its own). Same rules as
+     * every screen here: by name only, and only a name MenuScan accepts. Returns null when it opened, else why not.
+     */
+    static String openOnScreen(String component) throws IOException {
+        if (!MenuScan.isComponent(component)) {
+            return "that is not a screen name (it looks like package/.Class)";
+        }
+        if (!MenuScan.safeScreen(component)) {
+            return "this app does not open that screen: its name suggests it can erase, reset, flash or unlock the phone";
+        }
+        Priv.Result r = Priv.run("am start -n '" + component + "' 2>&1 | head -8", 20);
+        return MenuScan.started(r.out) ? null : firstLines(r.out);
+    }
+
+    /**
      * Shows the phone's home screen, opened by name like every screen here (the home app is found by asking the system which one it uses).
      * Used to put away a screen that this app opened on the phone's own display when the phone is put to rest. Null when it opened, else why not.
      */

@@ -139,7 +139,7 @@ final class Screen {
                     // is a short lease that the guard renews only while this stream is open and the tablet is heard, and it is let go when
                     // the video ends, and the screen/panel is put back by AppDark.stop.
                     PowerManager.WakeLock screenLock = null;
-                    if (!r.q("app").isEmpty() || "1".equals(r.q("panel"))) {
+                    if (!r.q("app").isEmpty() || !r.q("launch").isEmpty() || "1".equals(r.q("panel"))) {
                         screenLock = StreamGuard.holdScreen(c, "LinkMeter:app-display");
                     }
                     DARK_STARTED.set(Boolean.FALSE);
@@ -634,11 +634,18 @@ final class Screen {
         // ?app=<package>: the app runs on a display of its own (not on the phone's screen) and only this video shows it
         final String app = r.q("app").replaceAll("[^0-9A-Za-z._]", "");
         final boolean appMode = !app.isEmpty();
-        if (!appMode && !pm.isInteractive()) {
+        // ?launch=<package>: an app that must stay on the phone's OWN screen (RealScreenRules on the tablet, Novig by default). The phone
+        // opens it where a person would and the picture is the phone's own screen, made by screenrecord: NO display of its own is made for
+        // it (the built-in engine makes one too, so it is never used here), and nothing of the phone is changed for it but the app that is
+        // shown and, if asked, the location (?loc=1). Field report 2026-12-09: Novig refused the phone's location as spoofed or remotely
+        // controlled when it ran on a display of its own, not when the phone's screen was shared the ordinary way.
+        final String launch = appMode ? "" : r.q("launch").replaceAll("[^0-9A-Za-z._]", "");
+        final boolean onScreen = !launch.isEmpty();
+        if (!appMode && !onScreen && !pm.isInteractive()) {
             Http.json(out, 200, "{\"off\":true}");
             return;
         }
-        if (appMode) {
+        if (appMode || onScreen) {
             // an app on its own display needs a phone that is awake (it is kept awake, dimmed, while the app is shown) and unlocked
             // (a locked phone keeps the app from starting): wake it and type the PIN kept on the phone, so the user never has to
             try {
@@ -650,13 +657,23 @@ final class Screen {
                 Thread.currentThread().interrupt();
             }
             // ?dens=1: the phone's own density is set to the app display's (?dpi) so the app's text is the right size; ?loc=1: location on.
-            // Both are put back by AppSession.end (called by serve() when this video ends).
-            boolean dens = "1".equals(r.q("dens"));
+            // Both are put back by AppSession.end (called by serve() when this video ends). An app on the phone's own screen gets only ?loc.
+            boolean dens = appMode && "1".equals(r.q("dens"));
             boolean loc = "1".equals(r.q("loc"));
-            int fs = (int) Math.max(0, Math.min(300, r.qLong("fs", 0)));
+            int fs = appMode ? (int) Math.max(0, Math.min(300, r.qLong("fs", 0))) : 0;
             if (dens || loc || fs > 0) {
                 SESSION_BEGUN.set(Boolean.TRUE);
                 AppSession.begin(c, dens ? (int) Math.max(120, Math.min(640, r.qLong("dpi", 320))) : 0, loc, fs);
+            }
+        }
+        if (onScreen) {
+            // The tablet stopped its own video of the phone's screen a moment ago (it may have been the built-in engine, whose mirror display
+            // goes with its helper): let that helper end before the app opens, so no display of ours is there while the app starts.
+            BuiltInVideo.awaitNone(4000);
+            String openErr = showOnScreen(c, launch);
+            if (openErr != null) {
+                Http.err(out, 409, openErr);
+                return;
             }
         }
         int[] real = realSize(c);
@@ -677,9 +694,10 @@ final class Screen {
         String codecNote = "";
         boolean hevcUsed = false;
         final StringBuilder why = new StringBuilder();
-        if (!appMode && "1".equals(r.q("eng")) && SystemClock.elapsedRealtime() < builtInBadUntil) {
+        final boolean eng = !onScreen && "1".equals(r.q("eng")); // an app that stays on the phone's own screen never gets the built-in engine (it makes a display)
+        if (!appMode && eng && SystemClock.elapsedRealtime() < builtInBadUntil) {
             why.append("not tried again for a few minutes after it failed: ").append(builtInBadWhy); // each failed try costs seconds
-        } else if (appMode || "1".equals(r.q("eng"))) {
+        } else if (appMode || eng) {
             final int dpiAsked = (int) Math.max(120, Math.min(640, r.qLong("dpi", 320)));
             final boolean vbr = "1".equals(r.q("vbr"));
             // ?codec=hevc is H.265: about a third fewer bits for the same picture, if this phone's encoder and the tablet's decoder both do it
@@ -1051,6 +1069,30 @@ final class Screen {
                 }
             }
         }
+    }
+
+    /**
+     * Opens an app on the phone's own screen (it stays there, see RealScreenRules). Returns null when it did, else the reason in words.
+     * Only an app with a launcher icon, never LinkMeter or Shizuku (the same rule as "Close app").
+     */
+    private static String showOnScreen(Context c, String pkg) {
+        if (!mayClose(c, pkg)) {
+            return "LinkMeter will not open that app (" + pkg + ").";
+        }
+        android.content.Intent li = c.getPackageManager().getLaunchIntentForPackage(pkg);
+        if (li == null || li.getComponent() == null) {
+            return "That app has no screen to open (" + pkg + ").";
+        }
+        try {
+            String err = Menus.openOnScreen(li.getComponent().flattenToString());
+            if (err != null) {
+                return "The phone could not open " + pkg + ": " + err;
+            }
+        } catch (IOException e) {
+            return "The phone could not open " + pkg + ": " + e.getMessage();
+        }
+        OpenedApps.app(c, pkg); // written down: "put the phone to rest" closes it again (PhoneTidy)
+        return null;
     }
 
     /** Opens the app on that display. Returns null when it did, else the reason in words. */

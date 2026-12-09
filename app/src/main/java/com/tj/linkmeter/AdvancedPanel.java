@@ -259,6 +259,36 @@ final class AdvancedPanel {
             prefs.setSmartBitrate(v);
             dirtyVideo = true;
         }));
+        col.addView(Ui.text(c, "Apps that stay on the phone's own screen", 13, Ui.FG, false), Ui.lp(c, 8));
+        final EditText realBox = new EditText(c);
+        realBox.setHint("words from the app's name or package, separated by commas");
+        realBox.setText(prefs.realScreenWords());
+        realBox.setTextColor(Ui.FG);
+        realBox.setHintTextColor(Ui.DIM);
+        realBox.setSingleLine(true);
+        realBox.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int a, int b, int n) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int a, int b, int n) {
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable s) {
+                prefs.setRealScreenWords(s.toString());
+            }
+        });
+        col.addView(realBox, Ui.lp(c, 4));
+        col.addView(Ui.button(c, "Novig only (the default)", v -> realBox.setText(RealScreenRules.DEFAULT_WORDS)), Ui.lp(c, 4));
+        col.addView(note("Run app normally gives an app a display of its own on the phone. A betting app that checks the phone's location can "
+                + "take that for screen sharing or spoofing and refuse the location (Novig did). An app named here is NOT given a display: the phone "
+                + "opens it on its own screen, the screen stays on (dimmed) and unlocked, and you see and touch that screen from here, the same "
+                + "way as in the Screen tab. Nothing else of the phone is changed for it: no text size, density, black screen, panel off or sound "
+                + "(the Sound button in the app's side panel turns the sound on). The picture is the phone's own shape, so on a wide tablet it "
+                + "is narrower than an app on a display of its own. A word is part of the app's name or package, 3 letters or more "
+                + "(for example: novig, kalshi). Applies the next time an app is opened."), Ui.lp(c, 2));
         col.addView(Ui.text(c, "App size on this tablet", 13, Ui.FG, false), Ui.lp(c, 8));
         int sizeAt = 1;
         for (int i = 0; i < ScreenPrefs.APP_SIZES.length; i++) {

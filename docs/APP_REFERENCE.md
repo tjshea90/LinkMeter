@@ -721,3 +721,36 @@ location off.
   (text of some apps follows the phone's density, not the display's), `loc=1`: `PhoneLocation.set(true)`. Both written down in prefs `appsession` first and undone 5 s after the last app
   video (`Screen.serve` finally -> `AppSession.end`) and by `AppSession.recover` at the service start. `/screen/location[?on=1|0]` is the side bar's Location button. Tablet: `AppStream` (`locOn`, `locBtn`,
   Kalshi/Novig match on package + label), options in `AdvancedPanel`, prefs `appDens`, `appLocAuto`.
+
+## Apps that stay on the phone's own screen (2026-12-09 twenty-sixth round, NOT RUN ON A DEVICE)
+
+THE USER SAID: Run app made Novig reject the phone's location (spoofing / remote control); the ordinary remote control of the phone's screen did not. "Make Novig always open on the
+phone, on the phone screen, nothing that could trigger spoofing or remote detection; other apps keep Run app."
+- CAUSE (by reading, not seen on the device): Run app (`Screen.video` app mode) runs the app ON a virtual display made by `ScreenEncoder.newDisplay`: `DisplayManager.createVirtualDisplay("LinkMeter", ...)`
+  with `VIRTUAL_DISPLAY_FLAG_PUBLIC` (+ trusted / own display group / always unlocked on Android 13+), so Android lists it to every app and the app's own window is on a display that is not the phone's.
+  Around it Run app also changes the phone (system `font_scale` by default, density if asked, location, panel off by default, REMOTE_SUBMIX audio capture). Even the built-in MIRROR engine
+  (`ScreenEncoder.mirrorDisplay`) makes a DisplayManager virtual display ("LinkMeter", the second way is PUBLIC | AUTO_MIRROR). Only the old `screenrecord` path registers no display with Android.
+- DESIGN: an app is a "real screen app" when a word of Options > "Apps that stay on the phone's own screen" (`ScreenPrefs.realScreenWords`, Cfg `realScreenWords`, default `novig`) is part of its package
+  or label, letters and digits only, 3 or more letters (`RealScreenRules`, pure, `RealScreenRulesTest`, 40 checks, 9 mutants caught). The picker marks them "(on the phone's own screen)".
+  Tablet `AppStream` (field `real`): GET `/screen/video?launch=<pkg>&w=<picture width capped to the tablet's pixels>&br=...&eng=0&smart=0[&loc=1]` (no `app=`, so no display of its own; the 45 s
+  header timeout in `VideoStream` covers `launch=` too), touches over `/screen/ctl` WITHOUT `app=1` (the phone's own display, the Screen tab's path), Back = key 4 on the phone, the side panel
+  without "Phone screen on", the Sound button off until pressed (no audio capture unless asked), no density / text size / black screen / panel off, no "what the phone did" toast.
+  Phone `Screen.video`: `launch` (sanitised, `mayClose` rule: an app with a launcher icon, never LinkMeter / Shizuku) -> wake, `unlockIfSaved`, `AppSession.begin(c, 0, loc, 0)` only for `loc`,
+  `showOnScreen` -> `Menus.openOnScreen` (`am start -n '<component>'`, NO `--display`, same tripwire shape as every `am start`), `OpenedApps.app` (the pocket return closes it); the picture is
+  ALWAYS screenrecord for `launch` (`eng` is forced off on the phone: `final boolean eng = !onScreen && ...`), the phone's screen is kept lit by the dimmed screen lock (`StreamGuard.holdScreen`,
+  like an app display) under the Screen tab's own dim profile (the tab stays under the dialog; `pauseForApp` only stops its streams). A reconnect sends `launch` again (wake + unlock + bring the app
+  to the front: harmless). `AppStream.onDamaged` now gives up after 6 restarts in 30 s (the recorder path cuts pictures by guess).
+- NO MIRROR DISPLAY NEXT TO IT (found by tracing the Screen tab, which sits under the Run app dialog): `ScreenTab.appShown` (set by `pauseForApp`, cleared by `resumeAfterApp`) makes `startVideo` / `startPictures` refuse
+  while an app is shown (before, the tab's poll could restart its OWN built-in mirror video when the phone woke or the surface was made, and that makes a "LinkMeter" display); `BuiltInVideo.LIVE` /
+  `awaitNone(4000)`: `Screen.video` waits for any built-in helper (the Screen tab's, stopped a moment ago) to be gone before it opens a `launch` app.
+- Close app = `POST /screen/appclose` (force-stop) as before. The Probe (tablet Control > More > "Probe phone") now ends with `dumpsys display` (the displays Android lists: run it WHILE an app is shown:
+  a "LinkMeter" virtual display must NOT be there for a real-screen app) and the developer / ADB / mock-location switches an app can read.
+- COST: the phone's screen is on (dimmed) while the app is shown, and the picture is the phone's own portrait shape, not a tablet-shaped layout (narrow on a wide tablet). Not offered here: panel off
+  (it alters the display power; unproven), a landscape rotation (Novig may not rotate), the built-in engine (a display). If the picture lags, lower "Pictures width" / bitrate in the Screen options.
+- IF NOVIG STILL REFUSES THE LOCATION in this mode, the suspects left, most likely first: (a) the old built-in engine was used by the Screen tab that worked before (then Run app's display was not the
+  cause; read the Probe's `dumpsys display` while Novig shows); (b) the auto location switch (turn off Options > "Turn the phone's location on by itself for Kalshi and Novig" and switch location on by hand);
+  (c) developer options / USB or Wi-Fi debugging / Shizuku running (the Probe prints the switches; Shizuku needs wireless debugging only to START): stop Shizuku and Novig is shown on the
+  phone only; (d) touches injected by the shell helper (`ShellMain inject`; the Screen tab's touch is the same code); (e) the hotspot / VPN of the tablet.
+- ASK THE USER (after installing the release on BOTH devices): open Run app, pick Novig (the list says "(on the phone's own screen)"): does it open on the phone's screen and show on the tablet, can they touch
+  and type, is the location accepted? Run Probe while it is open and send the `dumpsys display` and switch lines. Is Kalshi (still on a display of its own) fine? If other apps need the same, add a word in
+  Options.

@@ -649,8 +649,17 @@ final class ScreenTab extends Tab {
         }
     }
 
+    /**
+     * An app is shown full screen over this tab (AppStream). Nothing here may start a video or pictures of the phone's screen meanwhile:
+     * the tab's own video would be a second stream, and with the built-in engine it makes a display on the phone (a "LinkMeter" mirror
+     * display), which an app that stays on the phone's own screen (RealScreenRules, Novig) must never have next to it. The tab polls the
+     * phone and restarts its video when the phone wakes or the picture surface is made, so every start checks this.
+     */
+    private boolean appShown;
+
     /** An app shown full screen on the tablet takes over: no video of the phone's own screen meanwhile. */
     private void pauseForApp() {
+        appShown = true;
         stopStreams();
         CtlChannel c = ctl;
         ctl = null;
@@ -661,6 +670,7 @@ final class ScreenTab extends Tab {
     }
 
     private void resumeAfterApp() {
+        appShown = false;
         if (shown) {
             applyMode();
         }
@@ -780,6 +790,9 @@ final class ScreenTab extends Tab {
     // ------------------------------------------------------------ video mode
 
     private void startVideo() {
+        if (appShown) {
+            return; // an app is shown over this tab: see appShown
+        }
         stopVideo();
         String host = Net.phoneHost(act);
         if (host.isEmpty()) {
@@ -1127,6 +1140,9 @@ final class ScreenTab extends Tab {
     };
 
     private void startPictures() {
+        if (appShown) {
+            return; // an app is shown over this tab: see appShown
+        }
         stopPictures();
         polling = true;
         worker = new HandlerThread("linkmeter-screen");

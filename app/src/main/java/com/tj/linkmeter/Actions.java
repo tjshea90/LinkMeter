@@ -989,6 +989,12 @@ final class Actions {
             "dumpsys package moe.shizuku.privileged.api 2>&1 | grep -E 'versionName|versionCode|lastUpdateTime|installerPackageName' | head -6",
             "pm list packages 2>&1 | head -3; cmd package list packages -U 2>&1 | head -3",
             "ps -A -o USER,PID,ARGS 2>&1 | grep -E 'shizuku|rikka' | grep -v grep | cut -c1-200 | head -5",
+            // What a betting app's location check can see (Novig refused the phone's location while shown through Run app, 2026-12-09): the
+            // displays Android lists (run this WHILE an app is shown: a virtual display named LinkMeter there is a display an app can see), and
+            // the switches an app can read about developer options, USB / Wi-Fi debugging and mock locations
+            "dumpsys display 2>&1 | grep -E 'DisplayDeviceInfo|mDisplayId=' | cut -c1-400 | head -20",
+            "settings get global development_settings_enabled; settings get global adb_enabled; settings get global adb_wifi_enabled; "
+                    + "settings get secure mock_location 2>&1; settings get secure location_mode",
         };
         StringBuilder sb = new StringBuilder();
         // Android 17 and Shizuku: which Shizuku app and server this is (the app's own view first, then what the shell sees)

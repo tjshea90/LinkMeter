@@ -34,12 +34,20 @@ import org.json.JSONObject;
  * Built on the same parts as the Screen tab: the phone's built-in video engine (ScreenEncoder, "new display" mode), VideoStream to
  * show it, CtlChannel for touches (the phone's touch helper sends them to that display), TypingView for the keyboard. Needs the
  * hotspot link and Shizuku on the phone, like the Screen tab. NOT TRIED ON A DEVICE when written.
+ *
+ * EXCEPTION, {@link RealScreenRules} (Novig by default): an app on that list is NOT given a display of its own. Novig refused the phone's
+ * location (spoofing / remote control) when it ran on one, and accepted it when the phone's screen was shared the ordinary way. So for
+ * such an app ({@link #real}) the phone opens it on its OWN screen (it stays lit and unlocked), the tablet shows the phone's screen with the
+ * same old recorder the Screen tab can use (no display is made for it either), and touches go to the phone's own display: the very path
+ * of the Screen tab, full screen, with this side panel.
  */
 final class AppStream {
     private final MainActivity act;
     private final ScreenPrefs prefs;
     private final String pkg;
     private final String label;
+    /** This app stays on the phone's own screen (RealScreenRules): no display of its own, no phone setting changed for it. */
+    private final boolean real;
     /** The phone's location is wanted on for this app (Kalshi or Novig by themselves, or the side bar's button): sent with every video request. */
     private boolean locOn;
     private BarButton locBtn;
@@ -64,6 +72,8 @@ final class AppStream {
     private boolean gotFrame;
     private boolean paused;
     private int failures;
+    private long damagedSince;
+    private int damagedCount;
     private int gen;
     private VideoStream video;
     private CtlChannel ctl;
@@ -80,6 +90,8 @@ final class AppStream {
         this.label = label;
         String both = (pkg + " " + label).toLowerCase(java.util.Locale.ROOT);
         this.locOn = prefs.appLocationAuto() && (both.contains("kalshi") || both.contains("novig"));
+        this.real = RealScreenRules.stays(pkg, label, prefs.realScreenWords());
+        this.soundMuted = real; // the phone's sound is captured through a system audio mix: only when asked for (the Sound button) for these apps
     }
 
     // ------------------------------------------------------------ choosing the app
@@ -131,13 +143,15 @@ final class AppStream {
         final ArrayAdapter<String> ad = new ArrayAdapter<>(act, android.R.layout.simple_list_item_1, new ArrayList<String>());
         list.setAdapter(ad);
         box.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(act, 360)));
+        final String realWords = new ScreenPrefs(act).realScreenWords();
         final Runnable refill = () -> {
             String f = filter.getText().toString().trim().toLowerCase(Locale.US);
             ad.clear();
             shown.clear();
             for (int i = 0; i < names.size(); i++) {
                 if (f.isEmpty() || names.get(i).toLowerCase(Locale.US).contains(f) || pkgs.get(i).toLowerCase(Locale.US).contains(f)) {
-                    ad.add(names.get(i));
+                    // an app that stays on the phone's own screen says so (Options > Apps that stay on the phone's own screen)
+                    ad.add(names.get(i) + (RealScreenRules.stays(pkgs.get(i), names.get(i), realWords) ? "   (on the phone's own screen)" : ""));
                     shown.add(i);
                 }
             }
@@ -183,7 +197,7 @@ final class AppStream {
         stage.setBackgroundColor(Color.BLACK);
         vid = new AspectSurfaceView(c);
         stage.addView(vid, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
-        msg = Ui.text(c, "Starting " + label + " on the phone…", 15, Ui.FG, false);
+        msg = Ui.text(c, "Starting " + label + (real ? " on the phone's own screen…" : " on the phone…"), 15, Ui.FG, false);
         msg.setGravity(Gravity.CENTER);
         msg.setBackgroundColor(0xB0000000);
         msg.setPadding(Ui.dp(c, 14), Ui.dp(c, 10), Ui.dp(c, 14), Ui.dp(c, 10));
@@ -235,10 +249,12 @@ final class AppStream {
             Toast.makeText(act, soundMuted ? "Sound off." : "Sound on.", Toast.LENGTH_SHORT).show();
             pokePanel();
         }));
-        bar.addView(new BarButton(c, Icons.Kind.POWER, "Phone screen on", v -> {
-            phoneScreenOn();
-            pokePanel();
-        }));
+        if (!real) { // an app on the phone's own screen has the phone's screen on already
+            bar.addView(new BarButton(c, Icons.Kind.POWER, "Phone screen on", v -> {
+                phoneScreenOn();
+                pokePanel();
+            }));
+        }
         bar.addView(new BarButton(c, Icons.Kind.RECENTS, "Apps", v -> {
             closeOnPhone = true;
             dlg.dismiss();
@@ -418,24 +434,34 @@ final class AppStream {
         }
         int sw = stage.getWidth();
         int sh = stage.getHeight();
-        // Size the app's own display from the tablet it is shown on. The picture is never wider than the tablet's own pixels (more
-        // would only cost battery and Wi-Fi), and the display's density is chosen so the app lays itself out in the SAME number of dp as
-        // the tablet's own apps (the tablet is 600 px at 170 dpi = 565 dp wide) instead of as a 360 dp phone stretched over it: text and
-        // buttons come out the size of a native tablet app and nothing is cut off. "App size" in the options scales that (default 100 %).
-        int stageShort = Math.min(sw, sh);
-        int stageLong = Math.max(sw, sh);
-        int shortSide = AppSizing.shortSide(prefs.vidWidth(), stageShort);
-        int longSide = Math.min(1920, Math.round(shortSide * (float) stageLong / stageShort / 16f) * 16);
-        int w = sw <= sh ? shortSide : longSide;
-        int h = sw <= sh ? longSide : shortSide;
-        int tabletDpi = Math.max(100, act.getResources().getDisplayMetrics().densityDpi);
-        int dpi = AppSizing.density(shortSide, stageShort, tabletDpi, prefs.appSizePct());
-        String q = "app=" + pkg + "&w=" + w + "&h=" + h + "&dpi=" + dpi + "&br=" + (Math.max(prefs.vidKbps(), 3000) * 1000L)
-                + "&fps=" + Math.max(30, prefs.vidFps() == 0 ? 60 : prefs.vidFps()) + "&smart=" + (prefs.smartBitrate() ? 1 : 0)
-                + (prefs.appMatchDensity() ? "&dens=1" : "") + textQuery() + (locOn ? "&loc=1" : "") + prefs.codecQuery() + (prefs.appBlackScreen() ? "&dark=1" : "") + (prefs.appPanelOff() ? "&panel=1" : ""); // what the phone's own screen does meanwhile
+        final int stageShort = Math.min(sw, sh);
+        final int stageLong = Math.max(sw, sh);
+        final String q;
+        if (real) {
+            // The phone's OWN screen, asked for the way the Screen tab asks, with the app to open: the phone wakes, unlocks, opens the app on its
+            // own display and sends its screen with the old recorder (eng=0: the built-in engine would make a display too), nothing else changed.
+            // No display of its own, no density, text size, panel, black screen or sound capture: what the app can see is what it sees when
+            // a person holds the phone. The picture is as wide as the Screen tab's, but never more than the tablet's own pixels.
+            q = "launch=" + pkg + "&w=" + AppSizing.shortSide(prefs.vidWidth(), stageShort) + "&br=" + (Math.max(prefs.vidKbps(), 2000) * 1000L)
+                    + "&eng=0&smart=0" + (locOn ? "&loc=1" : "");
+        } else {
+            // Size the app's own display from the tablet it is shown on. The picture is never wider than the tablet's own pixels (more
+            // would only cost battery and Wi-Fi), and the display's density is chosen so the app lays itself out in the SAME number of dp as
+            // the tablet's own apps (the tablet is 600 px at 170 dpi = 565 dp wide) instead of as a 360 dp phone stretched over it: text and
+            // buttons come out the size of a native tablet app and nothing is cut off. "App size" in the options scales that (default 100 %).
+            int shortSide = AppSizing.shortSide(prefs.vidWidth(), stageShort);
+            int longSide = Math.min(1920, Math.round(shortSide * (float) stageLong / stageShort / 16f) * 16);
+            int w = sw <= sh ? shortSide : longSide;
+            int h = sw <= sh ? longSide : shortSide;
+            int tabletDpi = Math.max(100, act.getResources().getDisplayMetrics().densityDpi);
+            int dpi = AppSizing.density(shortSide, stageShort, tabletDpi, prefs.appSizePct());
+            q = "app=" + pkg + "&w=" + w + "&h=" + h + "&dpi=" + dpi + "&br=" + (Math.max(prefs.vidKbps(), 3000) * 1000L)
+                    + "&fps=" + Math.max(30, prefs.vidFps() == 0 ? 60 : prefs.vidFps()) + "&smart=" + (prefs.smartBitrate() ? 1 : 0)
+                    + (prefs.appMatchDensity() ? "&dens=1" : "") + textQuery() + (locOn ? "&loc=1" : "") + prefs.codecQuery() + (prefs.appBlackScreen() ? "&dark=1" : "") + (prefs.appPanelOff() ? "&panel=1" : ""); // what the phone's own screen does meanwhile
+        }
         gotFrame = false;
         final int g = ++gen;
-        say(failures > 0 ? "Reconnecting…" : "Starting " + label + " on the phone…");
+        say(failures > 0 ? "Reconnecting…" : "Starting " + label + (real ? " on the phone's own screen…" : " on the phone…"));
         video = new VideoStream(host, Cfg.token(act), q, vid.getHolder().getSurface(), prefs.decoder(), prefs.lowDelay() != 2,
                 new VideoStream.Events() {
                     @Override
@@ -461,7 +487,7 @@ final class AppStream {
                                 failures = 0;
                                 msg.setVisibility(View.GONE);
                                 startSound(); // once; a restart of the picture leaves the sound alone
-                                if (!darkReported && (prefs.appBlackScreen() || prefs.appPanelOff() || prefs.appTextPct() != 0 || locOn || prefs.appMatchDensity())) {
+                                if (!real && !darkReported && (prefs.appBlackScreen() || prefs.appPanelOff() || prefs.appTextPct() != 0 || locOn || prefs.appMatchDensity())) {
                                     darkReported = true; // once per app: say what the phone's black screen / panel off did
                                     act.ui.postDelayed(AppStream.this::reportDark, 6000);
                                 }
@@ -477,6 +503,23 @@ final class AppStream {
                     public void onDamaged(String why) {
                         act.ui.post(() -> {
                             if (g == gen && open && !paused) {
+                                // the phone's recorder (an app on the phone's own screen) cuts pictures where it guesses: a link that
+                                // damages them again and again must not restart the phone's app and recorder in a loop
+                                long now = android.os.SystemClock.elapsedRealtime();
+                                if (now - damagedSince > 30000) {
+                                    damagedSince = now;
+                                    damagedCount = 0;
+                                }
+                                if (++damagedCount > 6) {
+                                    stopVideo();
+                                    say("The picture keeps arriving damaged (" + why + ").\n\nTap here to try again.");
+                                    msg.setOnClickListener(v -> {
+                                        msg.setOnClickListener(null);
+                                        damagedCount = 0;
+                                        startVideo();
+                                    });
+                                    return;
+                                }
                                 act.ui.postDelayed(() -> {
                                     if (g == gen && open && !paused) {
                                         startVideo();
@@ -591,7 +634,7 @@ final class AppStream {
                 if (old != null && !old.isDead()) {
                     return;
                 }
-                CtlChannel n = CtlChannel.open(host, Cfg.token(act), true);
+                CtlChannel n = CtlChannel.open(host, Cfg.token(act), !real); // ?app=1 sends touches to the app's own display; an app on the phone's screen is touched as in the Screen tab
                 if (!open) {
                     n.close();
                     return;
