@@ -70,6 +70,8 @@ final class Client {
         String video = "";
         /** The X-Engine header: which video engine the phone used (and why not the built-in one), if it said. */
         String engine = "";
+        /** The X-Codec header: "hevc" for H.265, anything else (or none, from an older phone) is H.264. */
+        String codec = "";
         InputStream in;
 
         @Override
@@ -94,6 +96,11 @@ final class Client {
             throw new ConnectFailed(e instanceof IOException ? (IOException) e : new IOException(String.valueOf(e.getMessage())));
         }
         try {
+            try {
+                s.setTrafficClass(0xA0); // Wi-Fi priority class "video" (WMM) for what the tablet sends (touch lines, requests); ignored where unsupported
+            } catch (java.net.SocketException ignored) {
+                // no harm
+            }
             s.setTcpNoDelay(true); // touch lines and requests are small: never wait for an acknowledgement before sending the next
             s.setSoTimeout(readMs);
             return s;
@@ -188,6 +195,8 @@ final class Client {
                     st.video = l.substring(8).trim();
                 } else if (l.toLowerCase(Locale.US).startsWith("x-engine:")) {
                     st.engine = l.substring(9).trim();
+                } else if (l.toLowerCase(Locale.US).startsWith("x-codec:")) {
+                    st.codec = l.substring(8).trim().toLowerCase(Locale.US);
                 } else if (l.toLowerCase(Locale.US).startsWith("x-size:")) {
                     st.size = l.substring(7).trim();
                 } else if (l.toLowerCase(Locale.US).startsWith("content-length:")) {

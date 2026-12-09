@@ -31,7 +31,7 @@ import java.nio.ByteBuffer;
  *   - a frame-rate cap (max-fps-to-encoder), a constant bitrate that can be changed while it runs, a keyframe on request;
  *   - a display of its own for one app: the app runs on the phone but not on the phone's screen (mode "new").
  *
- * Arguments: stream mirror|new WIDTH HEIGHT KBPS FPS [DPI]. WIDTH and HEIGHT are multiples of 16.
+ * Arguments: stream mirror|new WIDTH HEIGHT KBPS FPS [DPI [avc|hevc [0|1 = variable bitrate]]]. WIDTH and HEIGHT are multiples of 16.
  * Standard output: one text line, "LMSTREAM <displayId> <width> <height>", then packets [int32 big-endian length][bytes of
  * Annex-B H.264], the same as the phone sends the tablet. Or one line "ERR <why>" and the process ends.
  * Standard input: lines "k" (a keyframe now), "b <bits per second>" (a new bitrate), and the end of the input ends the stream.
@@ -81,11 +81,14 @@ final class ScreenEncoder {
             return "stream needs: mirror|new width height kbps fps [dpi]";
         }
         final boolean mirror = a[1].equals("mirror");
-        final int w = Integer.parseInt(a[2]);
-        final int h = Integer.parseInt(a[3]);
+        int w = Integer.parseInt(a[2]);
+        int h = Integer.parseInt(a[3]);
         final int kbps = Integer.parseInt(a[4]);
         final int fps = Integer.parseInt(a[5]);
         final int dpi = a.length > 6 ? Integer.parseInt(a[6]) : 320;
+        final boolean hevc = a.length > 7 && a[7].equals("hevc");
+        final boolean vbr = a.length > 8 && a[8].equals("1");
+        final String mime = hevc ? "video/hevc" : "video/avc";
         if (w < 64 || h < 64 || w > 4096 || h > 4096 || w % 16 != 0 || h % 16 != 0 || kbps < 100 || kbps > 50000 || fps < 0 || fps > 240) {
             return "bad numbers";
         }
@@ -96,27 +99,40 @@ final class ScreenEncoder {
         final StringBuilder how = new StringBuilder();
         MediaCodec codec = null;
         Surface surface = null;
-        for (int attempt = 0; attempt < 3 && codec == null; attempt++) {
-            MediaCodec c = null;
-            try {
-                c = MediaCodec.createEncoderByType("video/avc");
-                c.configure(format(w, h, kbps, fps, attempt, mirror), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-                surface = c.createInputSurface();
-                c.start();
-                codec = c;
-            } catch (Throwable t) {
-                how.append("encoder try ").append(attempt).append(": ").append(brief(t)).append("; ");
-                if (c != null) {
-                    try {
-                        c.release();
-                    } catch (RuntimeException ignored) {
-                        // already gone
+        // Like scrcpy (SurfaceEncoder.prepareRetry, downsize on error): an encoder that refuses this picture size is given a smaller one
+        // (three quarters, multiples of 16, the same shape) instead of giving up; the size that worked is in the first line.
+        for (int shrink = 0; shrink < 3 && codec == null; shrink++) {
+            for (int attempt = 0; attempt < 3 && codec == null; attempt++) {
+                MediaCodec c = null;
+                try {
+                    c = MediaCodec.createEncoderByType(mime);
+                    c.configure(format(mime, w, h, kbps, fps, attempt, mirror, vbr), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                    surface = c.createInputSurface();
+                    c.start();
+                    codec = c;
+                } catch (Throwable t) {
+                    how.append("encoder ").append(w).append("x").append(h).append(" try ").append(attempt).append(": ").append(brief(t)).append("; ");
+                    if (c != null) {
+                        try {
+                            c.release();
+                        } catch (RuntimeException ignored) {
+                            // already gone
+                        }
                     }
                 }
             }
+            if (codec == null && shrink < 2) {
+                int nw = Math.max(64, Math.round(w * 0.75f / 16f) * 16);
+                int nh = Math.max(64, Math.round(h * 0.75f / 16f) * 16);
+                if (nw == w && nh == h) {
+                    break;
+                }
+                w = nw;
+                h = nh;
+            }
         }
         if (codec == null) {
-            return "no H.264 encoder would start (" + how + ")";
+            return "no " + (hevc ? "H.265" : "H.264") + " encoder would start (" + how + ")";
         }
         enc = codec;
 
@@ -196,7 +212,8 @@ final class ScreenEncoder {
                             config = java.util.Arrays.copyOf(tmp, info.size);
                         } else {
                             boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
-                            int pre = key && config.length > 0 && !startsWithParameterSet(tmp, info.size) ? config.length : 0;
+                            boolean headed = hevc ? HevcNals.startsWithParameterSet(tmp, info.size) : startsWithParameterSet(tmp, info.size);
+                            int pre = key && config.length > 0 && !headed ? config.length : 0;
                             out.writeInt(pre + info.size);
                             if (pre > 0) {
                                 out.write(config, 0, pre);
@@ -295,16 +312,24 @@ final class ScreenEncoder {
         return type == 7 || type == 8;
     }
 
-    private static MediaFormat format(int w, int h, int kbps, int fps, int attempt, boolean mirror) {
-        MediaFormat f = MediaFormat.createVideoFormat("video/avc", w, h);
+    private static MediaFormat format(String mime, int w, int h, int kbps, int fps, int attempt, boolean mirror, boolean vbr) {
+        MediaFormat f = MediaFormat.createVideoFormat(mime, w, h);
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         f.setInteger(MediaFormat.KEY_BIT_RATE, kbps * 1000);
         f.setInteger(MediaFormat.KEY_FRAME_RATE, fps > 0 ? fps : 60);
         f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 20); // seconds. A keyframe is several times the size of the average picture: at 1.5 Mbit/s it came out as a 4 Mbit burst every 4 s, a hitch on a weak 2.4 GHz link. The link is reliable and a restart starts with a keyframe, so one every 20 s is plenty (and one on request, "k")
         if (attempt < 2) {
-            f.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
+            // CBR keeps every burst inside what a weak link can carry; VBR (an option) spends more on a picture that changes a lot and
+            // less on one that hardly does, which is sharper for the same average, but can spike
+            f.setInteger(MediaFormat.KEY_BITRATE_MODE, vbr ? MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
+                    : MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
         }
         if (attempt == 0) {
+            if (mime.equals("video/avc")) {
+                // Without a profile most encoders make Baseline (CAVLC, no 8x8 transform): 10 to 15% more bits for the same picture.
+                // High (CABAC) is decoded by every tablet that has an H.264 decoder; an encoder that refuses is tried again without.
+                f.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
+            }
             // vendor and newer keys: an encoder that does not know a key ignores it, one that refuses the format is tried again below
             f.setInteger(MediaFormat.KEY_PRIORITY, 0); // real time
             f.setInteger("latency", 1);

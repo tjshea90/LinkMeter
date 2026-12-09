@@ -609,11 +609,31 @@ final class Screen {
         // The built-in engine is opt-in for the phone's own screen (?eng=1) and the only way to show an app. If it does not give a
         // first picture the screen falls back to screenrecord, and the reason goes to the tablet in the X-Engine header.
         BuiltInVideo built = null;
+        String codecNote = "";
+        boolean hevcUsed = false;
         final StringBuilder why = new StringBuilder();
         if (!appMode && "1".equals(r.q("eng")) && SystemClock.elapsedRealtime() < builtInBadUntil) {
             why.append("not tried again for a few minutes after it failed: ").append(builtInBadWhy); // each failed try costs seconds
         } else if (appMode || "1".equals(r.q("eng"))) {
-            built = BuiltInVideo.open(c, !appMode, tw, th, (int) (br / 1000), fps, (int) Math.max(120, Math.min(640, r.qLong("dpi", 320))), !appMode, why);
+            final int dpiAsked = (int) Math.max(120, Math.min(640, r.qLong("dpi", 320)));
+            final boolean vbr = "1".equals(r.q("vbr"));
+            // ?codec=hevc is H.265: about a third fewer bits for the same picture, if this phone's encoder and the tablet's decoder both do it
+            if ("hevc".equals(r.q("codec"))) {
+                StringBuilder whyHevc = new StringBuilder();
+                built = BuiltInVideo.open(c, !appMode, tw, th, (int) (br / 1000), fps, dpiAsked, true, vbr, !appMode, whyHevc);
+                if (built == null) {
+                    codecNote = ", H.264 (H.265 not used: " + whyHevc.toString().replaceAll("[^\\x20-\\x7e]", " ") + ")";
+                } else {
+                    codecNote = ", H.265";
+                    hevcUsed = true;
+                }
+            }
+            if (built == null) {
+                if (codecNote.isEmpty()) {
+                    codecNote = ", H.264";
+                }
+                built = BuiltInVideo.open(c, !appMode, tw, th, (int) (br / 1000), fps, dpiAsked, false, vbr, !appMode, why);
+            }
             if (built == null && !appMode) {
                 builtInBadUntil = SystemClock.elapsedRealtime() + 10 * 60 * 1000L;
                 builtInBadWhy = why.toString();
@@ -636,13 +656,18 @@ final class Screen {
             Http.err(out, 409, "The phone could not show that app on a display of its own: " + why);
             return;
         }
-        String engine = built != null ? "built-in" : (why.length() > 0
+        String engine = built != null ? "built-in" + codecNote : (why.length() > 0
                 ? "screenrecord (the built-in engine failed: " + why.toString().replaceAll("[^\\x20-\\x7e]", " ") + ")" : "screenrecord");
         if (engine.length() > 400) {
             engine = engine.substring(0, 400);
         }
         Http.headOpen(out, "video/h264", "X-Size: " + (appMode ? tw + "x" + th : real[0] + "x" + real[1]) + "\r\nX-Video: " + tw + "x" + th
-                + "\r\nX-Engine: " + engine + "\r\n");
+                + "\r\nX-Engine: " + engine + "\r\nX-Codec: " + (hevcUsed ? "hevc" : "avc") + "\r\n");
+        try {
+            r.sock.setTrafficClass(0xA0); // Wi-Fi priority class "video" (WMM): the picture goes ahead of ordinary traffic on the hotspot, where the radio supports it
+        } catch (java.net.SocketException ignored) {
+            // not supported: no harm
+        }
         out.flush();
         DataOutputStream dout = new DataOutputStream(out);
         int failures = 0;
@@ -832,6 +857,11 @@ final class Screen {
             }
             Http.headOpen(out, "audio/aac", "X-Audio: " + line.substring(8).trim() + "\r\n");
             out.flush();
+            try {
+                r.sock.setTrafficClass(0xB8); // Wi-Fi priority class "voice" (WMM): small and urgent, where the radio supports it
+            } catch (java.net.SocketException ignored) {
+                // not supported: no harm
+            }
             Thread watch = new Thread(() -> {
                 try {
                     while (r.body.read() >= 0) {

@@ -153,15 +153,43 @@ final class VideoStream {
         }
     }
 
-    private MediaCodec makeDecoder() throws IOException {
-        if (!decoderName.isEmpty()) {
+    private static Boolean hevcDecoder;
+
+    /** True when this tablet has a decoder for the MIME type (for H.265: whether it can take the phone's H.265 video at all). */
+    static synchronized boolean hasDecoder(String mime) {
+        if (mime.equals("video/hevc") && hevcDecoder != null) {
+            return hevcDecoder;
+        }
+        boolean found = false;
+        try {
+            for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+                if (info.isEncoder()) {
+                    continue;
+                }
+                for (String t : info.getSupportedTypes()) {
+                    if (t.equalsIgnoreCase(mime)) {
+                        found = true;
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // no list: not found
+        }
+        if (mime.equals("video/hevc")) {
+            hevcDecoder = found;
+        }
+        return found;
+    }
+
+    private MediaCodec makeDecoder(String mime) throws IOException {
+        if (!decoderName.isEmpty() && mime.equals("video/avc")) { // the chosen decoder is an H.264 one
             try {
                 return MediaCodec.createByCodecName(decoderName);
             } catch (IOException | RuntimeException e) {
                 // that decoder is not there any more: use the default one
             }
         }
-        return MediaCodec.createDecoderByType("video/avc");
+        return MediaCodec.createDecoderByType(mime);
     }
 
     /** Asks decoders that know these options to show each picture at once. Unknown keys are ignored. */
@@ -170,17 +198,18 @@ final class VideoStream {
         f.setInteger("vendor.qti-ext-dec-low-latency.enable", 1);
         f.setInteger("vendor.rtc-ext-dec-low-latency.enable", 1);
         f.setInteger("vendor.low-latency.enable", 1);
+        f.setInteger("vdec-lowlatency", 1); // MediaTek decoders (this tablet's family), the key Moonlight-style streaming clients use
         f.setInteger(MediaFormat.KEY_PRIORITY, 0); // real-time
         f.setInteger(MediaFormat.KEY_OPERATING_RATE, Short.MAX_VALUE);
     }
 
     /** Starts a decoder on the surface. With tuning, the low-latency hints go first; a decoder that refuses is started plain. */
-    private MediaCodec startDecoder(int vw, int vh) throws IOException {
+    private MediaCodec startDecoder(int vw, int vh, String mime) throws IOException {
         for (int attempt = 0; attempt < 2; attempt++) {
             MediaCodec d = null;
             try {
-                d = makeDecoder();
-                MediaFormat f = MediaFormat.createVideoFormat("video/avc", vw, vh);
+                d = makeDecoder(mime);
+                MediaFormat f = MediaFormat.createVideoFormat(mime, vw, vh);
                 f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 1 << 20);
                 if (tune && attempt == 0) {
                     addHints(f);
@@ -236,14 +265,18 @@ final class VideoStream {
                 ev.onInfo(num(ps[0]), num(ps[1]), vw, vh);
                 s.sock.setSoTimeout(0);
 
-                final MediaCodec dec = startDecoder(vw, vh);
+                final boolean hevc = "hevc".equals(s.codec);
+                final MediaCodec dec = startDecoder(vw, vh, hevc ? "video/hevc" : "video/avc");
                 codec = dec;
                 frames.set(0);
                 bytes.set(0);
                 drain = new Thread(() -> drain(dec), "linkmeter-video-out");
                 drain.start();
 
-                final AnnexBFramer framer = new AnnexBFramer(new Feeder(dec));
+                // H.264 from the phone's recorder arrives in guessed pieces and is cut into pictures here (AnnexBFramer); the built-in engine
+                // sends whole pictures, and for H.265 (only the built-in engine makes it) they go to the decoder as they are
+                final Feeder feeder = new Feeder(dec, hevc);
+                final AnnexBFramer framer = hevc ? null : new AnnexBFramer(feeder);
                 DataInputStream din = new DataInputStream(s.in);
                 byte[] data = new byte[256 * 1024];
                 while (run) {
@@ -267,8 +300,12 @@ final class VideoStream {
                     din.readFully(data, 0, len);
                     bytes.addAndGet(len + 4);
                     // Where the stream went quiet is the phone's word; where the pictures really end is in the bytes.
-                    framer.push(data, 0, len);
-                    framer.endOfPacket();
+                    if (hevc) {
+                        feeder.unit(data, len, HevcNals.isKey(data, len), HevcNals.hasParameterSets(data, len), SystemClock.elapsedRealtime());
+                    } else {
+                        framer.push(data, 0, len);
+                        framer.endOfPacket();
+                    }
                 }
             }
         } catch (Damaged d) {
@@ -309,9 +346,11 @@ final class VideoStream {
         private final MediaCodec dec;
         private long pts;
         private boolean diagSent;
+        private final boolean hevc;
 
-        Feeder(MediaCodec dec) {
+        Feeder(MediaCodec dec, boolean hevc) {
             this.dec = dec;
+            this.hevc = hevc;
         }
 
         @Override
@@ -320,7 +359,7 @@ final class VideoStream {
             if (broken != null) {
                 throw new IOException(broken);
             }
-            byte[] fixed = sps && tune ? SpsFix.fix(d, n) : null;
+            byte[] fixed = sps && tune && !hevc ? SpsFix.fix(d, n) : null; // the header rewrite knows H.264 only
             ev.onPacket();
             // Ten tries of 0.1 s is a long time for a decoder; three seconds covers a busy tablet.
             int idx = dec.dequeueInputBuffer(100000);
@@ -337,8 +376,8 @@ final class VideoStream {
             if (sps && !diagSent) {
                 diagSent = true;
                 ev.onDiag("Decoder: " + dec.getName() + " (input buffers " + (ib.capacity() / 1024) + " KB)\nStream: "
-                        + SpsFix.describe(d, n)
-                        + (!tune ? "\nHeader fix: off"
+                        + (hevc ? "H.265, " + n + " bytes in the first picture" : SpsFix.describe(d, n))
+                        + (hevc ? "\nHeader fix: not used for H.265" : !tune ? "\nHeader fix: off"
                                 : (fixed != null ? "\nSent to the decoder as: " + SpsFix.describe(fixed, fixed.length)
                                         : "\nHeader fix: not needed or not understood")));
             }

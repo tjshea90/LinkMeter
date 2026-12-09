@@ -22,6 +22,10 @@ java -cp "$out" com.tj.linkmeter.ScreenPaceTest || fail=1
 echo "== Phone video packets (PacketCutter: bytes are sent when the pipe goes quiet or a pile builds up, nothing lost, nothing polled)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/PacketCutter.java tools/test/PacketCutterTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.PacketCutterTest || fail=1
+echo "== H.265 pictures (HevcNals: key picture and parameter-set detection)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/HevcNals.java tools/test/HevcNalsTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.HevcNalsTest || fail=1
+
 echo "== Phone sound for apps (SoundRules: silence is not sent, late sound is dropped)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/SoundRules.java tools/test/SoundRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.SoundRulesTest || fail=1

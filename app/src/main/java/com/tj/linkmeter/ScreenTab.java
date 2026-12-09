@@ -911,7 +911,8 @@ final class ScreenTab extends Tab {
         final int gen = ++videoGen;
         String q = "w=" + prefs.vidWidth() + "&br=" + (prefs.vidKbps() * 1000L) + "&fps=" + prefs.vidFps()
                 + "&eng=" + (prefs.builtInEngine() ? 1 : 0) + "&smart=" + (prefs.smartBitrate() ? 1 : 0)
-                + (prefs.mirrorPanelOff() ? "&panel=1" : ""); // the phone's own panel off while its screen is shared (experimental)
+                + (prefs.mirrorPanelOff() ? "&panel=1" : "") // the phone's own panel off while its screen is shared (experimental)
+                + prefs.codecQuery();
         panelAsked = false;
         boolean tune = prefs.lowDelay() == 1 || (prefs.lowDelay() == 0 && !tuneOff);
         setStatus("Starting video…");

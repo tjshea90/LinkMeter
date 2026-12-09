@@ -237,6 +237,22 @@ final class AdvancedPanel {
             prefs.setBuiltInEngine(v);
             dirtyVideo = true;
         }), Ui.lp(c, 8));
+        col.addView(check("H.265 video (experimental)", prefs.codec() == 1, v -> {
+            prefs.setCodec(v ? 1 : 0);
+            dirtyVideo = true;
+        }), Ui.lp(c, 8));
+        col.addView(note(VideoStream.hasDecoder("video/hevc")
+                ? "About a third fewer bits for the same picture than H.264, so it is sharper on a weak link, if the phone's encoder and this "
+                + "tablet's decoder both do it well: the Information box says what was used, and if the phone cannot, H.264 is used and "
+                + "says why. Some decoders hold H.265 pictures back a little longer: if the picture feels slower, switch it off. Built-in engine only."
+                : "This tablet has no H.265 decoder, so this cannot be used here."), Ui.lp(c, 2));
+        col.addView(check("Variable bitrate (experimental)", prefs.vbr(), v -> {
+            prefs.setVbr(v);
+            dirtyVideo = true;
+        }), Ui.lp(c, 8));
+        col.addView(note("The phone's encoder spends more on a picture that changes a lot and less on one that hardly does: sharper for the "
+                + "same average, but a scroll can briefly send more than a weak link carries. The default, constant bitrate, keeps every burst small. "
+                + "Built-in engine only."), Ui.lp(c, 2));
         col.addView(check("Smart bitrate: follow the speed of the Wi-Fi", prefs.smartBitrate(), v -> {
             prefs.setSmartBitrate(v);
             dirtyVideo = true;

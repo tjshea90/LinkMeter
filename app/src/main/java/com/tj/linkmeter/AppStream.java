@@ -366,7 +366,7 @@ final class AppStream {
         int dpi = Math.max(120, shortSide * 160 / 360); // apps lay themselves out for a phone 360 dp wide, whatever the picture size
         String q = "app=" + pkg + "&w=" + w + "&h=" + h + "&dpi=" + dpi + "&br=" + (Math.max(prefs.vidKbps(), 3000) * 1000L)
                 + "&fps=" + Math.max(30, prefs.vidFps() == 0 ? 60 : prefs.vidFps()) + "&smart=" + (prefs.smartBitrate() ? 1 : 0)
-                + (prefs.appBlackScreen() ? "&dark=1" : "") + (prefs.appPanelOff() ? "&panel=1" : ""); // what the phone's own screen does meanwhile
+                + prefs.codecQuery() + (prefs.appBlackScreen() ? "&dark=1" : "") + (prefs.appPanelOff() ? "&panel=1" : ""); // what the phone's own screen does meanwhile
         gotFrame = false;
         final int g = ++gen;
         say(failures > 0 ? "Reconnecting…" : "Starting " + label + " on the phone…");

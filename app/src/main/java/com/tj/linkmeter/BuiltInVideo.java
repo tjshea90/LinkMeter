@@ -32,12 +32,13 @@ final class BuiltInVideo {
     }
 
     /** Starts the helper and waits for its first picture. Returns null and says why in {@code why} when it does not come. */
-    static BuiltInVideo open(Context c, boolean mirror, int w, int h, int kbps, int fps, int dpi, boolean waitFirst, StringBuilder why) {
+    static BuiltInVideo open(Context c, boolean mirror, int w, int h, int kbps, int fps, int dpi, boolean hevc, boolean vbr, boolean waitFirst,
+            StringBuilder why) {
         Process p = null;
         try {
             // the helper's own error text goes to a file the phone app reads when the helper fails (the pipe carries the video)
             p = Priv.spawn(Cells.mainCommandExec(c, "stream " + (mirror ? "mirror" : "new") + " " + w + " " + h + " " + kbps + " " + fps
-                    + " " + dpi) + " 2>" + ERR_FILE);
+                    + " " + dpi + " " + (hevc ? "hevc" : "avc") + " " + (vbr ? 1 : 0)) + " 2>" + ERR_FILE);
             final Process fp = p;
             final DataInputStream din = new DataInputStream(fp.getInputStream());
             final String[] line = new String[1];

@@ -168,6 +168,29 @@ final class ScreenPrefs {
         Cfg.setBool(c, "auto5", v);
     }
 
+    /** EXPERIMENTAL. 1 = ask the phone for H.265 video (fewer bits for the same picture; used only if this tablet has an H.265 decoder). */
+    int codec() {
+        return Cfg.getInt(c, "vidCodec", 0);
+    }
+
+    void setCodec(int v) {
+        Cfg.setInt(c, "vidCodec", v);
+    }
+
+    /** EXPERIMENTAL. Variable bitrate in the phone's encoder instead of constant: sharper when the picture changes a lot, but can spike. */
+    boolean vbr() {
+        return Cfg.getBool(c, "vidVbr", false);
+    }
+
+    void setVbr(boolean v) {
+        Cfg.setBool(c, "vidVbr", v);
+    }
+
+    /** The video query's codec part: H.265 only when asked for AND this tablet can decode it; variable bitrate when asked for. */
+    String codecQuery() {
+        return (codec() == 1 && VideoStream.hasDecoder("video/hevc") ? "&codec=hevc" : "") + (vbr() ? "&vbr=1" : "");
+    }
+
     /** Play the phone's sound on the tablet while an app is shown (PhoneSound). On by default: an app without its sound is half an app. */
     boolean appSound() {
         return Cfg.getBool(c, "appSound", true);
