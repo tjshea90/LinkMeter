@@ -27,6 +27,12 @@ final class AppDark {
     private static volatile String status = "";
     /** The "panel-hold" helper while the panel is off; its input ending (this app dying) switches the panel back on. Guarded by WORK. */
     private static Process holder;
+    /** The last time the tablet asked the phone anything (any tab). The panel stays off while the tablet is still around: see PANEL_GRACE_MS. */
+    private static volatile long lastTouch;
+    /** The panel stays off this long after the last video ended AND the tablet's last request, so going to another tab does not light the phone. */
+    static final long PANEL_GRACE_MS = 10 * 60 * 1000L;
+    /** Keeps the phone itself awake while the panel is off (the panel is off, so this lights nothing). Guarded by WORK. */
+    private static android.os.PowerManager.WakeLock heldAwake;
 
     private AppDark() {}
 
@@ -39,6 +45,11 @@ final class AppDark {
         return status;
     }
 
+    /** Any request from the tablet (Api.handle): the panel is not switched back on while the tablet is still using the phone. */
+    static void touch() {
+        lastTouch = android.os.SystemClock.elapsedRealtime();
+    }
+
     /** An app video started: apply the options the tablet chose, in the background. */
     static void start(Context c, final boolean blackout, final boolean panel) {
         if (!blackout && !panel) {
@@ -48,6 +59,7 @@ final class AppDark {
         synchronized (LOCK) {
             users++;
             H.removeCallbacks(RESTORE);
+            H.removeCallbacks(PANEL_CHECK);
         }
         final Context app = appCtx;
         new Thread(() -> {
@@ -69,6 +81,7 @@ final class AppDark {
                 users--;
             }
             if (users == 0) {
+                touch();
                 H.postDelayed(RESTORE, RESTORE_DELAY_MS);
             }
         }
@@ -86,12 +99,48 @@ final class AppDark {
             if (app != null) {
                 new Thread(() -> {
                     try {
-                        restore(app);
+                        synchronized (WORK) {
+                            BlackoutActivity.closeNow(); // the black screen is not the panel: it goes at once
+                        }
+                        // The panel stays OFF while the tablet is still using the phone (another tab, a short pause): lighting the
+                        // screen again just because the video ended wasted battery and woke the room. It comes back when the tablet
+                        // has been silent for PANEL_GRACE_MS, on any Wake, and when this app starts.
+                        H.post(PANEL_CHECK);
                     } catch (RuntimeException e) {
                         status = "restore failed: " + e;
                     }
                 }, "linkmeter-appdark-restore").start();
             }
+        }
+    };
+
+    /** Runs on the main thread: puts the panel back only when no video runs and the tablet has been silent for the whole grace time. */
+    private static final Runnable PANEL_CHECK = new Runnable() {
+        @Override
+        public void run() {
+            synchronized (LOCK) {
+                if (users > 0) {
+                    return;
+                }
+            }
+            final Context app = appCtx;
+            if (app == null) {
+                return;
+            }
+            long quiet = android.os.SystemClock.elapsedRealtime() - lastTouch;
+            if (quiet < PANEL_GRACE_MS && prefs(app).getBoolean("panelOff", false)) {
+                H.postDelayed(this, Math.min(30000, PANEL_GRACE_MS - quiet + 1000));
+                return;
+            }
+            new Thread(() -> {
+                try {
+                    synchronized (WORK) {
+                        panelOnLocked(app);
+                    }
+                } catch (RuntimeException e) {
+                    status = "restore failed: " + e;
+                }
+            }, "linkmeter-appdark-panel").start();
         }
     };
 
@@ -160,6 +209,7 @@ final class AppDark {
             String out = first[0] == null ? "" : first[0].trim();
             if (out.startsWith("OK")) {
                 holder = p;
+                holdAwake(c);
                 return "panel off (" + out.substring(2).trim() + ")";
             }
             p.destroy();
@@ -171,7 +221,27 @@ final class AppDark {
         }
     }
 
+    private static void holdAwake(Context c) {
+        try {
+            if (heldAwake == null) {
+                android.os.PowerManager pm = (android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE);
+                heldAwake = pm.newWakeLock(android.os.PowerManager.SCREEN_DIM_WAKE_LOCK, "LinkMeter:panel-off");
+                heldAwake.setReferenceCounted(false);
+            }
+            heldAwake.acquire(PANEL_GRACE_MS + 30 * 60 * 1000L); // never longer than this, whatever happens
+        } catch (RuntimeException ignored) {
+            // the video's own lock still holds the phone while a video runs
+        }
+    }
+
     private static void panelOnLocked(Context c) {
+        try {
+            if (heldAwake != null && heldAwake.isHeld()) {
+                heldAwake.release();
+            }
+        } catch (RuntimeException ignored) {
+            // already let go
+        }
         Process p = holder;
         holder = null;
         if (p != null) {

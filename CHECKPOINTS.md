@@ -333,3 +333,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-09T00:46:24Z Phone app: records why it ended (a crash with its stack, or Android's own reason: memory, frozen, stopped) and the tablet's Phone tab shows it; the Run app helper threads no longer end the app on an error; the user's phone app stopped answering (connection refused) while settings were changed, cause not yet known
 - 2026-12-09T01:04:20Z Phone safety net (keeper): a helper on the phone that outlives the app lets the tablet restart LinkMeter over the hotspot alone (button in Settings, and by itself when the phone refuses a connection); not run on a device
 - 2026-12-09T01:34:40Z Fix 'process hasn't exited': Priv.alive for Shizuku processes (panel-off status, panel restore, touch helper respawn)
+- 2026-12-09T01:38:48Z Keep the phone's panel off after the video ends while the tablet is still in use (10 min grace, own wake lock)
