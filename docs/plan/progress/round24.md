@@ -1,15 +1,18 @@
-# Round 24 (user's 3rd message, 2026-12-09)
+# Round 24 progress (audit done, implementing)
+ROUND 23 CONFIRMED: run #250 green, v0.2.250 published, main = b26dd48.
 
-USER SAID: (1) "i just got Android 17 on the phone, optimize everything for android 17 and make sure all the features of the apps and shizuku
-still work with android 17". (2) "Audit the Bluetooth link path from linkmeter phone to tablet. The Bluetooth must always be available so that
-the tablet can turn on all the phone features and wifi Hotspot and turn off airplane mode etc. Make sure this Bluetooth link stays available but
-use as little battery as possible. It only needs to be able to hear the tablet commands to turn the phone back on for Hotspot and nothing more."
-
-STATE at start: round 23 (pocket-return tidy) closing save b26dd48 pushed; its CI run / release not yet confirmed (background job bm6eytzb2 was
-waiting). CHECK FIRST: gh api repos/tjshea90/linkmeter/releases --jq '.[0]'.
-
-PLAN: A) Android 17 = API 37: web-search the behaviour changes, read build.gradle (compileSdk/targetSdk), manifest, every hidden-API/reflection/
-shell-helper use (Priv, ShellMain, Cells, Radios, PanelPower, StreamGuard setsockopt, BtServer enable), foreground service type, BT permissions.
-B) Audit BtServer / BtLink: listen socket, page scan only (no discoverable, no LE scan, no polling, no wake lock), airplane-mode Bluetooth,
-reconnect loops on the tablet, what runs while the phone sleeps. Fix what costs battery.
-Rules: Shizuku is a third-party app on the phone (cannot be changed from here; LinkMeter only talks to it).
+BLUETOOTH AUDIT (read BtServer all 599 lines, BtLink, Reach, Awake, SenderService, Guard, CtlChannel):
+- Phone door = listenUsingInsecureRfcommWithServiceRecord (passive: page scan + SDP record only; NO discoverable, NO LE scan, NO polling,
+  accept thread blocks, no wake lock while idle). Wake locks (Awake) only per accepted connection, bounded (GREETING_AWAKE_MS / REQUEST_AWAKE_MS).
+- Tablet BtLink: one connection, idle close after 30 s, REUSE 25 s; status reads over BT never switch the tablet BT on; Screen tab hotspotOnly.
+  No timers/pollers on the tablet side that call the phone while the app is closed. CtlChannel keep-alive only while the Screen tab is open (hotspot).
+- Phone idle work: Guard ticks ONLY while a radio change is pending; Eco alarm only while Eco is active; nothing periodic otherwise.
+- GAP 1: if Bluetooth goes OFF (user, system, airplane mode by hand) the door closes (receiver) and NOTHING turns it back on -> tablet locked out.
+  FIX: BtKeepRules (pure) + hook in BtServer receiver: after OFF settles, switch on through Priv; backoff 30 s/2 min; gives up after
+  3 failures or when the user switches it off again right after (2 quick undos) for 15 min; only when link switch is on + helper ready.
+- GAP 2: BootReceiver needs autostart (default true) and a first unlock after boot (CE storage): documented limit, no change.
+- Android 17: RFCOMM read() returns -1 only for target 37 (we target 34): documented + checked LinkServer treats -1 as end.
+- Android 17 memory limiter: CrashNote.reason() lacks it -> ExitWords (pure) REASON_OTHER(13)+"MemoryLimiter:AnonSwap" and 17 -> words.
+- targetSdk stays 34: target 37 would need ACCESS_LOCAL_NETWORK (blocks phone<->tablet LAN TCP unless granted), RFCOMM read change; platform 37 not installed.
+- Shizuku: third-party; issue #2180 (13.6.0 root mode on Android 17, Pixel 10 Pro XL); LinkMeter uses adb mode via Shizuku API; cannot test here.
+TODO: BtKeepRules+test, BtServer hook, BT_EXPLAIN text, ExitWords+test, docs (REMOTE_LINK, APP_REFERENCE), HANDOFF, build, tests, checkpoint.
