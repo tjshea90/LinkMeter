@@ -1,0 +1,4 @@
+# scrcpy round 2 (2026-12-09) - user asked: (1) audio forwarding for apps (tablet is Android 10 Go; the Android 11 limit in scrcpy is about the CAPTURING device = phone Android 16, so fine), (2) dedicated read of scrcpy for video speed/smoothness/efficiency: compression, resolution, bitrate, codecs, fps.
+## Status: reading scrcpy audio code (audio/*.java) and designing. Nothing built yet in this round.
+## Ideas for video (to verify against scrcpy code): AVC High profile (default may be Baseline), HEVC option when tablet decoder exists, whole-packet path (skip AnnexBFramer) for built-in engine, cap sent resolution at tablet screen pixels, max-bframes 0, bitrate mode, intra refresh.
+## Audio plan: phone helper `audio` (ShellMain) -> AudioRecord REMOTE_SUBMIX via scrcpy Workarounds.createAudioRecord port -> AAC/Opus encode -> HTTP /screen/audio; tablet AudioStream -> MediaCodec decoder -> AudioTrack low latency. Toggle in AppStream/Options.
