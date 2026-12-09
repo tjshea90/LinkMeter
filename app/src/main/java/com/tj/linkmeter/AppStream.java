@@ -365,6 +365,15 @@ final class AppStream {
         connectCtl();
     }
 
+    /** "&fs=N": the phone's text size (percent) while the app is shown, "" to leave it. -1 in the options means the tablet's own font scale. */
+    private String textQuery() {
+        int p = prefs.appTextPct();
+        if (p < 0) {
+            p = Math.round(act.getResources().getConfiguration().fontScale * 100f);
+        }
+        return p > 0 ? "&fs=" + Math.max(30, Math.min(300, p)) : "";
+    }
+
     /** The side bar's Location button: the phone's location on or off (back to what it was when the app is left). */
     private void toggleLocation() {
         final boolean want = !locOn;
@@ -404,7 +413,7 @@ final class AppStream {
         int dpi = AppSizing.density(shortSide, stageShort, tabletDpi, prefs.appSizePct());
         String q = "app=" + pkg + "&w=" + w + "&h=" + h + "&dpi=" + dpi + "&br=" + (Math.max(prefs.vidKbps(), 3000) * 1000L)
                 + "&fps=" + Math.max(30, prefs.vidFps() == 0 ? 60 : prefs.vidFps()) + "&smart=" + (prefs.smartBitrate() ? 1 : 0)
-                + (prefs.appMatchDensity() ? "&dens=1" : "") + (locOn ? "&loc=1" : "") + prefs.codecQuery() + (prefs.appBlackScreen() ? "&dark=1" : "") + (prefs.appPanelOff() ? "&panel=1" : ""); // what the phone's own screen does meanwhile
+                + (prefs.appMatchDensity() ? "&dens=1" : "") + textQuery() + (locOn ? "&loc=1" : "") + prefs.codecQuery() + (prefs.appBlackScreen() ? "&dark=1" : "") + (prefs.appPanelOff() ? "&panel=1" : ""); // what the phone's own screen does meanwhile
         gotFrame = false;
         final int g = ++gen;
         say(failures > 0 ? "Reconnecting…" : "Starting " + label + " on the phone…");
@@ -433,7 +442,7 @@ final class AppStream {
                                 failures = 0;
                                 msg.setVisibility(View.GONE);
                                 startSound(); // once; a restart of the picture leaves the sound alone
-                                if (!darkReported && (prefs.appBlackScreen() || prefs.appPanelOff())) {
+                                if (!darkReported && (prefs.appBlackScreen() || prefs.appPanelOff() || prefs.appTextPct() != 0 || locOn || prefs.appMatchDensity())) {
                                     darkReported = true; // once per app: say what the phone's black screen / panel off did
                                     act.ui.postDelayed(AppStream.this::reportDark, 6000);
                                 }

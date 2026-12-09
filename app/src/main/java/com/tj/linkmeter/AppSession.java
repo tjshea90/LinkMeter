@@ -39,7 +39,7 @@ final class AppSession {
     }
 
     /** Before the app's display is made: density (dpi > 0) and location (loc). Blocks for a second or two. Pair with {@link #end}. */
-    static void begin(Context c, int dpi, boolean loc) {
+    static void begin(Context c, int dpi, boolean loc, int fontPct) {
         appCtx = c.getApplicationContext();
         synchronized (LOCK) {
             users++;
@@ -48,8 +48,12 @@ final class AppSession {
         StringBuilder s = new StringBuilder();
         synchronized (WORK) {
             try {
+                s.append(readings(c));
+                if (fontPct > 0) {
+                    s.append("; ").append(fontLocked(c, fontPct));
+                }
                 if (dpi > 0) {
-                    s.append(densityLocked(c, dpi));
+                    s.append("; ").append(densityLocked(c, dpi));
                 }
                 if (loc) {
                     if (s.length() > 0) {
@@ -97,7 +101,7 @@ final class AppSession {
     /** Puts density and location back (from the service start too: the app died while an app was shown). */
     static void recover(Context c) {
         appCtx = c.getApplicationContext();
-        if (prefs(c).getBoolean("densityOn", false) || prefs(c).getBoolean("locSet", false)) {
+        if (prefs(c).getBoolean("densityOn", false) || prefs(c).getBoolean("locSet", false) || prefs(c).getBoolean("fontOn", false)) {
             new Thread(() -> restore(c.getApplicationContext()), "linkmeter-appsession-recover").start();
         }
     }
@@ -115,6 +119,16 @@ final class AppSession {
                         s.append("density back");
                     } else {
                         s.append("density NOT back: ").append(r.out.trim());
+                    }
+                }
+                if (p.getBoolean("fontOn", false)) {
+                    String orig = p.getString("origFont", "null");
+                    Priv.Result r = Priv.run(orig.matches("[0-9.]+") ? "settings put system font_scale " + orig : "settings delete system font_scale", 10);
+                    if (r.ok()) {
+                        p.edit().putBoolean("fontOn", false).commit();
+                        s.append(s.length() > 0 ? "; " : "").append("text size back");
+                    } else {
+                        s.append(s.length() > 0 ? "; " : "").append("text size NOT back: ").append(r.out.trim());
                     }
                 }
                 if (p.getBoolean("locSet", false)) {
@@ -135,6 +149,40 @@ final class AppSession {
             if (s.length() > 0) {
                 status = s.toString();
             }
+        }
+    }
+
+    /** What the phone says about its own screen and text size, as the first part of the status (so a wrong picture can be understood). */
+    private static String readings(Context c) {
+        try {
+            Priv.Result r = Priv.run("echo \"font_scale=$(settings get system font_scale)\"; wm density 2>&1 | tr '\\n' ' '; wm size 2>&1 | tr '\\n' ' '", 8);
+            return r.out.replaceAll("[^\\x20-\\x7e]", " ").trim().replaceAll("\\s+", " ");
+        } catch (IOException e) {
+            return "readings failed: " + e.getMessage();
+        }
+    }
+
+    /** The system text size (Settings > font size) for as long as an app is shown: some apps size their text by it and clip it when it is large. */
+    private static String fontLocked(Context c, int pct) {
+        SharedPreferences p = prefs(c);
+        try {
+            if (!p.getBoolean("fontOn", false)) {
+                Priv.Result now = Priv.run("settings get system font_scale 2>&1", 8);
+                String v = now.out.trim();
+                p.edit().putString("origFont", v.matches("[0-9.]+") ? v : "null").putBoolean("fontOn", true).commit(); // written down first
+            }
+            String scale = String.format(java.util.Locale.US, "%.2f", pct / 100.0);
+            Priv.Result r = Priv.run("settings put system font_scale " + scale + " 2>&1", 10);
+            if (!r.ok()) {
+                return "text size not changed: " + r.out.trim();
+            }
+            Thread.sleep(800);
+            return "text size " + scale;
+        } catch (IOException e) {
+            return "text size not changed: " + e.getMessage();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "text size: interrupted";
         }
     }
 

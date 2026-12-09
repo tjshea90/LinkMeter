@@ -121,7 +121,8 @@ final class Screen {
                     if ("1".equals(r.q("restore"))) {
                         AppDark.restore(c);
                     }
-                    Http.json(out, 200, "{\"s\":" + org.json.JSONObject.quote(AppDark.status()) + ",\"black\":" + BlackoutActivity.showing() + "}");
+                    Http.json(out, 200, "{\"s\":" + org.json.JSONObject.quote(AppDark.status()
+                            + (AppSession.status().isEmpty() ? "" : " | " + AppSession.status())) + ",\"black\":" + BlackoutActivity.showing() + "}");
                     break;
                 case "/screen/band": // ?want=5 (the hotspot to 5 GHz while the tab is open) or ?want=2 (back now)
                     Http.json(out, 200, "5".equals(r.q("want")) ? BandSwap.want5(c) : BandSwap.restoreNow(c));
@@ -648,9 +649,10 @@ final class Screen {
             // Both are put back by AppSession.end (called by serve() when this video ends).
             boolean dens = "1".equals(r.q("dens"));
             boolean loc = "1".equals(r.q("loc"));
-            if (dens || loc) {
+            int fs = (int) Math.max(0, Math.min(300, r.qLong("fs", 0)));
+            if (dens || loc || fs > 0) {
                 SESSION_BEGUN.set(Boolean.TRUE);
-                AppSession.begin(c, dens ? (int) Math.max(120, Math.min(640, r.qLong("dpi", 320))) : 0, loc);
+                AppSession.begin(c, dens ? (int) Math.max(120, Math.min(640, r.qLong("dpi", 320))) : 0, loc, fs);
             }
         }
         int[] real = realSize(c);

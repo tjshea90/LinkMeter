@@ -277,6 +277,20 @@ final class AdvancedPanel {
         }));
         col.addView(note("Native: an app lays itself out like one of this tablet's own apps (same text and button size). Smaller fits more on the "
                 + "screen, Larger makes everything bigger. It applies the next time an app is started."), Ui.lp(c, 2));
+        col.addView(Ui.text(c, "Text size in apps (the phone's system text size while an app is shown)", 13, Ui.FG, false), Ui.lp(c, 8));
+        int textAt = 0;
+        for (int i = 0; i < ScreenPrefs.APP_TEXT.length; i++) {
+            if (ScreenPrefs.APP_TEXT[i] == prefs.appTextPct()) {
+                textAt = i;
+            }
+        }
+        col.addView(choice(ScreenPrefs.APP_TEXT_NAMES, textAt, i -> {
+            prefs.setAppTextPct(ScreenPrefs.APP_TEXT[i]);
+            dirtyVideo = true;
+        }));
+        col.addView(note("Some apps (Novig, Kalshi) draw text far bigger than its boxes, so it is cut off. This sets the phone's text size while "
+                + "the app is shown and puts it back after. If the text is still too big, try a smaller number. It applies the next time an app starts "
+                + "(the phone must have the same LinkMeter version: Phone tab > Update the phone)."), Ui.lp(c, 2));
         col.addView(check("Match the phone's screen density to the app (fixes text far too big)", prefs.appMatchDensity(), prefs::setAppMatchDensity), Ui.lp(c, 8));
         col.addView(note("Some apps size their text by the phone's own screen density, not the density of the display they run on, so on the tablet "
                 + "the text came out about 2.4 times too big and clipped. While an app is shown the phone's screen density is set to the app's, "

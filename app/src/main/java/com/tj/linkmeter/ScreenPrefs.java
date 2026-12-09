@@ -223,11 +223,23 @@ final class ScreenPrefs {
 
     /** While an app is shown: set the phone's own screen density to the app display's, so the app's text is not about 2.4 times too big (see AppSession). */
     boolean appMatchDensity() {
-        return Cfg.getBool(c, "appDens", true);
+        return Cfg.getBool(c, "appDens", false); // off: it did not fix the big text in the field and changes the whole phone while an app runs
     }
 
     void setAppMatchDensity(boolean v) {
         Cfg.setBool(c, "appDens", v);
+    }
+
+    /** The system text size while an app is shown: -1 = the same as this tablet's own, 0 = leave the phone's, else a percent (see AppSession). */
+    static final int[] APP_TEXT = {-1, 0, 100, 80, 60, 40};
+    static final String[] APP_TEXT_NAMES = {"As on this tablet", "Phone's own", "100%", "80%", "60%", "40%"};
+
+    int appTextPct() {
+        return Cfg.getInt(c, "appText", -1);
+    }
+
+    void setAppTextPct(int v) {
+        Cfg.setInt(c, "appText", v);
     }
 
     /** Switch the phone's location on by itself while Kalshi or Novig is shown, and off again when it is left. */
