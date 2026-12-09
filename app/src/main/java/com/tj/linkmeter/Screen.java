@@ -206,6 +206,19 @@ final class Screen {
                 case "/screen/pin":
                     ok(out, unlock(km, body(r, 40).trim()));
                     break;
+                case "/screen/pinsave": { // the PIN kept on the phone (PhonePin): 4 to 16 digits, or empty to forget it
+                    String p = body(r, 40).trim();
+                    if (!p.isEmpty() && !PhonePin.valid(p)) {
+                        Http.err(out, 400, "A PIN is 4 to 16 digits.");
+                    } else {
+                        PhonePin.set(c, p);
+                        ok(out, p.isEmpty() ? "The phone no longer keeps a PIN." : "The phone keeps the PIN and types it after a Wake.");
+                    }
+                    break;
+                }
+                case "/screen/pinstate":
+                    Http.json(out, 200, "{\"pin\":\"" + PhonePin.state(c) + "\",\"locked\":" + km.isKeyguardLocked() + "}");
+                    break;
                 default:
                     Http.err(out, 404, "unknown request");
                     break;
@@ -288,10 +301,11 @@ final class Screen {
             Http.err(out, 409, "The request was interrupted.");
             return;
         }
+        String unlocked = res.reached && wantOn ? unlockIfSaved(c) : "";
         String state = ",\"on\":" + pm.isInteractive() + ",\"ds\":" + displayState(c)
-                + ",\"how\":" + org.json.JSONObject.quote(res.how);
+                + ",\"how\":" + org.json.JSONObject.quote(res.how + (unlocked.isEmpty() ? "" : "; " + unlocked));
         if (res.reached) {
-            Http.json(out, 200, "{\"ok\":true,\"out\":\"" + (wantOn ? "Screen on." : "Screen off.") + "\"" + state + "}");
+            Http.json(out, 200, "{\"ok\":true,\"out\":\"" + (wantOn ? "Screen on." + (unlocked.startsWith("Unlocked") ? " Unlocked." : "") : "Screen off.") + "\"" + state + "}");
         } else {
             Http.json(out, 409, "{\"err\":" + org.json.JSONObject.quote("The phone did not "
                     + (wantOn ? "wake up" : "stay asleep") + ": " + res.how) + state + "}");
@@ -355,6 +369,28 @@ final class Screen {
         }
     }
 
+    private static final Object UNLOCK_LOCK = new Object();
+
+    /**
+     * After a Wake or before an app is shown: if the phone is locked and a PIN is kept on the phone ({@link PhonePin}), types it.
+     * Returns what happened ("Unlocked.", a failure text) or "" when there was nothing to do. Never throws.
+     */
+    static String unlockIfSaved(Context c) {
+        synchronized (UNLOCK_LOCK) {
+            try {
+                KeyguardManager km = (KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
+                if (km == null || !km.isKeyguardLocked() || !PhonePin.mayType(c)) {
+                    return "";
+                }
+                String res = unlock(km, PhonePin.get(c));
+                PhonePin.typed(c, res.startsWith("Unlocked"));
+                return res;
+            } catch (IOException | RuntimeException e) {
+                return "Unlock failed: " + e.getMessage();
+            }
+        }
+    }
+
     /** Types the PIN on the lock screen. Only if the phone really is locked, so it never types into an app. */
     private static String unlock(KeyguardManager km, String pin) throws IOException {
         if (!pin.matches("[0-9]{4,16}")) {
@@ -368,14 +404,17 @@ final class Screen {
             keys.append(7 + (pin.charAt(i) - '0')).append(' '); // KEYCODE_0 is 7
         }
         String cmd = "S=$(wm size | grep -o '[0-9]*x[0-9]*' | tail -1); W=${S%x*}; H=${S#*x}; "
-                + "input keyevent 224; sleep 1; "
-                + "input swipe $((W/2)) $((H*85/100)) $((W/2)) $((H*20/100)) 300; sleep 1; "
-                + "input keyevent " + keys + "; sleep 0.3; input keyevent 66";
+                + "input keyevent 224; sleep 0.5; "
+                + "input swipe $((W/2)) $((H*85/100)) $((W/2)) $((H*20/100)) 250; sleep 0.7; "
+                + "input keyevent " + keys + "; sleep 0.2; input keyevent 66";
         Priv.run(cmd, 20);
-        try {
-            Thread.sleep(1500);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+        for (int i = 0; i < 12 && km.isKeyguardLocked(); i++) { // the lock screen takes a moment to go
+            try {
+                Thread.sleep(150);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
         }
         return km.isKeyguardLocked()
                 ? "Still locked. The PIN may be wrong, or this lock screen did not take the keys. "
@@ -586,10 +625,14 @@ final class Screen {
             Http.json(out, 200, "{\"off\":true}");
             return;
         }
-        if (appMode && !pm.isInteractive()) {
-            // an app on its own display needs a phone that is awake (it is kept awake, dimmed, while the app is shown)
+        if (appMode) {
+            // an app on its own display needs a phone that is awake (it is kept awake, dimmed, while the app is shown) and unlocked
+            // (a locked phone keeps the app from starting): wake it and type the PIN kept on the phone, so the user never has to
             try {
-                powerNow(c, true, false);
+                if (!pm.isInteractive()) {
+                    powerNow(c, true, false);
+                }
+                unlockIfSaved(c);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }

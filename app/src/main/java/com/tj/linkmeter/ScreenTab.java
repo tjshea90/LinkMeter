@@ -1539,6 +1539,9 @@ final class ScreenTab extends Tab {
         final boolean wantOn = power.wanted();
         woke = wantOn;
         setStatus(wantOn ? "Waking the phone…" : "Putting the phone to sleep…");
+        if (wantOn) {
+            PinSync.ensure(act, null); // the phone types the saved PIN after waking; make sure it has it (once per run of the app)
+        }
         sendPower(wantOn, 0);
     }
 

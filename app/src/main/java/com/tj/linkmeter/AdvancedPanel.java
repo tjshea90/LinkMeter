@@ -5,7 +5,9 @@ import android.graphics.Typeface;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.text.InputType;
 import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -262,6 +264,19 @@ final class AdvancedPanel {
                 + "signal is strong, the phone moves its hotspot to 5 GHz (the Wi-Fi drops for about 20 seconds while it restarts), "
                 + "and puts it back to 2.4 GHz about three minutes after you leave. If 5 GHz turns out too weak here it goes back "
                 + "at once and does not try again for half an hour."), Ui.lp(c, 2));
+        col.addView(Ui.text(c, "App size on this tablet", 13, Ui.FG, false), Ui.lp(c, 8));
+        int sizeAt = 1;
+        for (int i = 0; i < ScreenPrefs.APP_SIZES.length; i++) {
+            if (ScreenPrefs.APP_SIZES[i] == prefs.appSizePct()) {
+                sizeAt = i;
+            }
+        }
+        col.addView(choice(ScreenPrefs.APP_SIZE_NAMES, sizeAt, i -> {
+            prefs.setAppSizePct(ScreenPrefs.APP_SIZES[i]);
+            dirtyVideo = true;
+        }));
+        col.addView(note("Native: an app lays itself out like one of this tablet's own apps (same text and button size). Smaller fits more on the "
+                + "screen, Larger makes everything bigger. It applies the next time an app is started."), Ui.lp(c, 2));
         col.addView(check("Sound from the phone while an app is shown", prefs.appSound(), prefs::setAppSound), Ui.lp(c, 8));
         col.addView(note("The phone sends what it plays (AAC, 128 kbit/s) and the tablet plays it; the phone's own speaker is silent meanwhile "
                 + "(its notification sounds come to the tablet too). Silence sends nothing. If the sound does not start, a message says why. "
@@ -370,6 +385,42 @@ final class AdvancedPanel {
         phoneInfo = Ui.text(c, host.phoneText(), 12, Ui.DIM, false);
         col.addView(phoneInfo, Ui.lp(c, 6));
         col.addView(Ui.button(c, "Put the phone's screen settings back now", v -> host.restorePhone()), Ui.lp(c, 4));
+
+        // ---------------------------------------------------------------- phone PIN
+        col.addView(heading("Phone PIN (so Wake and Run app unlock the phone)"));
+        final EditText pinBox = new EditText(c);
+        pinBox.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        pinBox.setHint("4 to 16 digits");
+        pinBox.setText(prefs.phonePin());
+        pinBox.setTextColor(Ui.FG);
+        pinBox.setHintTextColor(Ui.DIM);
+        pinBox.setSingleLine(true);
+        col.addView(pinBox, Ui.lp(c, 4));
+        final TextView pinState = Ui.text(c, prefs.phonePin().isEmpty() ? "No PIN saved: the phone is not unlocked for you." : "PIN saved.",
+                12, Ui.DIM, false);
+        LinearLayout pinRow = new LinearLayout(c);
+        pinRow.addView(Ui.button(c, "Save the PIN", v -> {
+            String p = pinBox.getText().toString().trim();
+            if (!PhonePin.valid(p)) {
+                pinState.setText("A PIN is 4 to 16 digits.");
+                return;
+            }
+            prefs.setPhonePin(p);
+            pinState.setText("Saving…");
+            PinSync.push(c, p, (ok, text) -> pinState.post(() -> pinState.setText(ok ? "PIN saved on the tablet and the phone." : "Saved here. " + text
+                    + " It is sent again the next time.")));
+        }), Ui.weight());
+        pinRow.addView(Ui.button(c, "Forget the PIN", v -> {
+            prefs.setPhonePin("");
+            pinBox.setText("");
+            pinState.setText("Forgetting…");
+            PinSync.push(c, "", (ok, text) -> pinState.post(() -> pinState.setText(ok ? "The PIN is gone from the tablet and the phone." : "Gone here. " + text)));
+        }), Ui.weight());
+        col.addView(pinRow, Ui.lp(c, 4));
+        col.addView(pinState, Ui.lp(c, 2));
+        col.addView(note("Kept on the tablet and on the phone (not sent anywhere else). The phone types it when it is locked after a Wake, a tap on its "
+                + "picture, or Run app, so you never type it. After two wrong tries in a row it stops typing it (Android locks out after a few): save it again."),
+                Ui.lp(c, 2));
 
         // ---------------------------------------------------------------- keyboard
         col.addView(heading("Keyboard (the Type button)"));

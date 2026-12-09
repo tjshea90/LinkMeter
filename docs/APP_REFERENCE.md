@@ -604,3 +604,16 @@ again without touching the phone. The keeper is a helper that outlives the app a
 - Unknown until a device runs it: that Shizuku does not kill the detached keeper with the app, that Android lets the shell start the foreground
   service (else the second step), that the phone's firewall lets the tablet reach 8766. Needs Shizuku, and a LinkMeter start since the phone booted.
 - Test: `tools/test/KeeperRulesTest.java`.
+
+## Run app: PIN, wake, sizing (2026-12-09 fifteenth round, NOT RUN ON A DEVICE)
+
+- PIN: `PhonePin` (phone, SharedPreferences `phonepin`: pin, wrong-try count) is set by `PUT /screen/pinsave` (4 to 16 digits, empty = forget; `GET /screen/pinstate`
+  = `{"pin":"none|saved|failed","locked":bool}`). `Screen.unlockIfSaved` (typed only when the keyguard is locked and `PhonePin.mayType`: after two wrong tries in a row it
+  stops until the PIN is saved again) runs after every successful Wake (`Screen.power`: the Sleep/Wake button, Home tab, tap on the picture) and BEFORE every app video
+  (`Screen.video`, app mode: wake, unlock, then the app display). Tablet: `ScreenPrefs.phonePin` (Cfg `phonePin`), box in the Screen options ("Phone PIN"), `PinSync` sends
+  it (on Save, and once per run of the tablet app in `AppStream.pick` / `ScreenTab.pressPower`). `AppStream.pick` also sends Wake at once, while the user picks the app.
+  The app video read timeout is 45 s (wake + unlock + app start can take 15 s).
+- Sizing: `AppSizing` (pure, `AppSizingTest`): the app display's density gives it the SAME dp width as the tablet's own apps (`picture px * tabletDpi / stage short px`, 600 px at
+  170 dpi = 565 dp), scaled by Options > "App size" (`ScreenPrefs.appSizePct`: 85/100/115/135). The old rule (a fixed 360 dp phone layout) made apps 1.57 times too big and
+  cut text off. The picture is never wider than the tablet's pixels (rounded up to 16: 608 for 600) so less is encoded and sent.
+- Panel off while an app is shown is now ON by default (`ScreenPrefs.appPanelOff`).

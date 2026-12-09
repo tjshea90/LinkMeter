@@ -335,3 +335,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-09T01:34:40Z Fix 'process hasn't exited': Priv.alive for Shizuku processes (panel-off status, panel restore, touch helper respawn)
 - 2026-12-09T01:38:48Z Keep the phone's panel off after the video ends while the tablet is still in use (10 min grace, own wake lock)
 - 2026-12-09T02:22:35Z Tablet: 'Keep the headset mic on' switch (HeadsetMicService holds the Bluetooth call mode so Gboard and voice messages use the headset mic)
+- 2026-12-09T03:11:56Z Run app: wake + saved PIN unlock (phone-side PhonePin, PinSync, PIN box in options), apps sized to the tablet's dp width (AppSizing, App size option), picture capped to tablet pixels, panel-off default on

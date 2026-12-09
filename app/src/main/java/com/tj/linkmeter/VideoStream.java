@@ -242,7 +242,7 @@ final class VideoStream {
         try {
             body:
             {
-                st = Client.get(host, "/screen/video?" + query, token, 3000, 15000);
+                st = Client.get(host, "/screen/video?" + query, token, 3000, query.startsWith("app=") ? 45000 : 15000); // an app: the phone may first wake, unlock, and start the app
                 Client.Stream s = st;
                 if (s.code != 200 || s.length >= 0) {
                     // not a video: the phone's screen is off, or it refused

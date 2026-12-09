@@ -209,6 +209,27 @@ final class ScreenPrefs {
         Cfg.setBool(c, "mirrorPanelOff", v);
     }
 
+    /** How big an app shown on the tablet looks, in percent of a native tablet app (see {@link #appDensity}). */
+    static final int[] APP_SIZES = {85, 100, 115, 135};
+    static final String[] APP_SIZE_NAMES = {"Smaller", "Native", "Larger", "Largest"};
+
+    int appSizePct() {
+        return Cfg.getInt(c, "appSizePct", 100);
+    }
+
+    void setAppSizePct(int v) {
+        Cfg.setInt(c, "appSizePct", v);
+    }
+
+    /** The phone's lock-screen PIN, kept here so it can be shown and changed, and sent to the phone ({@link PinSync}); "" = none. */
+    String phonePin() {
+        return Cfg.getStr(c, "phonePin", "");
+    }
+
+    void setPhonePin(String v) {
+        Cfg.setStr(c, "phonePin", v == null ? "" : v);
+    }
+
     /** While an app is shown on the tablet: show pure black at the lowest brightness on the phone's own screen (the phone stays awake). */
     boolean appBlackScreen() {
         return Cfg.getBool(c, "appDark", false);
@@ -220,7 +241,7 @@ final class ScreenPrefs {
 
     /** EXPERIMENTAL. While an app is shown on the tablet: switch the phone's display panel off, the phone itself stays awake (not tried on every phone). */
     boolean appPanelOff() {
-        return Cfg.getBool(c, "appPanelOff", false);
+        return Cfg.getBool(c, "appPanelOff", true); // on unless the user turned it off: the phone's screen is dark as much as possible
     }
 
     void setAppPanelOff(boolean v) {

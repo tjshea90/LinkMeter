@@ -88,6 +88,10 @@ final class AppStream {
 
     static void pick(final MainActivity act) {
         Toast.makeText(act, "Asking the phone for its apps…", Toast.LENGTH_SHORT).show();
+        // Wake the phone and unlock it (the phone types the saved PIN) while the user is still choosing the app
+        PinSync.ensure(act, () -> act.ui.post(() -> Call.runOverHotspot(act, "POST", PhonePower.WAKE, 30000, (ok, text, json) -> {
+            // nothing to show: if it fails, starting the app wakes and unlocks the phone again
+        })));
         Call.runOverHotspot(act, "GET", "/screen/apps", 10000, (ok, text, json) -> {
             if (!ok || json == null || !json.has("apps")) {
                 new AlertDialog.Builder(act).setTitle("The phone's apps")
@@ -359,11 +363,18 @@ final class AppStream {
         }
         int sw = stage.getWidth();
         int sh = stage.getHeight();
-        int shortSide = Math.max(540, Math.min(1080, prefs.vidWidth())) / 16 * 16;
-        int longSide = Math.min(1920, Math.round(shortSide * (float) Math.max(sw, sh) / Math.min(sw, sh) / 16f) * 16);
+        // Size the app's own display from the tablet it is shown on. The picture is never wider than the tablet's own pixels (more
+        // would only cost battery and Wi-Fi), and the display's density is chosen so the app lays itself out in the SAME number of dp as
+        // the tablet's own apps (the tablet is 600 px at 170 dpi = 565 dp wide) instead of as a 360 dp phone stretched over it: text and
+        // buttons come out the size of a native tablet app and nothing is cut off. "App size" in the options scales that (default 100 %).
+        int stageShort = Math.min(sw, sh);
+        int stageLong = Math.max(sw, sh);
+        int shortSide = AppSizing.shortSide(prefs.vidWidth(), stageShort);
+        int longSide = Math.min(1920, Math.round(shortSide * (float) stageLong / stageShort / 16f) * 16);
         int w = sw <= sh ? shortSide : longSide;
         int h = sw <= sh ? longSide : shortSide;
-        int dpi = Math.max(120, shortSide * 160 / 360); // apps lay themselves out for a phone 360 dp wide, whatever the picture size
+        int tabletDpi = Math.max(100, act.getResources().getDisplayMetrics().densityDpi);
+        int dpi = AppSizing.density(shortSide, stageShort, tabletDpi, prefs.appSizePct());
         String q = "app=" + pkg + "&w=" + w + "&h=" + h + "&dpi=" + dpi + "&br=" + (Math.max(prefs.vidKbps(), 3000) * 1000L)
                 + "&fps=" + Math.max(30, prefs.vidFps() == 0 ? 60 : prefs.vidFps()) + "&smart=" + (prefs.smartBitrate() ? 1 : 0)
                 + prefs.codecQuery() + (prefs.appBlackScreen() ? "&dark=1" : "") + (prefs.appPanelOff() ? "&panel=1" : ""); // what the phone's own screen does meanwhile

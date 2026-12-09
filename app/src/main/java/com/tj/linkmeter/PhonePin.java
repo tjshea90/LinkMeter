@@ -1,0 +1,54 @@
+package com.tj.linkmeter;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+/**
+ * Phone only: the lock-screen PIN the user chose to keep on the phone, so a Wake (the button, a tap on the picture, "Run app")
+ * unlocks the phone by itself. The user accepted this for the phone they use here (2026-12-09). Kept in the app's private
+ * storage. After two wrong tries in a row it is NOT typed again until the PIN is saved again: Android locks the phone out for
+ * a while after a few wrong PINs, and that would be worse than typing it by hand.
+ */
+final class PhonePin {
+    private PhonePin() {}
+
+    private static final int MAX_FAILS = 2;
+
+    private static SharedPreferences sp(Context c) {
+        return c.getApplicationContext().getSharedPreferences("phonepin", Context.MODE_PRIVATE);
+    }
+
+    static boolean valid(String pin) {
+        return pin != null && pin.matches("[0-9]{4,16}");
+    }
+
+    /** The saved PIN, or "" when none is saved. */
+    static String get(Context c) {
+        return sp(c).getString("pin", "");
+    }
+
+    /** Saves a PIN (4 to 16 digits) or clears it (empty text). A new PIN gives the wrong-tries count a fresh start. */
+    static void set(Context c, String pin) {
+        sp(c).edit().putString("pin", pin == null ? "" : pin).putInt("fails", 0).apply();
+    }
+
+    /** True when the PIN may be typed now: one is saved and the last tries did not fail. */
+    static boolean mayType(Context c) {
+        SharedPreferences s = sp(c);
+        return valid(s.getString("pin", "")) && s.getInt("fails", 0) < MAX_FAILS;
+    }
+
+    static void typed(Context c, boolean worked) {
+        SharedPreferences s = sp(c);
+        s.edit().putInt("fails", worked ? 0 : s.getInt("fails", 0) + 1).apply();
+    }
+
+    /** For the status the tablet shows: "none", "saved" or "saved, but it did not work (save it again)". */
+    static String state(Context c) {
+        SharedPreferences s = sp(c);
+        if (!valid(s.getString("pin", ""))) {
+            return "none";
+        }
+        return s.getInt("fails", 0) >= MAX_FAILS ? "failed" : "saved";
+    }
+}
