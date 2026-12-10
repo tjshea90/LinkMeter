@@ -56,6 +56,10 @@ echo "== Shizuku on Android 17 (ShizukuRules: a hint only on Android 17 or later
 javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/ShizukuRules.java tools/test/ShizukuRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.ShizukuRulesTest || fail=1
 
+echo "== How long Fast Wi-Fi keeps the phone's CPU awake after the last byte (WakeTail: the full 30 s only after a burst that was real use, 8 s after keep-alive chatter, so an idle tablet cannot hold the phone awake for ever)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/WakeTail.java tools/test/WakeTailTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.WakeTailTest || fail=1
+
 echo "== Video bitrate on a weak link (BitrateGovernor: slow writes lower it quickly, calm seconds raise it slowly, within the chosen limit)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/BitrateGovernor.java tools/test/BitrateGovernorTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.BitrateGovernorTest || fail=1

@@ -8,6 +8,8 @@ import android.graphics.Point;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.view.Display;
@@ -1138,6 +1140,39 @@ final class Screen {
     private static byte[] raw;
     /** Guards the two buffers above. Separate from the class lock so touch events never wait for a picture. */
     private static final Object FRAME_LOCK = new Object();
+    /**
+     * The two buffers are as big as the screen (about 10 MB each on a 1080 x 2340 phone) and used to stay in the phone app's memory for
+     * ever after the very last picture. They are let go this long after the last one: a run of pictures (or the sharp still of the
+     * video) keeps them, an idle phone does not carry 20 MB for nothing. The next picture makes them again within one capture.
+     */
+    private static final long FRAME_KEEP_MS = 20_000L;
+    private static final Handler FRAME_H = new Handler(Looper.getMainLooper());
+    private static final Runnable FRAME_FREE = () -> {
+        Thread t = new Thread(Screen::freeFrameBuffers, "linkmeter-frame-free");
+        t.setDaemon(true);
+        t.start(); // off the main thread: a picture that is being made holds FRAME_LOCK
+    };
+    private static long frameAt;
+
+    /** A picture was made (or tried): the buffers are let go {@link #FRAME_KEEP_MS} after the last one. */
+    private static void frameDone() {
+        frameAt = SystemClock.elapsedRealtime();
+        FRAME_H.removeCallbacks(FRAME_FREE);
+        FRAME_H.postDelayed(FRAME_FREE, FRAME_KEEP_MS);
+    }
+
+    private static void freeFrameBuffers() {
+        synchronized (FRAME_LOCK) {
+            if (SystemClock.elapsedRealtime() - frameAt < FRAME_KEEP_MS) {
+                return; // another picture was made while this waited for the lock: its own timer is set
+            }
+            raw = null;
+            if (full != null) {
+                full.recycle();
+                full = null;
+            }
+        }
+    }
 
     /** The screen as raw pixels straight from screencap: no PNG, no file, no decode. */
     private static Bitmap rawCapture() throws IOException {
@@ -1175,7 +1210,11 @@ final class Screen {
     private static void frame(Context c, Http.Req r, OutputStream out, PowerManager pm)
             throws IOException {
         synchronized (FRAME_LOCK) {
-            frameLocked(c, r, out, pm);
+            try {
+                frameLocked(c, r, out, pm);
+            } finally {
+                frameDone();
+            }
         }
     }
 

@@ -67,7 +67,8 @@ final class FastRelayCore {
     static final int BUF = 64 * 1024;
     static final long HELLO_MS = 10_000L;
     static final long CONNECT_MS = 15_000L;
-    static final long QUIET_MS = 30_000L;
+    /** The longest the CPU is kept awake after the last relayed byte; a burst of keep-alive size gets {@link WakeTail#SHORT_MS} instead. */
+    static final long QUIET_MS = WakeTail.LONG_MS;
     static final long REFRESH_MS = 60_000L;
     static final long FLOW_IDLE_MS = 120_000L;
     static final int MAX_PAIRS = 1024;
@@ -101,6 +102,8 @@ final class FastRelayCore {
     boolean loopbackOk;
     private boolean busyOn;
     private long lastTraffic;
+    /** bytesUp + bytesDown when the present burst began: what the burst has moved decides how long the phone stays awake after it. */
+    private long burstFrom;
     private long lastRefresh;
     private long nextFlowSweep = Long.MAX_VALUE;
     private int pairCount;
@@ -189,7 +192,7 @@ final class FastRelayCore {
                 }
                 wake = Math.min(wake, nextFlowSweep);
                 if (busyOn) {
-                    wake = Math.min(wake, lastTraffic + QUIET_MS);
+                    wake = Math.min(wake, lastTraffic + quietNow());
                 }
                 if (wake == Long.MAX_VALUE) {
                     selector.select();
@@ -220,7 +223,7 @@ final class FastRelayCore {
                 if (now >= nextFlowSweep) {
                     sweepFlows(now);
                 }
-                if (busyOn && now - lastTraffic >= QUIET_MS) {
+                if (busyOn && now - lastTraffic >= quietNow()) {
                     busyOn = false;
                     busy.busy(false);
                 } else if (busyOn && now - lastRefresh >= REFRESH_MS) {
@@ -238,10 +241,16 @@ final class FastRelayCore {
         }
     }
 
+    /** How long after the last byte the CPU may sleep again: the full time only for a burst that was real use (a page, a video), see {@link WakeTail}. */
+    private long quietNow() {
+        return WakeTail.quietMs(bytesUp + bytesDown - burstFrom);
+    }
+
     private void traffic() {
         lastTraffic = System.currentTimeMillis();
         if (!busyOn) {
             busyOn = true;
+            burstFrom = bytesUp + bytesDown;
             lastRefresh = lastTraffic;
             busy.busy(true);
         }
@@ -419,12 +428,12 @@ final class FastRelayCore {
                 p.sEof = true;
             }
         } else if (r > 0) {
+            traffic(); // before the count: the burst's own first bytes belong to the burst (WakeTail)
             if (fromTablet) {
                 bytesUp += r;
             } else {
                 bytesDown += r;
             }
-            traffic();
         }
         flush(p, fromTablet);
     }
@@ -605,8 +614,8 @@ final class FastRelayCore {
             int addr = Ip4.i32(dgramArr, 10);
             int dport = Ip4.u16(dgramArr, 14);
             int len = n - FastProto.UP_HDR;
-            bytesUp += len;
             traffic();
+            bytesUp += len;
             if (FastProto.isDnsAsk(addr, dport)) {
                 byte[] q = new byte[len];
                 System.arraycopy(dgramArr, FastProto.UP_HDR, q, 0, len);
@@ -673,8 +682,8 @@ final class FastRelayCore {
             dgram.get(dgramArr, 0, dgram.limit());
             FastProto.downHeader(dgramArr, 0, f.flow, dialer.back(Ip4.i32(ra.getAddress(), 0)), ((InetSocketAddress) from).getPort());
             f.last = System.currentTimeMillis();
-            bytesDown += len;
             traffic();
+            bytesDown += len;
             try {
                 udp.send(ByteBuffer.wrap(dgramArr, 0, FastProto.DOWN_HDR + len), f.tablet);
             } catch (IOException ignored) {

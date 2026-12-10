@@ -17,6 +17,7 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
 import android.net.VpnService;
+import android.net.wifi.WifiManager;
 import android.database.ContentObserver;
 import android.os.Build;
 import android.os.Handler;
@@ -105,6 +106,8 @@ public class FastVpn extends VpnService {
     /** The VPN was up when the pause began: its coming back is worth a line in the history. */
     private boolean pausedFromOn;
     private BroadcastReceiver gateReceiver;
+    /** The tablet's Wi-Fi radio kept out of power save while the VPN is up (see {@link #holdWifi}); service thread only. */
+    private WifiManager.WifiLock wifiLock;
     private ContentObserver gateObserver;
 
     // ------------------------------------------------------------------------------------------- switching
@@ -523,6 +526,7 @@ public class FastVpn extends VpnService {
         state = State.ON;
         detail = "";
         paused = false;
+        holdWifi();
         if (pausedFromOn) {
             pausedFromOn = false;
             record(this, "Fast Wi-Fi came back by itself (the tablet is unlocked in Quickstep).");
@@ -543,7 +547,44 @@ public class FastVpn extends VpnService {
         FastTile.refresh(this);
     }
 
+    /**
+     * Wi-Fi power save (the radio dozing between the access point's beacons) adds up to a beacon interval, about 100 ms, to the first
+     * packet that comes back after a quiet moment, and that is exactly what a page feels. The user asked for speed first on the 2.4 GHz
+     * link, so while the VPN is up the radio is kept awake ({@code WIFI_MODE_FULL_HIGH_PERF}; Android 14 and newer know only the
+     * low-latency mode). The VPN is only up while the tablet's screen is on and it is unlocked ({@link FastRules#pauseWhy}), so this
+     * costs nothing while the tablet rests, and the lock goes with the VPN ({@link #tearDown}).
+     */
+    private void holdWifi() {
+        try {
+            if (wifiLock == null) {
+                WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                if (wm == null) {
+                    return;
+                }
+                wifiLock = wm.createWifiLock(Build.VERSION.SDK_INT >= 34 ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                        : WifiManager.WIFI_MODE_FULL_HIGH_PERF, "LinkMeter:fastwifi");
+                wifiLock.setReferenceCounted(false);
+            }
+            if (!wifiLock.isHeld()) {
+                wifiLock.acquire();
+            }
+        } catch (RuntimeException ignored) {
+            // no lock: Fast Wi-Fi works the same, the radio just keeps its own power save
+        }
+    }
+
+    private void releaseWifi() {
+        try {
+            if (wifiLock != null && wifiLock.isHeld()) {
+                wifiLock.release();
+            }
+        } catch (RuntimeException ignored) {
+            // already let go
+        }
+    }
+
     private void tearDown() {
+        releaseWifi();
         stopPool();
         TunStack e = engine;
         engine = null;
