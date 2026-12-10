@@ -454,6 +454,9 @@ public final class TextsLogicTest {
         // read on this tablet
         l.markSeen("1", D0 + 5 * H, 6);
         eq("3", keys(ThreadListRules.build(ts, l, "", true, false)), "unread only: the one opened here is no longer unread");
+        eq(D0 + 9 * H, ThreadListRules.seenUpTo(D0 + 5 * H, D0 + 9 * H), "opened: the list's time counts when a hidden row (a notice) is newer than the newest shown text");
+        eq(D0 + 5 * H, ThreadListRules.seenUpTo(D0 + 5 * H, 0), "list time unknown: the newest shown text");
+        eq(D0 + 5 * H, ThreadListRules.seenUpTo(D0 + 5 * H, D0 + 2 * H), "an older list time never moves it back");
         // a new message in it makes it unread again, with a count
         ts.get(0).time = D0 + 10 * H;
         ts.get(0).count = 9;

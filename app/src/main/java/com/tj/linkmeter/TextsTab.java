@@ -1330,6 +1330,12 @@ final class TextsTab extends Tab {
         return t == null ? 0 : t.count;
     }
 
+    /** The time the phone's list gives the conversation (0 when the list does not have it). */
+    long threadTime(String key) {
+        Sms.Thread t = threadOf(key);
+        return t == null ? 0 : t.time;
+    }
+
     /** Does the phone call the conversation unread? */
     boolean threadUnread(String key) {
         Sms.Thread t = threadOf(key);

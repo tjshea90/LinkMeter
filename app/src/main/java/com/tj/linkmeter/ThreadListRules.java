@@ -72,6 +72,16 @@ final class ThreadListRules {
         return out;
     }
 
+    /**
+     * Up to when a conversation counts as read after it was opened and its newest messages were shown. The phone dates a conversation by
+     * its newest row, which can be one the conversation view does not show (a "picture message waiting" notice, a failed download); if only
+     * the newest SHOWN message counted, the list time stayed newer than the seen time and the conversation stayed unread for ever
+     * although it was opened and read. So the list's time counts too when it is known (0 = not known).
+     */
+    static long seenUpTo(long newestShown, long listTime) {
+        return Math.max(newestShown, Math.max(0, listTime));
+    }
+
     /** How many conversations are unread (the number on the tab); muted ones do not count. */
     static int unreadCount(List<Item> items) {
         int n = 0;

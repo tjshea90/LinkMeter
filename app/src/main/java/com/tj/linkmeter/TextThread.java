@@ -545,7 +545,7 @@ final class TextThread {
             newest = Math.max(newest, m.time);
         }
         int count = Math.max(msgs.size(), tab.threadCount(key));
-        tab.markSeen(key, newest, count);
+        tab.markSeen(key, ThreadListRules.seenUpTo(newest, tab.threadTime(key)), count);
         if (tab.threadUnread(key)) {
             tab.tellPhoneRead(key);
         }
