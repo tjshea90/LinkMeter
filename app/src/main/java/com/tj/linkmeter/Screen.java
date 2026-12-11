@@ -942,7 +942,7 @@ final class Screen {
             appDisplay = appMode ? built.displayId : 0;
             startDark(c, r, appMode); // black screen and/or panel off, undone by AppDark.stop in serve()
             try {
-                pumpBuiltIn(c, appMode, built, out, r.sock, br, smart, gone);
+                pumpBuiltIn(c, appMode, built, out, r.sock, br, fps, smart, gone);
             } finally {
                 Awake.workDone(built);
                 appDisplay = 0;
@@ -1199,8 +1199,9 @@ final class Screen {
      * Hands the built-in engine's pictures to the tablet. The engine already makes exactly one picture per packet, so nothing
      * is cut or guessed here. While it runs, the time each picture takes to leave decides the bitrate (BitrateGovernor).
      */
-    private static void pumpBuiltIn(Context c, boolean holdCpu, BuiltInVideo b, OutputStream out, java.net.Socket sock, long capBps, boolean smart, AtomicBoolean gone) throws IOException {
-        BitrateGovernor gov = new BitrateGovernor(capBps);
+    private static void pumpBuiltIn(Context c, boolean holdCpu, BuiltInVideo b, OutputStream out, java.net.Socket sock, long capBps, int fps, boolean smart, AtomicBoolean gone) throws IOException {
+        // a frame cap under 15 fps makes moving pictures 0.1 s apart too: no "the screen stopped" from the gap then (BitrateGovernor.STILL_MIN_MS)
+        BitrateGovernor gov = new BitrateGovernor(capBps, fps == 0 || fps >= 15);
         lastGov = gov;
         lastGovSmart = smart;
         long heldAt = 0;
@@ -1215,8 +1216,10 @@ final class Screen {
             // the default queue then
         }
         buf = new byte[256 * 1024];
+        long wroteAt = SystemClock.elapsedRealtime();
         while (!gone.get()) {
             int len = b.in.readInt();
+            long waited = SystemClock.elapsedRealtime() - wroteAt; // how long the pump waited for this picture (BitrateGovernor: a still screen's repeats)
             if (len <= 0 || len > (4 << 20)) {
                 return; // the helper ended (or sent nonsense)
             }
@@ -1237,8 +1240,9 @@ final class Screen {
             out.write(buf, 0, len + 4); // one write: the length and the picture leave together
             out.flush();
             long t1 = SystemClock.elapsedRealtime();
+            wroteAt = t1;
             if (smart) {
-                long nb = gov.onPicture(t1, len, t1 - t0);
+                long nb = gov.onPicture(t1, len, t1 - t0, waited);
                 if (nb > 0) {
                     b.setBitrate(nb);
                 }

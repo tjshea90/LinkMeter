@@ -15,6 +15,74 @@ public final class BitrateGovernorTest {
         }
     }
 
+    /** Round 36: the screen stops after a cut; the encoder's first repeat (0.1 s after the last write) brings the choice back and one keyframe. */
+    private static void stills() {
+        // a cut (three slow writes), then the scroll stops: pictures every 33 ms, then a repeat after a 100 ms wait
+        BitrateGovernor g = new BitrateGovernor(3_000_000);
+        long t = 10_000;
+        for (int i = 0; i < 3; i++) {
+            t += 33;
+            g.onPicture(t, 12000, 150, 0);
+        }
+        yes(g.target() == 2_550_000, "three slow writes cut once (" + g.target() + ")");
+        t += 33;
+        yes(g.onPicture(t, 12000, 3, 20) == -1, "an ordinary moving picture changes nothing");
+        t += 100;
+        yes(g.onPicture(t, 600, 2, 98) == 3_000_000, "the first repeat of a still screen brings the choice back");
+        yes(g.takeKeyframe(t), "and asks for one keyframe (the next repeat is clean at the full rate)");
+        t += 100;
+        yes(g.onPicture(t, 600, 2, 99) == -1 && !g.takeKeyframe(t), "the next repeats ask for nothing more");
+        yes(g.summary().contains("1 times back to the choice"), "the Probe counts it: " + g.summary());
+
+        // at the choice already: a stop asks for nothing
+        g = new BitrateGovernor(3_000_000);
+        t = 10_000;
+        for (int i = 0; i < 30; i++) {
+            t += 33;
+            g.onPicture(t, 12000, 3, 20);
+        }
+        t += 100;
+        yes(g.onPicture(t, 600, 2, 100) == -1 && !g.takeKeyframe(t), "a stop at the choice changes nothing");
+
+        // a frame cap under 15 fps: pictures 0.1 s apart are movement, not a still screen
+        g = new BitrateGovernor(3_000_000, false);
+        t = 10_000;
+        for (int i = 0; i < 3; i++) {
+            t += 100;
+            g.onPicture(t, 12000, 150, 0);
+        }
+        t += 100;
+        yes(g.onPicture(t, 12000, 3, 97) == -1 && g.target() == 2_550_000, "10 fps: a 0.1 s gap is not a stop");
+
+        // a long wait (the screen was still for seconds, now it moves) is not a repeat: no jump to the choice at the start of movement
+        g = new BitrateGovernor(3_000_000);
+        t = 10_000;
+        for (int i = 0; i < 3; i++) {
+            t += 33;
+            g.onPicture(t, 12000, 150, 0);
+        }
+        t += 3000;
+        g.onPicture(t, 12000, 3, 3000);
+        yes(!g.takeKeyframe(t) && g.summary().contains("0 times back to the choice"),
+                "movement after a long still is not a stop (only the ordinary calm raise): " + g.summary());
+
+        // the stop is honoured once per still period, again after movement
+        g = new BitrateGovernor(3_000_000);
+        t = 10_000;
+        for (int round = 0; round < 2; round++) {
+            t += 1600; // past the cut cooldown, short of the 2 s calm raise
+            for (int i = 0; i < 3; i++) {
+                t += 33;
+                g.onPicture(t, 12000, 150, 0);
+            }
+            t += 33;
+            g.onPicture(t, 12000, 3, 20);
+            t += 100;
+            g.onPicture(t, 600, 2, 100);
+        }
+        yes(g.summary().contains("2 times back to the choice"), "two stops, two returns: " + g.summary());
+    }
+
     /** A trouble spell takes the rate low; when it climbs back, ONE keyframe is asked for (blur that stays after the link recovers). */
     private static void keyframes() {
         // a good link never asks
@@ -231,6 +299,7 @@ public final class BitrateGovernorTest {
         yes(g.target() >= 300_000, "never below 300 kbit/s");
 
         keyframes();
+        stills();
 
         System.out.println(checks + " checks, " + fails + " failed");
         System.exit(fails == 0 ? 0 : 1);

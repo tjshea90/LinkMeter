@@ -103,11 +103,18 @@ final class ScreenEncoder {
         // (three quarters, multiples of 16, the same shape) instead of giving up; the size that worked is in the first line.
         int tried = -1; // which format attempt the encoder took (0 = all the keys; see format)
         for (int shrink = 0; shrink < 3 && codec == null; shrink++) {
-            for (int attempt = 0; attempt < 3 && codec == null; attempt++) {
+            int level = -1; // the encoder's own highest level for the High profile, looked up once it exists (see FORMAT_TRIES)
+            for (int attempt = 0; attempt < FORMAT_TRIES && codec == null; attempt++) {
+                if ((attempt == 1 && level <= 0) || (attempt == 2 && !mime.equals("video/avc"))) {
+                    continue; // the same format as a try before it (no level known; H.265 is sent no profile at all)
+                }
                 MediaCodec c = null;
                 try {
                     c = MediaCodec.createEncoderByType(mime);
-                    c.configure(format(mime, w, h, kbps, fps, attempt, mirror, vbr), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                    if (attempt == 0 && mime.equals("video/avc")) {
+                        level = highLevel(c, mime);
+                    }
+                    c.configure(format(mime, w, h, kbps, fps, attempt, level, vbr), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
                     surface = c.createInputSurface();
                     c.start();
                     codec = c;
@@ -317,28 +324,48 @@ final class ScreenEncoder {
         return type == 7 || type == 8;
     }
 
-    private static MediaFormat format(String mime, int w, int h, int kbps, int fps, int attempt, boolean mirror, boolean vbr) {
+    /**
+     * How many formats are tried, richest first (round 36, audits R3-V1 / Mica R3). Before, ONE refused key (the High profile, the B-frame
+     * key, a vendor key) dropped everything at once: the repeat of a still picture (which sharpens a screen that stops), the frame-rate cap
+     * (a 90 Hz phone then sends 90 pictures a second on the same bitrate) and the rest, and the screen stayed softer with no sign but
+     * "try 1" in Information. Now the keys go in steps:
+     * 0: everything, the High profile WITH the encoder's own highest level for it (Android's documentation asks for a level whenever a
+     *    profile is set on an encoder; some encoders refuse a profile alone); 1: everything, the High profile without a level (what
+     *    rounds 33-35 sent first; skipped when no level was known); 2: everything but the profile; 3: only the bitrate mode, the repeat
+     *    and the frame-rate cap (no vendor or newer keys); 4: the bare minimum.
+     */
+    static final int FORMAT_TRIES = 5;
+
+    /** What each try kept, for the Information box (see FORMAT_TRIES). */
+    static final String[] FORMAT_WORDS = {"all settings", "all settings, no level", "all settings but the High profile",
+            "only repeat, frame cap and bitrate mode", "bare minimum (no repeat of a still screen)"};
+
+    /** The highest level this encoder says it can do with the High profile, or -1 (then no level is sent). Never throws. */
+    private static int highLevel(MediaCodec c, String mime) {
+        try {
+            int best = -1;
+            for (MediaCodecInfo.CodecProfileLevel pl : c.getCodecInfo().getCapabilitiesForType(mime).profileLevels) {
+                if (pl.profile == MediaCodecInfo.CodecProfileLevel.AVCProfileHigh && pl.level > best) {
+                    best = pl.level;
+                }
+            }
+            return best;
+        } catch (RuntimeException e) {
+            return -1;
+        }
+    }
+
+    private static MediaFormat format(String mime, int w, int h, int kbps, int fps, int attempt, int level, boolean vbr) {
         MediaFormat f = MediaFormat.createVideoFormat(mime, w, h);
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         f.setInteger(MediaFormat.KEY_BIT_RATE, kbps * 1000);
         f.setInteger(MediaFormat.KEY_FRAME_RATE, fps > 0 ? fps : 60);
         f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 20); // seconds. A keyframe is several times the size of the average picture: at 1.5 Mbit/s it came out as a 4 Mbit burst every 4 s, a hitch on a weak 2.4 GHz link. The link is reliable and a restart starts with a keyframe, so one every 20 s is plenty (and one on request, "k")
-        if (attempt < 2) {
+        if (attempt <= 3) {
             // CBR keeps every burst inside what a weak link can carry; VBR (an option) spends more on a picture that changes a lot and
             // less on one that hardly does, which is sharper for the same average, but can spike
             f.setInteger(MediaFormat.KEY_BITRATE_MODE, vbr ? MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
                     : MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
-        }
-        if (attempt == 0) {
-            if (mime.equals("video/avc")) {
-                // Without a profile most encoders make Baseline (CAVLC, no 8x8 transform): 10 to 15% more bits for the same picture.
-                // High (CABAC) is decoded by every tablet that has an H.264 decoder; an encoder that refuses is tried again without.
-                f.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
-            }
-            // vendor and newer keys: an encoder that does not know a key ignores it, one that refuses the format is tried again below
-            f.setInteger(MediaFormat.KEY_PRIORITY, 0); // real time
-            f.setInteger("latency", 1);
-            f.setInteger(MediaFormat.KEY_OPERATING_RATE, fps > 0 ? fps : Short.MAX_VALUE);
             if (fps > 0) {
                 f.setFloat("max-fps-to-encoder", fps);
             }
@@ -347,12 +374,25 @@ final class ScreenEncoder {
             // screen that stops moving sharpens. Android repeats it at most 10 times after the screen stops (GraphicBufferSource,
             // kRepeatLastFrameCount), so the gap decides only HOW SOON the screen is sharp, not how much is sent: 0.1 s (scrcpy's value)
             // sharpens within about a second; the old 0.5 s took five, and its repeats also kept the Screen tab's sharp still from
-            // showing until they ended (each one counted as "the screen moved"). Round 35.
+            // showing until they ended (each one counted as "the screen moved"). Round 35. Kept down to try 3 (round 36).
             f.setLong("repeat-previous-frame-after", 100_000L);
+        }
+        if (attempt <= 2) {
+            if (attempt <= 1 && mime.equals("video/avc")) {
+                // Without a profile most encoders make Baseline (CAVLC, no 8x8 transform): 10 to 15% more bits for the same picture.
+                // High (CABAC) is decoded by every tablet that has an H.264 decoder; an encoder that refuses is tried again without.
+                f.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
+                if (attempt == 0 && level > 0) {
+                    f.setInteger(MediaFormat.KEY_LEVEL, level); // the encoder's own highest: never one it says it cannot do
+                }
+            }
+            // vendor and newer keys: an encoder that does not know a key ignores it, one that refuses the format is tried again below
+            f.setInteger(MediaFormat.KEY_PRIORITY, 0); // real time
+            f.setInteger("latency", 1);
+            f.setInteger(MediaFormat.KEY_OPERATING_RATE, fps > 0 ? fps : Short.MAX_VALUE);
             if (Build.VERSION.SDK_INT >= 29) {
                 // No B-frames (pictures that wait for a later one): they would add a frame or more of delay, and the tablet rewrites the header
-                // to say "no reordering" (SpsFix). Most real-time encoders make none already; this makes sure. An encoder that refuses the
-                // format is tried again without the extra keys (attempt 1).
+                // to say "no reordering" (SpsFix). Most real-time encoders make none already; this makes sure.
                 f.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0);
             }
             if (Build.VERSION.SDK_INT >= 24) {

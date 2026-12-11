@@ -27,6 +27,11 @@ final class BitrateGovernor {
     private int cuts;
     private int raises;
     private int keyframes;
+    private int stills;
+    /** Whether a gap of {@link #STILL_MIN_MS}..{@link #STILL_MAX_MS} can only mean "the encoder repeats a still screen" (false with a frame cap under 15 fps). */
+    private final boolean stillAware;
+    /** This still period was handled already (one sharpening per stop). */
+    private boolean stillServed;
 
     /** A picture that takes longer than this to hand to the network is a sign the link cannot keep up. */
     static final long SLOW_MS = 100;
@@ -41,7 +46,25 @@ final class BitrateGovernor {
     /** At most one asked-for keyframe in this long (a keyframe is several times the size of an ordinary picture). */
     static final long KEYFRAME_GAP_MS = 8000;
 
+    /**
+     * The screen stopped moving (round 36, audits R3-V3 / Mica R2): the encoder repeats the last picture every 0.1 s, ten times, and each
+     * repeat is made at the CURRENT rate. After a cut, a scroll that stopped stayed as soft as the low rate made it (the 2 s calm raise
+     * never came: nothing more is sent once the repeats end), and a keyframe asked for later has no picture to go on until the screen
+     * moves again. So the first repeat, recognized by the wait before it (the pump finished the previous write and then waited this
+     * long), brings the rate straight back to the choice and, if it had been cut, owes one keyframe: the next repeat is
+     * a clean picture at the full rate and the rest refine it. A still screen sends little (ten small repeats), so this costs the link
+     * almost nothing; if the link is really weak the next movement's slow writes cut the rate again as before.
+     */
+    static final long STILL_MIN_MS = 80;
+    static final long STILL_MAX_MS = 160;
+
     BitrateGovernor(long capBps) {
+        this(capBps, true);
+    }
+
+    /** {@code stillAware}: false when the frame cap is under 15 fps (moving pictures then also come 0.1 s apart). */
+    BitrateGovernor(long capBps, boolean stillAware) {
+        this.stillAware = stillAware;
         this.capBps = Math.max(300000, capBps);
         this.floorBps = Math.max(400000, this.capBps / 3);
         this.targetBps = this.capBps;
@@ -68,7 +91,8 @@ final class BitrateGovernor {
     /** What happened to the bitrate in this run, for the Probe: the choice, now, the lowest it went, how often it changed, keyframes asked for. */
     String summary() {
         return (capBps / 1000) + " kbit/s chosen, " + (targetBps / 1000) + " now, lowest " + (lowestBps / 1000) + ", "
-                + cuts + " cuts, " + raises + " raises, " + keyframes + " keyframes asked for";
+                + cuts + " cuts, " + raises + " raises, " + keyframes + " keyframes asked for, " + stills
+                + " times back to the choice when the screen stopped";
     }
 
     long target() {
@@ -80,6 +104,21 @@ final class BitrateGovernor {
      * @return the new bitrate when it changed, else -1
      */
     long onPicture(long nowMs, int bytes, long writeMs) {
+        return onPicture(nowMs, bytes, writeMs, 0);
+    }
+
+    /**
+     * One picture has been handed to the network; {@code waitMs}: how long the pump waited for it after the previous write ended.
+     * @return the new bitrate when it changed, else -1
+     */
+    long onPicture(long nowMs, int bytes, long writeMs, long waitMs) {
+        boolean stillNow = false;
+        if (stillAware && waitMs >= STILL_MIN_MS && waitMs <= STILL_MAX_MS) {
+            stillNow = !stillServed;
+            stillServed = true;
+        } else {
+            stillServed = false;
+        }
         // a write that blocked: the send queue was full. One alone is noise (Wi-Fi power save, a busy phone core); a cluster is a link
         // that cannot carry what the encoder makes. The rate is only trusted for pictures big enough to measure and a write long
         // enough to time.
@@ -108,6 +147,19 @@ final class BitrateGovernor {
                 return targetBps;
             }
             return -1;
+        }
+        if (stillNow && targetBps < capBps) {
+            boolean wasCut = targetBps * 10 < capBps * 9; // at least one 15% step under the choice
+            lastChangeMs = nowMs;
+            calmSinceMs = nowMs;
+            targetBps = capBps;
+            raises++;
+            stills++;
+            if (wasCut || degraded) {
+                degraded = false;
+                keyframeOwed = true;
+            }
+            return targetBps;
         }
         if (nowMs - calmSinceMs >= CALM_MS && nowMs - lastChangeMs >= CALM_MS && targetBps < capBps) {
             lastChangeMs = nowMs;

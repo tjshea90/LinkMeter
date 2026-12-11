@@ -69,7 +69,8 @@ final class BuiltInVideo {
                     .append(" refused)");
         }
         if (formatTry > 0) {
-            sb.append(", encoder settings try ").append(formatTry).append(" (fewer low-delay settings)");
+            sb.append(", encoder settings try ").append(formatTry).append(" (")
+                    .append(formatTry < ScreenEncoder.FORMAT_WORDS.length ? ScreenEncoder.FORMAT_WORDS[formatTry] : "fewer settings").append(")");
         }
         if (displayTry > 0) {
             sb.append(", display flags try ").append(displayTry);
@@ -98,7 +99,8 @@ final class BuiltInVideo {
             }, "linkmeter-stream-live");
             live.setDaemon(true);
             live.start();
-            final DataInputStream din = new DataInputStream(fp.getInputStream());
+            // buffered (round 36, audit R3-V5): each picture's 4-byte length was 4 separate reads of the pipe, about 240 system calls a second
+            final DataInputStream din = new DataInputStream(new java.io.BufferedInputStream(fp.getInputStream(), 64 * 1024));
             final String[] line = new String[1];
             Thread t = new Thread(() -> line[0] = readLine(din), "linkmeter-stream-head");
             t.setDaemon(true);
@@ -231,7 +233,7 @@ final class BuiltInVideo {
         send("k");
     }
 
-    private void send(String line) {
+    private synchronized void send(String line) { // the picture pump and its still watch both send (round 36)
         try {
             cmd.write((line + "\n").getBytes(StandardCharsets.US_ASCII));
             cmd.flush();
