@@ -178,6 +178,15 @@ final class TunStack {
         blockQuic = b;
     }
 
+    /**
+     * Milliseconds on a clock that a change of the tablet's time (network time just after it joins the hotspot, a time zone) cannot move.
+     * Every timer and deadline of the engine (retransmission, connect, idle, the known servers) is on it: on the wall clock a step forward
+     * would fire every timer at once and drop connections, a step back would freeze them.
+     */
+    private static long mono() {
+        return System.nanoTime() / 1_000_000L;
+    }
+
     /** Runs first thing on each of the engine's two threads (the tablet lifts them a little above ordinary work; the tests leave it out). */
     void onThreadStart(Runnable r) {
         threadSetup = r;
@@ -272,7 +281,7 @@ final class TunStack {
         threadStarted();
         try {
             while (running) {
-                long now = System.currentTimeMillis();
+                long now = mono();
                 long wait = nextTimer == Long.MAX_VALUE ? 0 : Math.max(1, nextTimer - now);
                 sleeping = true;
                 if (inHead == inTail) {
@@ -299,7 +308,7 @@ final class TunStack {
                         }
                     }
                 }
-                timers(System.currentTimeMillis());
+                timers(mono());
                 flushAcks();
             }
         } catch (IOException | ClosedSelectorException e) {
@@ -434,7 +443,7 @@ final class TunStack {
             }
             return;
         }
-        c.lastSeen = System.currentTimeMillis();
+        c.lastSeen = mono();
         if ((p.flags & Ip4.RST) != 0) {
             abort(c, false); // the app gave up: the phone's side goes too
             return;
@@ -499,7 +508,7 @@ final class TunStack {
         c.iss = random.nextInt();
         c.sndUna = c.iss;
         c.sndNxt = c.iss;
-        c.lastSeen = System.currentTimeMillis();
+        c.lastSeen = mono();
         c.hello = FastProto.hello(key, p.dst, p.dport);
         try {
             SocketChannel ch = link.tcp();
@@ -624,7 +633,7 @@ final class TunStack {
             refuse(c);
             return;
         }
-        known.note(c.dst, c.dport, System.currentTimeMillis());
+        known.note(c.dst, c.dport, mono());
         c.state = SYN_RCVD;
         c.sndNxt = c.iss + 1;
         c.sk.interestOps(0);
@@ -659,7 +668,7 @@ final class TunStack {
             return;
         }
         c.awaitAnswer = false;
-        known.note(c.dst, c.dport, System.currentTimeMillis());
+        known.note(c.dst, c.dport, mono());
         if (c.state == OPEN) {
             if (c.timerKind == T_CONNECT) {
                 timer(c, T_IDLE, c.lastSeen + IDLE_MS);
@@ -678,7 +687,7 @@ final class TunStack {
             c.rto = RTO_MIN;
             c.retries = 0;
         }
-        timer(c, T_SYNACK, System.currentTimeMillis() + c.rto);
+        timer(c, T_SYNACK, mono() + c.rto);
     }
 
     /** The app acknowledged data (and tells its window). */
@@ -704,7 +713,7 @@ final class TunStack {
             if (c.sndUna == c.sndNxt) {
                 timer(c, T_IDLE, c.lastSeen + IDLE_MS);
             } else {
-                timer(c, T_RTX, System.currentTimeMillis() + c.rto);
+                timer(c, T_RTX, mono() + c.rto);
             }
             interest(c); // room in down again: read from the phone again
         } else if (a == c.sndUna) {
@@ -716,7 +725,7 @@ final class TunStack {
                 }
             }
             if (c.appWnd > 0 && c.timerKind == T_PERSIST) {
-                timer(c, c.sndNxt == c.sndUna ? T_IDLE : T_RTX, System.currentTimeMillis() + c.rto);
+                timer(c, c.sndNxt == c.sndUna ? T_IDLE : T_RTX, mono() + c.rto);
             }
         }
     }
@@ -809,7 +818,7 @@ final class TunStack {
             int left = c.appWnd - inFlight;
             if (left <= 0) {
                 if (c.appWnd == 0 && inFlight == 0 && c.timerKind != T_PERSIST) {
-                    timer(c, T_PERSIST, System.currentTimeMillis() + c.rto);
+                    timer(c, T_PERSIST, mono() + c.rto);
                 }
                 break;
             }
@@ -828,7 +837,7 @@ final class TunStack {
             inFlight += 1;
         }
         if (inFlight > 0 && c.timerKind != T_RTX && c.timerKind != T_PERSIST) {
-            timer(c, T_RTX, System.currentTimeMillis() + c.rto);
+            timer(c, T_RTX, mono() + c.rto);
         }
     }
 

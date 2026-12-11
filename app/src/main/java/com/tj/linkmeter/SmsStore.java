@@ -80,7 +80,10 @@ final class SmsStore {
     private final Object watchLock = new Object();
     private volatile boolean watching;
     private volatile Runnable listener;
-    private Handler handler;
+    private volatile Handler handler;
+    private HandlerThread watchThread;
+    private ContentObserver textsObserver;
+    private ContentObserver peopleObserver;
     private long lastSafety;
     private String lastScanStamp = "";
     private final Runnable notifier = new Runnable() {
@@ -116,6 +119,7 @@ final class SmsStore {
                 if (handler == null) { // made once, even when the first tries fail (no permission yet)
                     HandlerThread t = new HandlerThread("linkmeter-sms-watch");
                     t.start();
+                    watchThread = t;
                     handler = new Handler(t.getLooper());
                 }
                 ContentObserver texts = new ContentObserver(handler) {
@@ -129,6 +133,7 @@ final class SmsStore {
                         messagesChanged();
                     }
                 };
+                textsObserver = texts;
                 cr.registerContentObserver(SMS, true, texts);
                 cr.registerContentObserver(MMS, true, texts);
                 cr.registerContentObserver(Uri.parse("content://mms-sms"), true, texts);
@@ -138,11 +143,64 @@ final class SmsStore {
                         scheduleBookRefresh(); // not a rescan of the texts: the contacts change all the time (sync, "last contacted")
                     }
                 };
+                peopleObserver = people;
                 cr.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, people);
                 watching = true;
             } catch (RuntimeException e) {
-                watching = false; // no permission yet, or a phone that refuses: every request then looks at the database itself
+                // no permission yet, or a phone that refuses: every request then looks at the database itself. What did get registered is
+                // let go of (it would otherwise stay, and the next try would register a second set).
+                unregisterObservers();
+                watching = false;
             }
+        }
+    }
+
+    private void unregisterObservers() {
+        ContentObserver t = textsObserver;
+        ContentObserver p = peopleObserver;
+        textsObserver = null;
+        peopleObserver = null;
+        try {
+            if (t != null) {
+                cr.unregisterContentObserver(t);
+            }
+            if (p != null) {
+                cr.unregisterContentObserver(p);
+            }
+        } catch (RuntimeException ignored) {
+            // the system lets go of them with the process anyway
+        }
+    }
+
+    /**
+     * The phone's service was stopped: the four observers and the watching thread go (the next request starts them again, see
+     * {@link #ensureWatching}). Nothing is watched from now on, so what was kept is not trusted: the scans are marked stale and the contact
+     * names are read again on their next use.
+     */
+    void stopWatching() {
+        synchronized (watchLock) {
+            if (!watching && handler == null) {
+                return; // never started, or already stopped
+            }
+            watching = false;
+            unregisterObservers();
+            Handler h = handler;
+            HandlerThread t = watchThread;
+            handler = null;
+            watchThread = null;
+            if (h != null) {
+                h.removeCallbacksAndMessages(null);
+            }
+            if (t != null) {
+                t.quitSafely();
+            }
+            lastSafety = 0;
+            lastScanStamp = "";
+        }
+        dirty.incrementAndGet();
+        synchronized (bookLock) {
+            book = null;
+            bookRefreshPending = false;
         }
     }
 

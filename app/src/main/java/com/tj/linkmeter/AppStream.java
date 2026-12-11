@@ -72,6 +72,14 @@ final class AppStream {
     private volatile boolean open;
     /** The phone was asleep when the app was asked for, so this app woke it: it is put to sleep again when the app ends. */
     private static volatile boolean wokeIt;
+    /**
+     * Counts the app lists asked for. The phone is woken in steps that finish at different times (look at its screen, type its PIN, wake it) while
+     * the list is also on its way: a Cancel or a failed list in between ends the pick, and a step that finishes later must not wake the phone
+     * after that. Every step looks at whether its pick is still the current one; a pick that ends (sleepIfWoken, end) makes the number move on.
+     */
+    private static final java.util.concurrent.atomic.AtomicInteger PICK_GEN = new java.util.concurrent.atomic.AtomicInteger();
+    /** The "Apps" button ended an app without telling the Screen tab (the next app is being chosen): if none is chosen, the tab is told then. */
+    private static volatile boolean closeOwed;
     private boolean started;
     private boolean gotFrame;
     private boolean paused;
@@ -104,6 +112,7 @@ final class AppStream {
     static void pick(final MainActivity act, Runnable onOpen, Runnable onClose) {
         onOpenHook = onOpen;
         onCloseHook = onClose;
+        closeOwed = false;
         pick(act);
     }
 
@@ -119,20 +128,29 @@ final class AppStream {
         Toast.makeText(act, "Asking the phone for its apps…", Toast.LENGTH_SHORT).show();
         // Wake the phone and unlock it (the phone types the saved PIN) while the user is still choosing the app. First one look at whether it
         // was asleep: only a phone that this app woke is put back to sleep when the app ends (see end()); a phone somebody is holding is not.
-        final Runnable wake = () -> PinSync.ensure(act, () -> act.ui.post(() -> Call.runOverHotspot(act, "POST", PhonePower.WAKE, 30000, (ok, text, json) -> {
-            // nothing to show: if it fails, starting the app wakes and unlocks the phone again
-        })));
+        final int gen = PICK_GEN.incrementAndGet();
+        final Runnable wake = () -> PinSync.ensure(act, () -> act.ui.post(() -> {
+            if (gen != PICK_GEN.get()) {
+                return; // the pick ended (Cancel, a failed list) while the PIN was being typed: the phone is not woken now
+            }
+            Call.runOverHotspot(act, "POST", PhonePower.WAKE, 30000, (ok, text, json) -> {
+                // nothing to show: if it fails, starting the app wakes and unlocks the phone again
+            });
+        }));
         if (keepAsking) {
             wake.run();
         } else {
             Call.runOverHotspot(act, "GET", "/screen/state", 4000, (okState, textState, jsonState) -> {
+                if (gen != PICK_GEN.get()) {
+                    return; // the pick ended before the phone answered: nothing was woken, nothing is owed
+                }
                 wokeIt = okState && jsonState != null && !jsonState.optBoolean("on", true);
                 wake.run();
             });
         }
         Call.runOverHotspot(act, "GET", "/screen/apps", 10000, (ok, text, json) -> {
             if (!ok || json == null || !json.has("apps")) {
-                sleepIfWoken(act); // nothing will be shown: the phone this call woke goes back to sleep
+                pickEnded(act); // nothing will be shown: the phone this call woke goes back to sleep, the Screen tab goes on
                 new AlertDialog.Builder(act).setTitle("The phone's apps")
                         .setMessage("The phone did not send its list of apps: " + text
                                 + "\n\nThis needs the hotspot link, and an up-to-date LinkMeter on the phone.")
@@ -206,7 +224,7 @@ final class AppStream {
         // Cancel, the back key or a touch outside: no app will be shown, so a phone that was woken for the choice goes back to sleep now
         d.setOnDismissListener(x -> {
             if (!chosen[0]) {
-                sleepIfWoken(act);
+                pickEnded(act);
             }
         });
         d.show();
@@ -385,6 +403,7 @@ final class AppStream {
         });
         stage.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> maybeStart());
         open = true;
+        closeOwed = false; // an app is shown again: the Screen tab stays paused, and this app's own end tells it
         if (onOpenHook != null) {
             onOpenHook.run();
         }
@@ -806,7 +825,11 @@ final class AppStream {
         boolean wasOpen = open;
         open = false;
         if (wasOpen && onCloseHook != null) {
-            onCloseHook.run();
+            if (keepAwake) {
+                closeOwed = true; // the next app is being chosen: the Screen tab must not start its own video of the phone behind the list
+            } else {
+                onCloseHook.run();
+            }
         }
         act.ui.removeCallbacks(autoPause);
         stopVideo();
@@ -832,6 +855,7 @@ final class AppStream {
         boolean sleepIt = wokeIt && !keepAwake;
         if (!keepAwake) {
             wokeIt = false;
+            PICK_GEN.incrementAndGet(); // a wake still on its way from the list that opened this app must not undo the sleep
         }
         if (wasOpen && sleepIt && prefs.sleepOnLeave()) {
             // The phone was asleep, was woken (and unlocked with its saved PIN) for this app, and nothing needs its screen now, so it goes back to
@@ -845,12 +869,25 @@ final class AppStream {
 
     /** The phone was woken for an app that will not be shown (the list was cancelled or never came): it goes back to sleep, if this tablet woke it. */
     private static void sleepIfWoken(MainActivity act) {
+        PICK_GEN.incrementAndGet(); // steps of this pick that have not finished (the look at the screen, the PIN, the wake) now do nothing
         boolean sleepIt = wokeIt;
         wokeIt = false;
         if (sleepIt && new ScreenPrefs(act).sleepOnLeave()) {
             Call.runOverHotspot(act, "POST", PhonePower.SLEEP, 15000, (ok, text, json) -> {
                 // nothing to show: a phone that cannot sleep now still times out by itself
             });
+        }
+    }
+
+    /** The list ended without an app (Cancel, back, a list that did not come): the phone goes back to sleep and the Screen tab, if it was paused for the app before, goes on. */
+    private static void pickEnded(MainActivity act) {
+        sleepIfWoken(act);
+        if (closeOwed) {
+            closeOwed = false;
+            Runnable r = onCloseHook;
+            if (r != null) {
+                r.run();
+            }
         }
     }
 

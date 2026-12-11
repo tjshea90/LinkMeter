@@ -408,7 +408,8 @@ final class Actions {
             {"kept ready in the background", "am set-standby-bucket " + p + " active"},
             // the per-app "unrestricted" switch (Settings > Apps > Battery): a phone where it was set to "restricted" holds the relay back with
             // the screen off whatever the Doze list says. Set to allow it is the same as the user choosing "Unrestricted".
-            {"background work always allowed", "appops set " + p + " RUN_ANY_IN_BACKGROUND allow"},
+            // best effort (a third entry): some Samsung builds refuse this appop, and that must not make the whole preparation read "Not done"
+            {"background work always allowed", "appops set " + p + " RUN_ANY_IN_BACKGROUND allow", "optional"},
             {"access to all files", Build.VERSION.SDK_INT >= 30 ? "appops set " + p + " MANAGE_EXTERNAL_STORAGE allow" : ""},
             {"the phone permission", "pm grant " + p + " android.permission.READ_PHONE_STATE"},
             {"notifications", Build.VERSION.SDK_INT >= 33 ? "pm grant " + p + " android.permission.POST_NOTIFICATIONS" : ""},
@@ -416,6 +417,7 @@ final class Actions {
         };
         StringBuilder done = new StringBuilder();
         StringBuilder failed = new StringBuilder();
+        StringBuilder skipped = new StringBuilder();
         for (String[] s : steps) {
             if (s[1].isEmpty()) {
                 continue; // this Android version has no such setting
@@ -423,6 +425,8 @@ final class Actions {
             Priv.Result r = Priv.run(s[1], 15);
             if (r.ok()) {
                 done.append(done.length() == 0 ? "" : ", ").append(s[0]);
+            } else if (s.length > 2) {
+                skipped.append(skipped.length() == 0 ? "" : ", ").append(s[0]);
             } else {
                 failed.append(failed.length() == 0 ? "" : "; ").append(s[0]).append(r.out.isEmpty() ? "" : " (" + firstLine(r.out) + ")");
             }
@@ -430,7 +434,8 @@ final class Actions {
         if (failed.length() > 0) {
             throw new NotDone("Not every step worked. Not done: " + failed + "." + (done.length() == 0 ? "" : " Done: " + done + "."));
         }
-        return "The phone is prepared: " + done + ".";
+        return "The phone is prepared: " + done + "."
+                + (skipped.length() == 0 ? "" : " (This phone did not take: " + skipped + ". Not needed for the app to work.)");
     }
 
     /**

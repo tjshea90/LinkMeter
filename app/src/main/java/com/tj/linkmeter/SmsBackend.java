@@ -15,6 +15,11 @@ final class SmsBackend implements SmsApi.Backend {
         store = new SmsStore(ctx);
     }
 
+    /** The phone's service was stopped: no observer or watching thread of the texts and contacts outlives it. */
+    void sleep() {
+        store.stopWatching();
+    }
+
     @Override
     public boolean on() {
         return Cfg.textsOn(ctx);

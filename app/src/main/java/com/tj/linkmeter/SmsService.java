@@ -21,6 +21,13 @@ final class SmsService {
         return backend;
     }
 
+    /** The phone's service was stopped: the observers of the texts and contacts go (the next request brings them back). Starts nothing. */
+    static synchronized void sleep() {
+        if (backend != null) {
+            backend.sleep();
+        }
+    }
+
     /** The record of the texts the tablet sent (in the app's private files). */
     static synchronized SmsOutbox outbox(Context c) throws IOException {
         if (outbox == null) {

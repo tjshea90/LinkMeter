@@ -108,10 +108,24 @@ final class HeadsetLink {
     private final BluetoothProfile.ServiceListener listener = new BluetoothProfile.ServiceListener() {
         @Override
         public void onServiceConnected(int profile, BluetoothProfile proxy) {
-            if (profile == BluetoothProfile.HEADSET) {
-                hfp = (BluetoothHeadset) proxy;
-            } else if (profile == BluetoothProfile.A2DP) {
-                a2dp = (BluetoothA2dp) proxy;
+            synchronized (HeadsetLink.this) {
+                if (!registered) {
+                    // stop() ran while this proxy was still connecting (Calls switched off, service stopped): nobody would ever close it
+                    try {
+                        BluetoothAdapter a = adapter();
+                        if (a != null) {
+                            a.closeProfileProxy(profile, proxy);
+                        }
+                    } catch (RuntimeException ignored) {
+                        // the proxy ends with the process anyway
+                    }
+                    return;
+                }
+                if (profile == BluetoothProfile.HEADSET) {
+                    hfp = (BluetoothHeadset) proxy;
+                } else if (profile == BluetoothProfile.A2DP) {
+                    a2dp = (BluetoothA2dp) proxy;
+                }
             }
             fire();
         }
@@ -151,11 +165,13 @@ final class HeadsetLink {
             } else {
                 app.registerReceiver(receiver, f);
             }
+            registered = true; // before the proxies are asked for: a proxy that connects at once must find us started
             a.getProfileProxy(app, listener, BluetoothProfile.HEADSET);
             a.getProfileProxy(app, listener, BluetoothProfile.A2DP);
-            registered = true;
         } catch (RuntimeException e) {
-            // no permission after all: the next read tries again
+            // no permission after all, or half-started: let go of whatever did start (the receiver would otherwise stay registered and the
+            // next read would register it a second time); the next read tries again
+            stop();
         }
     }
 

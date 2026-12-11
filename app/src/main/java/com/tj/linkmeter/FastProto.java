@@ -68,8 +68,15 @@ final class FastProto {
      * every key is looked at, nothing is copied: this runs for every datagram of the tablet).
      */
     static boolean knownKey(List<byte[]> keys, byte[] b, int off, int len) {
+        // An empty or out-of-range window is never a key (before this guard len 0 matched any key, and a window past the end threw).
+        if (len <= 0 || off < 0 || off + len > b.length) {
+            return false;
+        }
         int known = 0;
         for (byte[] k : keys) {
+            if (k.length < len) {
+                continue; // a shorter stored key cannot equal this window (and k[i] below would run off its end)
+            }
             int diff = 0;
             for (int i = 0; i < len; i++) {
                 diff |= b[off + i] ^ k[i];

@@ -345,6 +345,16 @@ public final class FastCodecTest {
         byte[] a3 = new byte[16];
         a3[15] = 2;
         yes(!FastProto.knownKey(two, a3, 0, 16), "a third, similar one is unknown");
+        // windows that do not fit: never a key, never an exception (audit 2, R4)
+        yes(!FastProto.knownKey(two, a1, 0, 0), "an empty window is not a key (it used to match any key)");
+        yes(!FastProto.knownKey(two, a1, 0, -1), "a negative length is not a key");
+        yes(!FastProto.knownKey(two, a1, -1, 8), "a negative offset is not a key");
+        yes(!FastProto.knownKey(two, a1, 10, 16), "a window that runs past the end is not a key");
+        yes(!FastProto.knownKey(two, a1, 0, 17), "a window longer than the array is not a key");
+        List<byte[]> shortKey = new ArrayList<>();
+        shortKey.add(new byte[4]);
+        yes(!FastProto.knownKey(shortKey, a1, 0, 16), "a stored key shorter than the window cannot match, and does not throw");
+        yes(FastProto.knownKey(shortKey, a1, 0, 4), "a window as long as the stored key still matches");
     }
 
     private static void hello() {

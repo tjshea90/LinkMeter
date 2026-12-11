@@ -141,7 +141,25 @@ final class FastRelayCore {
         DatagramChannel u = DatagramChannel.open();
         try {
             ss.socket().setReuseAddress(true);
-            ss.bind(new InetSocketAddress(port), 64);
+            // A stop followed at once by a start (the switch flicked, the service restarted) can find the old listener's port not yet let
+            // go of: the old relay thread closes its sockets a moment after stop(). SO_REUSEADDR does not help against a socket still
+            // LISTENing on Linux, so the bind is tried a few times, 40 ms apart (the first try is the only one on every normal start).
+            for (int tries = 0; ; tries++) {
+                try {
+                    ss.bind(new InetSocketAddress(port), 64);
+                    break;
+                } catch (java.net.BindException e) {
+                    if (tries >= 5) {
+                        throw e;
+                    }
+                    try {
+                        Thread.sleep(40);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw e;
+                    }
+                }
+            }
             ss.configureBlocking(false);
             ss.register(sel, SelectionKey.OP_ACCEPT);
             u.socket().setReuseAddress(true);

@@ -34,7 +34,10 @@ final class FastRelay {
     private static volatile int keysGen = -1;
     private static volatile List<byte[]> keys = Collections.emptyList();
 
-    /** Started with the phone's service (if the user allows Fast Wi-Fi). A port that cannot be had is said in the status. */
+    /**
+     * Started with the phone's service (if the user allows Fast Wi-Fi). A port that cannot be had is said in the status. This and
+     * {@link #busy} are both class-synchronized, so {@code core} is set before the relay thread's first busy() call can run.
+     */
     static synchronized void start(Context c) {
         final Context app = c.getApplicationContext();
         if (!Cfg.fastAllowed(app)) {
@@ -127,6 +130,9 @@ final class FastRelay {
             o.put("flows", k.flowCount);
             o.put("up", k.bytesUp);
             o.put("down", k.bytesDown);
+            if (k.failed > 0) {
+                o.put("failed", k.failed); // connections the relay gave up on after an unexpected error (see FastRelayCore's error budget)
+            }
             if (k.lastTabletAt > 0) {
                 o.put("seen", Math.max(0, System.currentTimeMillis() - k.lastTabletAt));
             }
