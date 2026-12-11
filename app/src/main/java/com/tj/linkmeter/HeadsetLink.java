@@ -121,10 +121,24 @@ final class HeadsetLink {
                     }
                     return;
                 }
+                // stop() then ensure() inside one connection time leaves two answers for one profile: the older proxy is closed, not lost
+                BluetoothProfile old = null;
                 if (profile == BluetoothProfile.HEADSET) {
+                    old = hfp;
                     hfp = (BluetoothHeadset) proxy;
                 } else if (profile == BluetoothProfile.A2DP) {
+                    old = a2dp;
                     a2dp = (BluetoothA2dp) proxy;
+                }
+                if (old != null && old != proxy) {
+                    try {
+                        BluetoothAdapter a = adapter();
+                        if (a != null) {
+                            a.closeProfileProxy(profile, old);
+                        }
+                    } catch (RuntimeException ignored) {
+                        // the proxy ends with the process anyway
+                    }
                 }
             }
             fire();

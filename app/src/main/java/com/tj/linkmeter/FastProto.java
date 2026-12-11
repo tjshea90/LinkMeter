@@ -69,7 +69,7 @@ final class FastProto {
      */
     static boolean knownKey(List<byte[]> keys, byte[] b, int off, int len) {
         // An empty or out-of-range window is never a key (before this guard len 0 matched any key, and a window past the end threw).
-        if (len <= 0 || off < 0 || off + len > b.length) {
+        if (len <= 0 || off < 0 || off > b.length - len) { // (not off + len: that can overflow)
             return false;
         }
         int known = 0;

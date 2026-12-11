@@ -23,9 +23,11 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Pattern;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -308,14 +310,23 @@ final class Screen {
             throws IOException {
         final boolean noDoze = !wantOn && "1".equals(r.q("nodoze"));
         PowerSequence.Result res;
+        String unlocked;
+        // One Wake or Sleep at a time, the PIN included: the tablet's Sleep (a Cancel in the app list) that arrives while its Wake is still
+        // being carried out used to run in the middle of it, and the Wake then finished last: the phone stayed awake and unlocked.
+        boolean held = false;
         try {
+            held = POWER.tryLock(POWER_WAIT_S, TimeUnit.SECONDS);
             res = powerNow(c, wantOn, noDoze);
+            unlocked = res.reached && wantOn ? unlockIfSaved(c) : "";
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             Http.err(out, 409, "The request was interrupted.");
             return;
+        } finally {
+            if (held) {
+                POWER.unlock();
+            }
         }
-        String unlocked = res.reached && wantOn ? unlockIfSaved(c) : "";
         String state = ",\"on\":" + pm.isInteractive() + ",\"ds\":" + displayState(c)
                 + ",\"how\":" + org.json.JSONObject.quote(res.how + (unlocked.isEmpty() ? "" : "; " + unlocked));
         if (res.reached) {
@@ -326,11 +337,26 @@ final class Screen {
         }
     }
 
+    /** Orders the phone's Wake and Sleep (see {@link #power}); reentrant. A wait of more than {@link #POWER_WAIT_S} seconds goes ahead without it, as before. */
+    private static final ReentrantLock POWER = new ReentrantLock();
+    private static final long POWER_WAIT_S = 20;
+
     /**
      * The checked Sleep or Wake itself (see {@link #power}), for callers without a request: the Standby action and the Control
      * tab's "Screen off". Needs Shizuku.
      */
     static PowerSequence.Result powerNow(final Context c, final boolean wantOn, final boolean noDoze) throws InterruptedException {
+        boolean held = POWER.tryLock(POWER_WAIT_S, TimeUnit.SECONDS);
+        try {
+            return powerLocked(c, wantOn, noDoze);
+        } finally {
+            if (held) {
+                POWER.unlock();
+            }
+        }
+    }
+
+    private static PowerSequence.Result powerLocked(final Context c, final boolean wantOn, final boolean noDoze) throws InterruptedException {
         final PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
         if (wantOn) {
             AppDark.panelOnIfWeSwitchedItOff(c); // a panel switched off for an app shown on the tablet must not stay dark after a Wake

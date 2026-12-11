@@ -33,6 +33,8 @@ final class FastRules {
         Boolean direct;
         boolean directUp;
         String directErr = "";
+        /** false: the phone has LinkMeter's battery limits on (Android may hold the relay back with the screen off); null: the phone does not say. */
+        Boolean exempt;
     }
 
     /** Fast Wi-Fi's Wi-Fi (the tablet's choice, Settings > Fast Wi-Fi). */
@@ -197,6 +199,11 @@ final class FastRules {
                 c.line += " It runs over the phone's hotspot now, not over its own network.";
                 c.action = Action.DIRECT_ON;
                 c.actionLabel = "Use its own network";
+            }
+            if (p.known && Boolean.FALSE.equals(p.exempt)) {
+                c.tone = AMBER; // it works now; this is what keeps it fast with the phone's screen off
+                c.line += " The phone still limits LinkMeter's battery use, so with its screen off Fast Wi-Fi can slow down or stop: "
+                        + "press Prepare phone on the Control tab.";
             }
             return c;
         }

@@ -52,12 +52,12 @@ final class TextsTab extends Tab {
     /** Reads from the phone (lists, conversations, searches): three at once, so that opening a conversation does not wait for a slow list. */
     private final ExecutorService net = Pools.napping(Executors.newFixedThreadPool(3, daemon("linkmeter-texts")));
     /** Things that change something (mark read, delete, grant, saving the copy): one at a time, in the order they were asked. */
-    private final ExecutorService out = Executors.newSingleThreadExecutor(daemon("linkmeter-texts-out"));
+    private final ExecutorService out = Pools.single(daemon("linkmeter-texts-out"));
     /**
      * The texts being sent, one after the other in the order they were written (a picture's upload can take a while: it holds up the next
      * text, as in any messaging app, but nothing else).
      */
-    private final ExecutorService send = Executors.newSingleThreadExecutor(daemon("linkmeter-texts-send"));
+    private final ExecutorService send = Pools.single(daemon("linkmeter-texts-send"));
 
     private static java.util.concurrent.ThreadFactory daemon(final String name) {
         return r -> {

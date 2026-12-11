@@ -10,7 +10,6 @@ import java.net.URL;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
  * Tablet only. Translates a text over the internet; {@link Translation} decides everything that can be decided without it. MyMemory's
@@ -38,7 +37,7 @@ final class Translator {
     private static final int READ_MS = 15000;
     private static final int MAX_ANSWER = 256 * 1024;
 
-    private static final ExecutorService ONE = Executors.newSingleThreadExecutor(r -> {
+    private static final ExecutorService ONE = Pools.single(r -> {
         Thread t = new Thread(r, "linkmeter-translate");
         t.setDaemon(true);
         return t;

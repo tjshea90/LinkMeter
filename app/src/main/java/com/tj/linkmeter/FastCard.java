@@ -69,6 +69,9 @@ final class FastCard {
             p.allowed = f.optBoolean("allowed", true);
             p.relayOn = f.optBoolean("on", false);
             p.err = f.optString("err", "");
+            if (f.has("exempt")) {
+                p.exempt = Boolean.valueOf(f.optBoolean("exempt", true));
+            }
             if (f.has("direct")) {
                 p.direct = f.optBoolean("direct");
                 p.directUp = f.optBoolean("dup", false);

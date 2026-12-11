@@ -149,6 +149,9 @@ final class AppStream {
             });
         }
         Call.runOverHotspot(act, "GET", "/screen/apps", 10000, (ok, text, json) -> {
+            if (gen != PICK_GEN.get()) {
+                return; // a newer pick (the button pressed twice) replaced this one: its own list is the one to show, or to complain about
+            }
             if (!ok || json == null || !json.has("apps")) {
                 pickEnded(act); // nothing will be shown: the phone this call woke goes back to sleep, the Screen tab goes on
                 new AlertDialog.Builder(act).setTitle("The phone's apps")

@@ -6,6 +6,7 @@ import android.net.DnsResolver;
 import android.net.Network;
 import android.os.CancellationSignal;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -104,6 +105,27 @@ final class FastRelay {
                 on && k.lastTabletAt > 0 ? System.currentTimeMillis() - k.lastTabletAt : -1);
     }
 
+    private static long exemptAt;
+    private static boolean exempt = true;
+
+    /**
+     * Whether Android lets LinkMeter ignore its battery optimisation (the Doze allow-list: what Control > Prepare phone sets). Looked at every
+     * 30 seconds at most (the status is asked for every few seconds). A phone that cannot say counts as exempt: no false alarm.
+     */
+    private static boolean exempt(Context c) {
+        long now = SystemClock.elapsedRealtime();
+        if (exemptAt == 0 || now - exemptAt > 30_000L) {
+            exemptAt = now;
+            try {
+                PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+                exempt = pm == null || pm.isIgnoringBatteryOptimizations(c.getPackageName());
+            } catch (RuntimeException e) {
+                exempt = true;
+            }
+        }
+        return exempt;
+    }
+
     /** The status's "fast" part: what a tablet needs to know (and what the phone's screen shows). */
     static synchronized JSONObject status(Context c) throws JSONException {
         JSONObject o = new JSONObject();
@@ -113,6 +135,7 @@ final class FastRelay {
         FastRelayCore k = core;
         boolean on = k != null && k.running();
         o.put("on", on);
+        o.put("exempt", exempt(c)); // false: Android may hold the relay back with the screen off; the tablet says so (FastRules) and where to fix it
         if (!problem.isEmpty()) {
             o.put("err", problem);
         }

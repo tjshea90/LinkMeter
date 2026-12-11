@@ -76,6 +76,21 @@ public final class FastRulesTest {
         // on wins over old knowledge of the phone: the VPN is up, so the relay answered just now
         FastRules.Card stale = FastRules.card(true, FastRules.ON, "", phone(true, false, true, "", Boolean.FALSE), "");
         eq(FastRules.GREEN, stale.tone, "on with an outdated phone status: still on (the relay itself answered)");
+        // the phone's battery limits (status "exempt"): said only when the phone says it is NOT exempt, and only while on
+        FastRules.Phone limited = phone(true, true, true, "", Boolean.TRUE);
+        limited.exempt = Boolean.FALSE;
+        FastRules.Card lim = FastRules.card(true, FastRules.ON, "", limited, "Now 23.4 Mbit/s down, 1.2 up.");
+        eq(FastRules.AMBER, lim.tone, "on, the phone limits LinkMeter's battery use: amber");
+        yes(lim.line.startsWith("Fast Wi-Fi is on") && lim.line.contains("1.2 up.") && lim.line.contains("Prepare phone"),
+                "on, limited: still says on, with the speed, and says where to fix it");
+        eq(FastRules.Action.NONE, lim.action, "on, limited: no button (Prepare phone is the Control tab's)");
+        limited.exempt = Boolean.TRUE;
+        eq(FastRules.GREEN, FastRules.card(true, FastRules.ON, "", limited, "").tone, "on, the phone is exempt: green");
+        limited.exempt = null;
+        eq(FastRules.GREEN, FastRules.card(true, FastRules.ON, "", limited, "").tone, "on, an older phone app that does not say: green, no false alarm");
+        limited.exempt = Boolean.FALSE;
+        yes(!FastRules.card(true, FastRules.WAITING, "", limited, "").line.contains("Prepare phone"), "limited is only mentioned while Fast Wi-Fi is on");
+        yes(!FastRules.card(false, FastRules.OFF, "", limited, "").line.contains("Prepare phone"), "and not when it is not wanted");
     }
 
     private static void blockers() {

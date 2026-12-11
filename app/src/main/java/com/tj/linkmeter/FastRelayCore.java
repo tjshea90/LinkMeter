@@ -143,7 +143,8 @@ final class FastRelayCore {
             ss.socket().setReuseAddress(true);
             // A stop followed at once by a start (the switch flicked, the service restarted) can find the old listener's port not yet let
             // go of: the old relay thread closes its sockets a moment after stop(). SO_REUSEADDR does not help against a socket still
-            // LISTENing on Linux, so the bind is tried a few times, 40 ms apart (the first try is the only one on every normal start).
+            // LISTENing on Linux, so the bind is tried a few times, 40 ms apart (the first try is the only one on every normal start). FastRelay.start
+            // holds the class lock meanwhile: status() and busy() wait at most about 200 ms, and only in that rare case.
             for (int tries = 0; ; tries++) {
                 try {
                     ss.bind(new InetSocketAddress(port), 64);
@@ -163,7 +164,7 @@ final class FastRelayCore {
             ss.configureBlocking(false);
             ss.register(sel, SelectionKey.OP_ACCEPT);
             u.socket().setReuseAddress(true);
-            u.bind(new InetSocketAddress(port));
+            u.bind(new InetSocketAddress(port)); // no retry needed: Linux lets two UDP sockets that both set SO_REUSEADDR share a port (tried)
             u.configureBlocking(false);
             udpKey = u.register(sel, SelectionKey.OP_READ);
         } catch (IOException | RuntimeException e) {

@@ -1,6 +1,8 @@
 package com.tj.linkmeter;
 
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
@@ -20,5 +22,13 @@ final class Pools {
             t.allowCoreThreadTimeOut(true);
         }
         return pool;
+    }
+
+    /**
+     * One worker thread that runs the jobs one at a time in the order they came, and ends after 30 idle seconds (the next job starts it again).
+     * What {@code Executors.newSingleThreadExecutor} does, except that that one returns a wrapper that {@link #napping} cannot reach into.
+     */
+    static ExecutorService single(ThreadFactory factory) {
+        return napping(new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<Runnable>(), factory));
     }
 }

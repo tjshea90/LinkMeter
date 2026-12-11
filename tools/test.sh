@@ -64,6 +64,10 @@ echo "== How many failed events the Fast Wi-Fi relay shrugs off before it stops 
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/ErrorBudget.java tools/test/ErrorBudgetTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.ErrorBudgetTest || fail=1
 
+echo "== The tablet's worker pools (Pools.single: one thread, jobs in order, the idle thread ends and the next job starts it again)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/Pools.java tools/test/PoolsTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.PoolsTest || fail=1
+
 echo "== Video bitrate on a weak link (BitrateGovernor: slow writes lower it quickly, calm seconds raise it slowly, within the chosen limit)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/BitrateGovernor.java tools/test/BitrateGovernorTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.BitrateGovernorTest || fail=1

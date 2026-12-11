@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
  * Tablet only: what the floating phone's small texting card knows and does (docs/FLOATING_PHONE.md). It asks the phone through the same
@@ -28,8 +27,8 @@ final class MiniTexts {
     private final Context ctx;
     private final Sink sink;
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private final ExecutorService net = Executors.newSingleThreadExecutor(r -> daemon(r, "linkmeter-minitexts"));
-    private final ExecutorService outbox = Executors.newSingleThreadExecutor(r -> daemon(r, "linkmeter-minitexts-send"));
+    private final ExecutorService net = Pools.single(r -> daemon(r, "linkmeter-minitexts"));
+    private final ExecutorService outbox = Pools.single(r -> daemon(r, "linkmeter-minitexts-send"));
 
     private static Thread daemon(Runnable r, String name) {
         Thread t = new Thread(r, name);
