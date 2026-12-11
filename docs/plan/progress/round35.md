@@ -40,3 +40,9 @@ Commit trailer: COMMIT_TRAILER="Co-Authored-By: Claude Opus 5.5 <noreply@anthrop
 - Gemini WF-1/Mica SS-3 WMM: I: ctl socket 0xB8, put (uploads) 0x00; rest unchanged.
 - SS-5 framer bypass: REJECT negligible. SS-7 Gemini: thread prio I (DISPLAY on video threads); PTS REJECT. SS-4 input size: REJECT (restart-loop risk).
 - SS-8/SS-13/SS-14 Mica: encoder shrink not propagated (touch mapping in app mode off by 4/3 when shrunk) -> I: LMSTREAM actual size + attempt + display try into X-Video/X-Size/X-Engine.
+
+## 2026-12-11 progress (after context summary)
+- DONE (uncommitted): ShellMain finger tool type + cached setDisplayId; ScreenEncoder repeat 100 ms, B-frames 0, LMSTREAM extended;
+  BuiltInVideo width/height/formatTry/displayTry + setupNote; MirrorSizing.java + tools/test/MirrorSizingTest.java (in test.sh, passes).
+- NOW: Screen.video wiring (st cap, actual size headers, setupNote, backoff ladder, screenrecord q 32 + sndbuf, LM-06, G6),
+  then ScreenTab/AppStream `&st=`, then build + test + NO_RELEASE checkpoint "round 35 step A".
