@@ -592,6 +592,10 @@ final class Screen {
                             first[0] = line;
                         } else if (first[0] == null && noise.length() < 300) {
                             noise.append(line).append(' '); // stray output before the verdict
+                        } else if (first[0] != null && line.startsWith("ERR")) {
+                            // a touch or key Android refused or that failed (round 35): counted for the Probe, it used to vanish here
+                            injectFailures++;
+                            injectLastErr = line.length() > 200 ? line.substring(0, 200) : line;
                         }
                         // keep reading so the helper never blocks on a full pipe
                     }
@@ -1177,12 +1181,18 @@ final class Screen {
     private static volatile BitrateGovernor lastGov;
     private static volatile boolean lastGovSmart;
 
+    /** Touches and keys the helper could not inject since LinkMeter started, and the last reason (see injectorReady). */
+    private static volatile int injectFailures;
+    private static volatile String injectLastErr = "";
+
     static String videoLog() {
+        String touch = "\nTouch helper: " + (injectFailures == 0 ? "no touch or key refused since LinkMeter started"
+                : injectFailures + " touches/keys refused or failed, the last: " + injectLastErr);
         BitrateGovernor g = lastGov;
         if (g == null) {
-            return "no built-in video since LinkMeter started";
+            return "no built-in video since LinkMeter started" + touch;
         }
-        return (lastGovSmart ? "Smart bitrate on: " : "Smart bitrate OFF (the rate stays at the choice): ") + g.summary();
+        return (lastGovSmart ? "Smart bitrate on: " : "Smart bitrate OFF (the rate stays at the choice): ") + g.summary() + touch;
     }
 
     /**

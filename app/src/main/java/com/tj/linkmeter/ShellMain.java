@@ -429,8 +429,13 @@ public final class ShellMain {
                     MotionEvent e = MotionEvent.obtain(down, now, action, 1, props, coords, 0, 0, 1f, 1f, 0, 0,
                             InputDevice.SOURCE_TOUCHSCREEN, 0);
                     stamp(e);
-                    inj.invoke(im, e, 0);
+                    Object took = inj.invoke(im, e, 0);
                     e.recycle();
+                    if (Boolean.FALSE.equals(took)) {
+                        // Android said no (round 35, audit Mica SS-16: this was never seen anywhere): the phone counts these for the Probe
+                        System.out.println("ERR refused: " + p[0] + " on display " + injDisplay);
+                        System.out.flush();
+                    }
                 }
             } catch (Throwable t) {
                 System.out.println("ERR " + unwrap(t));
