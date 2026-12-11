@@ -27,6 +27,7 @@ public final class PoolsTest {
         ExecutorService one = Pools.single(r -> {
             Thread t = new Thread(r, "pools-test");
             t.setDaemon(true);
+            t.setUncaughtExceptionHandler((th, e) -> { }); // the check below throws on purpose
             return t;
         });
         yes(one instanceof ThreadPoolExecutor, "single: a real thread pool (the idle-end setting can reach it)");
