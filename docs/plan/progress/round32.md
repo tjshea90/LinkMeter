@@ -10,4 +10,4 @@
 - Muse D3 ActivityVpn sinkWorker leak: TRUE (one thread per service instance, never shut down) -> Pools.single.
 
 ## Status
-- [ ] code  - [ ] tests  - [ ] build  - [ ] docs/HANDOFF  - [ ] checkpoint
+- [x] code  - [x] tests (34 new PowerOrder checks, FastRules more)  - [x] build  - [x] docs/HANDOFF  - [ ] closing checkpoint (running), then check CI + release, write note: commit

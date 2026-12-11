@@ -24,4 +24,4 @@ Both audits agree that round 30's changes landed correctly; what is left of them
 
 1. Run app, sleeping phone: open the picker, wait 1-2 seconds, press Cancel: the phone should end asleep (the Wake it was carrying out finishes first, then the Sleep). Repeat 5 times.
 2. Press "Run app" twice quickly: one picker, not two.
-3. Home > Fast Wi-Fi on, after the phone's battery limits are lifted ("Prepare phone"): green. With them on again (phone Settings > Apps > LinkMeter > Battery): the card turns amber and says so within a few seconds.
+3. Home > Fast Wi-Fi on, after the phone's battery limits are lifted ("Prepare phone"): green. With them on again (phone Settings > Apps > LinkMeter > Battery): the card turns amber and says so within about half a minute (the phone looks at most every 30 s; corrected in round 32).

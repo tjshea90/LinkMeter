@@ -721,6 +721,12 @@ location off.
   (text of some apps follows the phone's density, not the display's), `loc=1`: `PhoneLocation.set(true)`. Both written down in prefs `appsession` first and undone 5 s after the last app
   video (`Screen.serve` finally -> `AppSession.end`) and by `AppSession.recover` at the service start. `/screen/location[?on=1|0]` is the side bar's Location button. Tablet: `AppStream` (`locOn`, `locBtn`,
   Kalshi/Novig match on package + label), options in `AdvancedPanel`, prefs `appDens`, `appLocAuto`.
+- Wake / Sleep order on the phone (rounds 31-32, NOT RUN ON A DEVICE): `Screen.power` and `Screen.powerNow` carry out ONE Wake or Sleep at a time, the PIN included (`Screen.POWER`,
+  a `ReentrantLock`; after 20 s of waiting it goes ahead without the lock, so a stuck Shizuku call cannot use up the 16 request threads, and says so in the answer's `how`). Run app's
+  Wake and Sleep (`AppStream` -> `PhonePower.wake/sleep(RUN, pick)`) carry `o=<the tablet app's run token>&g=<AppStream.PICK_GEN>`; `PowerOrder` (pure, `PowerOrderTest`) drops a
+  Wake whose pick number is lower than that of a Sleep from the same run already carried out (a Cancel's Sleep that overtook the Wake on the way; the answer has `"skipped":true`).
+  Requests without both words (Screen tab buttons, Home, older tablet apps) are neither compared nor remembered; an older phone app ignores the words. The Probe's second block,
+  "the last Wakes and Sleeps, oldest first" (`Screen.powerLog`, last 8), shows when each came, where from, how long it waited for the one before, and what happened.
 
 ## Apps that stay on the phone's own screen (2026-12-09 twenty-sixth round, NOT RUN ON A DEVICE)
 
