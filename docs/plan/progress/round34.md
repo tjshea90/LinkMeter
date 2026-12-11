@@ -55,3 +55,5 @@ E18: SO_RCVBUF needs device; Speed label WRONG (already says mobile data); expor
 - Step C CI run 48860047309: success.
 - Step D (Activity Log): F-01 ActivityVpn calls startForeground at once on a START (stopForeground before an early stop); F-03 volatile wanted in both VPN services, FastVpn looks again after its probe; F-05 title rows written on their own thread, labels cached; F-06 ActivityStack on the steady clock (11 places), UDP through the slot's own buffer, channel closed when register fails; F-09 appFor keeps ConnectivityManager, the VPN address and uid labels (64, 10 min); F-12 buffered reads, one write per append, buffered trim. activity_e2e 17/17, ActivityRecordFileTest 15/15, ActivityLogTest 13/13, test.sh 30/30.
 - NEXT: docs/AUDIT_REVIEW_2026-12-11e.md, HANDOFF thirty-fourth round, closing checkpoint, CI, release.
+- Step D CI run 48860916930: success.
+- Verdict doc docs/AUDIT_REVIEW_2026-12-11e.md and HANDOFF thirty-fourth round written. Closing plain checkpoint next (the release).
