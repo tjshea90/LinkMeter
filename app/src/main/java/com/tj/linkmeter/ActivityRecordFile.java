@@ -1,5 +1,7 @@
 package com.tj.linkmeter;
 
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -44,7 +46,7 @@ final class ActivityRecordFile {
         if (!file.isFile()) {
             return out;
         }
-        try (InputStream in = new FileInputStream(file)) {
+        try (InputStream in = new BufferedInputStream(new FileInputStream(file), 8192)) { // records are small: one read per 8 KB, not two per record
             byte[] lenBuf = new byte[4];
             while (true) {
                 int got = readFully(in, lenBuf, 4);
@@ -77,10 +79,15 @@ final class ActivityRecordFile {
             }
             knownGoodLength = good;
         }
+        byte[] framed = new byte[4 + record.length]; // length and record in one write: one system call instead of two
+        framed[0] = (byte) (record.length >>> 24);
+        framed[1] = (byte) (record.length >>> 16);
+        framed[2] = (byte) (record.length >>> 8);
+        framed[3] = (byte) record.length;
+        System.arraycopy(record, 0, framed, 4, record.length);
         try (RandomAccessFile raf = new RandomAccessFile(file, "rw")) {
             raf.seek(knownGoodLength);
-            raf.write(new byte[]{(byte) (record.length >>> 24), (byte) (record.length >>> 16), (byte) (record.length >>> 8), (byte) record.length});
-            raf.write(record);
+            raf.write(framed);
         }
         knownGoodLength += 4L + record.length;
     }
@@ -91,7 +98,7 @@ final class ActivityRecordFile {
         if (!file.isFile()) {
             return 0;
         }
-        try (InputStream in = new FileInputStream(file)) {
+        try (InputStream in = new BufferedInputStream(new FileInputStream(file), 8192)) { // records are small: one read per 8 KB, not two per record
             long pos = 0;
             byte[] lenBuf = new byte[4];
             while (true) {
@@ -121,7 +128,7 @@ final class ActivityRecordFile {
         }
         File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
         long total = 0;
-        try (OutputStream out = new FileOutputStream(tmp)) {
+        try (OutputStream out = new BufferedOutputStream(new FileOutputStream(tmp), 64 * 1024)) {
             for (byte[] r : records) {
                 out.write(new byte[]{(byte) (r.length >>> 24), (byte) (r.length >>> 16), (byte) (r.length >>> 8), (byte) r.length});
                 out.write(r);

@@ -98,7 +98,8 @@ public class ActivityVpn extends VpnService {
     private AndroidTun tun;
     private SecretKey logKey;
     private ActivityLog log;
-    private boolean wanted;
+    /** Written on the service's thread; volatile because onDestroy (main thread) clears it too. */
+    private volatile boolean wanted;
 
     // ------------------------------------------------------------------------------------------- switching
 
@@ -155,7 +156,20 @@ public class ActivityVpn extends VpnService {
             });
             return START_NOT_STICKY;
         }
+        boolean asked = intent != null; // start(): startForegroundService, so Android wants startForeground within seconds, whatever follows
+        if (asked) {
+            // at once, as Fast Wi-Fi does: an early stop below that never called it made Android end the app ("did not then call
+            // Service.startForeground()"), e.g. the switch turned off again before this ran
+            if (state == State.ON) {
+                foreground("Activity Log is on", "LinkMeter is keeping this device's log.");
+            } else {
+                foreground("Activity Log is starting", "LinkMeter is setting up this device's log.");
+            }
+        }
         if (!Cfg.activityLogOn(this)) {
+            if (asked) {
+                stopForeground(true);
+            }
             stopSelf(); // switched off meanwhile (or never really wanted: a stray restart): no reason to run
             return START_NOT_STICKY;
         }
@@ -167,6 +181,9 @@ public class ActivityVpn extends VpnService {
         if (logKey == null) {
             // Android restarted this process without anyone supplying the password again: never guess at the key,
             // never run a VPN that cannot write anywhere. The card notices (needsKeyAgain) and offers to resume.
+            if (asked) {
+                stopForeground(true);
+            }
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -432,27 +449,56 @@ public class ActivityVpn extends VpnService {
      * Android cannot say (a system process, package visibility, or the lookup itself failing). */
     private String appFor(int localPort, int destIp, int destPort) {
         try {
-            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
-            InetSocketAddress local = new InetSocketAddress(InetAddress.getByName(Ip4.str(ActivityStack.VPN_ADDR)), localPort);
-            InetSocketAddress remote = new InetSocketAddress(InetAddress.getByName(Ip4.str(destIp)), destPort);
-            int uid = cm.getConnectionOwnerUid(OsConstants.IPPROTO_TCP, local, remote);
+            ConnectivityManager c = cm;
+            if (c == null) {
+                c = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+                cm = c;
+                vpnAddr = addr(ActivityStack.VPN_ADDR);
+            }
+            InetSocketAddress local = new InetSocketAddress(vpnAddr, localPort);
+            InetSocketAddress remote = new InetSocketAddress(addr(destIp), destPort);
+            int uid = c.getConnectionOwnerUid(OsConstants.IPPROTO_TCP, local, remote);
             if (uid < 0) {
                 return "";
+            }
+            long now = SystemClock.elapsedRealtime();
+            if (uidLabels.size() >= 64 || now - labelsAt > 10 * 60_000L) {
+                uidLabels.clear(); // small, and never old: an app updated or reinstalled under the same uid shows its new name soon
+                labelsAt = now;
+            }
+            String known = uidLabels.get(uid);
+            if (known != null) {
+                return known;
             }
             PackageManager pm = getPackageManager();
             String[] pkgs = pm.getPackagesForUid(uid);
             if (pkgs == null || pkgs.length == 0) {
                 return "";
             }
+            String label;
             try {
                 ApplicationInfo info = pm.getApplicationInfo(pkgs[0], 0);
-                return pm.getApplicationLabel(info).toString();
+                label = pm.getApplicationLabel(info).toString();
             } catch (PackageManager.NameNotFoundException e) {
                 return pkgs[0];
             }
+            uidLabels.put(uid, label);
+            return label;
         } catch (UnknownHostException | RuntimeException e) {
             return "";
         }
+    }
+
+    // The lookups above run for every connection on ports 80 and 443 (a page opens dozens): what does not change is kept. The sink's
+    // thread only.
+    private ConnectivityManager cm;
+    private InetAddress vpnAddr;
+    private final java.util.HashMap<Integer, String> uidLabels = new java.util.HashMap<>();
+    private long labelsAt;
+
+    /** The address of an int, without writing it out and parsing it again. */
+    private static InetAddress addr(int ip) throws UnknownHostException {
+        return InetAddress.getByAddress(new byte[] {(byte) (ip >>> 24), (byte) (ip >>> 16), (byte) (ip >>> 8), (byte) ip});
     }
 
     // ------------------------------------------------------------------------------------------- the notification

@@ -100,7 +100,8 @@ public class FastVpn extends VpnService {
     private ConnectivityManager.NetworkCallback callback;
     private volatile Network wifi;
     private volatile InetSocketAddress relay;
-    private boolean wanted;
+    /** Written on the service's thread; volatile because onDestroy (main thread) clears it, and a probe in progress looks again. */
+    private volatile boolean wanted;
     /** The gate is closed: the VPN is held down on purpose (service thread only). */
     private boolean paused;
     /** The VPN was up when the pause began: its coming back is worth a line in the history. */
@@ -366,6 +367,9 @@ public class FastVpn extends VpnService {
         }
         InetSocketAddress r = new InetSocketAddress(host, FastProto.PORT);
         String trouble = probe(n, r);
+        if (!wanted) {
+            return; // the service was destroyed during the probe (up to 6 s): no VPN for a service that is gone
+        }
         if (trouble != null) {
             waitAgain(trouble);
             return;

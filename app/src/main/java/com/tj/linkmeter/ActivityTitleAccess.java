@@ -8,7 +8,9 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
 
 /**
  * Both devices: the browser-reading half of the titles/URLs round (docs/plan/progress/network-activity-log.md "THE
@@ -45,6 +47,17 @@ public final class ActivityTitleAccess extends AccessibilityService {
     /** The last URL a row was written for, so the same page is not written again and again while it stays open; reset
      * once capture stops being wanted, so it starts fresh rather than skipping the first page seen when it resumes. */
     private String lastUrl = "";
+
+    /** Apps' labels by package (main thread only): the service hears only a short list of browsers, so this stays small. */
+    private final HashMap<String, String> labels = new HashMap<>();
+
+    /** The row is sealed and written off the main thread (the log's file work, and now and then its trim of a 2 MB file, used to run
+     * here, in the middle of the user's navigation); one at a time, in order. Its thread ends after 30 idle seconds (Pools.single). */
+    private static final ExecutorService WRITER = Pools.single(r -> {
+        Thread t = new Thread(r, "activity-titles");
+        t.setDaemon(true);
+        return t;
+    });
 
     @Override
     protected void onServiceConnected() {
@@ -86,11 +99,14 @@ public final class ActivityTitleAccess extends AccessibilityService {
         }
         lastUrl = url;
         String title = BrowserPageInfo.titleFromEventText(textOf(event));
-        try {
-            log.append(new ActivityEntry(System.currentTimeMillis(), 0, labelFor(pkg.toString()), host, title, url));
-        } catch (IOException e) {
-            // a write failure is a missed row, never a reason to do anything else (same rule ActivityVpn's own sink follows)
-        }
+        final ActivityEntry row = new ActivityEntry(System.currentTimeMillis(), 0, labelFor(pkg.toString()), host, title, url);
+        WRITER.execute(() -> {
+            try {
+                log.append(row);
+            } catch (IOException | RuntimeException e) {
+                // a write failure is a missed row, never a reason to do anything else (same rule ActivityVpn's own sink follows)
+            }
+        });
     }
 
     @Override
@@ -109,13 +125,23 @@ public final class ActivityTitleAccess extends AccessibilityService {
     /** The installed app's own label for a package name ("Chrome" rather than "com.android.chrome"), or the package
      * name itself if Android cannot say (uninstalled between the event and this lookup, or similar). */
     private String labelFor(String pkg) {
+        String known = labels.get(pkg);
+        if (known != null) {
+            return known;
+        }
+        String label;
         try {
             PackageManager pm = getPackageManager();
             ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
-            return pm.getApplicationLabel(info).toString();
+            label = pm.getApplicationLabel(info).toString();
         } catch (PackageManager.NameNotFoundException e) {
-            return pkg;
+            return pkg; // not kept: it may be installed a moment later
         }
+        if (labels.size() >= 32) {
+            labels.clear();
+        }
+        labels.put(pkg, label);
+        return label;
     }
 
     /** Wraps a real {@code AccessibilityNodeInfo} tree so {@link BrowserPageInfo}'s own logic — tested in

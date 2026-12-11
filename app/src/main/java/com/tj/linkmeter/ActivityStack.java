@@ -227,12 +227,21 @@ final class ActivityStack {
         }
     }
 
+    /**
+     * Milliseconds on a clock that a change of the device's time cannot move (as TunStack's): every timer, deadline and idle check here is
+     * on it. On the wall clock, the network time a tablet gets just after it joins a Wi-Fi (a jump of minutes or hours) fired every timer
+     * at once and dropped connections, or froze them when it went back.
+     */
+    private static long mono() {
+        return System.nanoTime() / 1_000_000L;
+    }
+
     // ------------------------------------------------------------------------------------------- the engine thread
 
     private void runLoop() {
         try {
             while (running) {
-                long now = System.currentTimeMillis();
+                long now = mono();
                 long wait = nextTimer == Long.MAX_VALUE ? 0 : Math.max(1, nextTimer - now);
                 if (!udpFlows.isEmpty() && (wait == 0 || wait > UDP_SWEEP_MS)) {
                     wait = UDP_SWEEP_MS;
@@ -260,7 +269,7 @@ final class ActivityStack {
                         udpEvent((UdpFlow) a, k);
                     }
                 }
-                now = System.currentTimeMillis();
+                now = mono();
                 timers(now);
                 sweepUdp(now);
                 flushAcks();
@@ -305,7 +314,7 @@ final class ActivityStack {
         if (p.proto == Ip4.TCP) {
             tcp(p, slotBB[slot]);
         } else if (p.proto == Ip4.UDP) {
-            udp(p);
+            udp(p, slotBB[slot]);
         } else {
             dropped++; // ping and the rest: not carried
         }
@@ -392,7 +401,7 @@ final class ActivityStack {
             }
             return;
         }
-        c.lastSeen = System.currentTimeMillis();
+        c.lastSeen = mono();
         if ((p.flags & Ip4.RST) != 0) {
             abort(c, false); // the app gave up: the destination side goes too
             return;
@@ -449,7 +458,7 @@ final class ActivityStack {
         c.iss = random.nextInt();
         c.sndUna = c.iss;
         c.sndNxt = c.iss;
-        c.lastSeen = System.currentTimeMillis();
+        c.lastSeen = mono();
         if (ActivityCaptureRules.capturedPort(p.dport)) {
             c.sniffBuf = new byte[ActivityCaptureRules.MAX_SNIFF_BYTES];
         } else {
@@ -534,7 +543,7 @@ final class ActivityStack {
             c.rto = RTO_MIN;
             c.retries = 0;
         }
-        timer(c, T_SYNACK, System.currentTimeMillis() + c.rto);
+        timer(c, T_SYNACK, mono() + c.rto);
     }
 
     /** The app acknowledged data (and tells its window). */
@@ -560,7 +569,7 @@ final class ActivityStack {
             if (c.sndUna == c.sndNxt) {
                 timer(c, T_IDLE, c.lastSeen + IDLE_MS);
             } else {
-                timer(c, T_RTX, System.currentTimeMillis() + c.rto);
+                timer(c, T_RTX, mono() + c.rto);
             }
             interest(c); // room in down again: read from the destination again
         } else if (a == c.sndUna) {
@@ -572,7 +581,7 @@ final class ActivityStack {
                 }
             }
             if (c.appWnd > 0 && c.timerKind == T_PERSIST) {
-                timer(c, c.sndNxt == c.sndUna ? T_IDLE : T_RTX, System.currentTimeMillis() + c.rto);
+                timer(c, c.sndNxt == c.sndUna ? T_IDLE : T_RTX, mono() + c.rto);
             }
         }
     }
@@ -691,7 +700,7 @@ final class ActivityStack {
             int left = c.appWnd - inFlight;
             if (left <= 0) {
                 if (c.appWnd == 0 && inFlight == 0 && c.timerKind != T_PERSIST) {
-                    timer(c, T_PERSIST, System.currentTimeMillis() + c.rto);
+                    timer(c, T_PERSIST, mono() + c.rto);
                 }
                 break;
             }
@@ -710,7 +719,7 @@ final class ActivityStack {
             inFlight += 1;
         }
         if (inFlight > 0 && c.timerKind != T_RTX && c.timerKind != T_PERSIST) {
-            timer(c, T_RTX, System.currentTimeMillis() + c.rto);
+            timer(c, T_RTX, mono() + c.rto);
         }
     }
 
@@ -1017,7 +1026,7 @@ final class ActivityStack {
     /** A datagram from the app: open a direct, protected socket to its destination the first time this (sport, dst, dport)
      * is seen, then just relay — not sniffed, not logged (out of scope for this round; see the design notes), but never
      * silently dropped either, since that would break DNS and anything else over UDP. */
-    private void udp(Ip4.Pkt p) {
+    private void udp(Ip4.Pkt p, ByteBuffer bb) {
         long id = id(p.sport, p.dst, p.dport);
         UdpFlow f = udpFlows.get(id);
         if (f == null) {
@@ -1026,20 +1035,28 @@ final class ActivityStack {
                 return;
             }
             UdpFlow nf = new UdpFlow(id, p.sport, p.dst, p.dport);
+            DatagramChannel ch = null;
             try {
-                DatagramChannel ch = link.udp(p.dst, p.dport); // already told to connect
+                ch = link.udp(p.dst, p.dport); // already told to connect
                 nf.ch = ch;
                 nf.sk = ch.register(selector, SelectionKey.OP_READ, nf);
             } catch (IOException | RuntimeException e) {
                 dropped++;
+                if (ch != null) {
+                    try {
+                        ch.close(); // opened but not registered: nothing else would ever close it
+                    } catch (IOException ignored) {
+                        // closed
+                    }
+                }
                 return;
             }
             udpFlows.put(id, nf);
             f = nf;
         }
-        f.lastSeen = System.currentTimeMillis();
+        f.lastSeen = mono();
         try {
-            ByteBuffer bb = ByteBuffer.wrap(p.b, p.data, p.dataLen);
+            bb.limit(p.data + p.dataLen).position(p.data); // the packet's own slot buffer: no new wrapper per datagram
             f.ch.write(bb);
             udpUp += p.dataLen;
         } catch (IOException | RuntimeException e) {
@@ -1064,7 +1081,7 @@ final class ActivityStack {
                 System.arraycopy(udpIn.array(), 0, out, Ip4.UDP_HDR, n);
                 write(Ip4.udp(out, f.dst, f.dport, VPN_ADDR, f.sport, n));
                 udpDown += n;
-                f.lastSeen = System.currentTimeMillis();
+                f.lastSeen = mono();
             }
         } catch (IOException e) {
             closeUdpFlow(f);
