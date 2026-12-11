@@ -315,23 +315,29 @@ final class VideoStream {
             why = "The video stopped: " + e.getMessage();
         } finally {
             run = false;
+            Client.Stream s = st;
+            if (s != null) {
+                s.close();
+            }
+            // The drain thread first (it ends within one 20 ms wait once run is false), then the decoder: stopped and released under a
+            // dequeue still running, the decoder failed that call, and every ended stream went through an exception on the way out.
+            if (drain != null) {
+                try {
+                    drain.join(300);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             if (codec != null) {
                 try {
                     codec.stop();
                 } catch (RuntimeException ignored) {
                     // already stopped
                 }
-                codec.release();
-            }
-            Client.Stream s = st;
-            if (s != null) {
-                s.close();
-            }
-            if (drain != null) {
                 try {
-                    drain.join(500);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
+                    codec.release();
+                } catch (RuntimeException ignored) {
+                    // released
                 }
             }
         }

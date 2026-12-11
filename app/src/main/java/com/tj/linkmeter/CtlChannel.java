@@ -67,7 +67,7 @@ final class CtlChannel {
             out.write((line + "\n").getBytes(StandardCharsets.US_ASCII));
             out.flush();
         } catch (IOException e) {
-            dead = true;
+            close(); // dead: its thread and its socket go now (it used to wait for its owner to notice, which some never did)
         }
     }
 
@@ -76,7 +76,11 @@ final class CtlChannel {
         if (dead) {
             return;
         }
-        ex.execute(() -> write(line));
+        try {
+            ex.execute(() -> write(line));
+        } catch (java.util.concurrent.RejectedExecutionException closed) {
+            // closed a moment ago, on another thread: the line is lost with the channel, as it would have been
+        }
     }
 
     void close() {

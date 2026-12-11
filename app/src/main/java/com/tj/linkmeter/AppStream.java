@@ -93,7 +93,10 @@ final class AppStream {
     private int damagedCount;
     private int gen;
     private VideoStream video;
+    /** The touch line (UI thread only, like ctlTrying and ctlFailedAt): set only on the UI thread, so a replaced one is always closed. */
     private CtlChannel ctl;
+    private boolean ctlTrying;
+    private long ctlFailedAt;
     private String engine = "";
 
     /** The Screen tab stops its own video while an app is shown (two streams would only cost both batteries) and starts it again after. */
@@ -435,10 +438,8 @@ final class AppStream {
             return;
         }
         started = true;
-        startVideo();
+        startVideo(); // (posts the sign of life, see BEAT_MS)
         connectCtl();
-        act.ui.removeCallbacks(beat);
-        act.ui.postDelayed(beat, BEAT_MS);
     }
 
     /**
@@ -593,6 +594,10 @@ final class AppStream {
                     }
                 });
         video.start();
+        // the sign of life goes with every picture started, a reconnect's too: stopVideo() above takes it away, and it used to be put
+        // back only by the first start, so after one reconnect the phone heard nothing and ended the picture a few minutes later
+        act.ui.removeCallbacks(beat);
+        act.ui.postDelayed(beat, BEAT_MS);
     }
 
     private void ended(int g, String why) {
@@ -681,26 +686,52 @@ final class AppStream {
         }
     }
 
+    /**
+     * One try at a time, as the Screen tab does it: each tap used to start its own try while none had answered yet, and every channel
+     * but the last was left open (each with its own thread, kept alive by its once-a-minute line, and a touch line on the phone).
+     */
     private void connectCtl() {
-        final String host = Net.phoneHost(act);
-        if (host.isEmpty() || !open) {
+        if ((ctl != null && !ctl.isDead()) || ctlTrying || !open) {
             return;
         }
+        if (android.os.SystemClock.elapsedRealtime() - ctlFailedAt < 5000) {
+            return; // it just failed: no new try (and no new message) for every tap
+        }
+        final String host = Net.phoneHost(act);
+        if (host.isEmpty()) {
+            return;
+        }
+        ctlTrying = true;
+        final boolean forApp = !real; // ?app=1 sends touches to the app's own display; an app on the phone's screen is touched as in the Screen tab
         new Thread(() -> {
+            CtlChannel n = null;
+            String err = "";
             try {
-                CtlChannel old = ctl;
-                if (old != null && !old.isDead()) {
-                    return;
-                }
-                CtlChannel n = CtlChannel.open(host, Cfg.token(act), !real); // ?app=1 sends touches to the app's own display; an app on the phone's screen is touched as in the Screen tab
-                if (!open) {
-                    n.close();
-                    return;
-                }
-                ctl = n;
+                n = CtlChannel.open(host, Cfg.token(act), forApp);
             } catch (IOException e) {
-                act.ui.post(() -> Toast.makeText(act, "Touch is not available: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                err = String.valueOf(e.getMessage());
             }
+            final CtlChannel fc = n;
+            final String fe = err;
+            act.ui.post(() -> {
+                ctlTrying = false;
+                if (!open || paused) {
+                    if (fc != null) {
+                        fc.close(); // closed or paused meanwhile: the next start connects again
+                    }
+                    return;
+                }
+                if (fc == null) {
+                    ctlFailedAt = android.os.SystemClock.elapsedRealtime();
+                    Toast.makeText(act, "Touch is not available: " + fe, Toast.LENGTH_LONG).show();
+                    return;
+                }
+                CtlChannel old = ctl;
+                ctl = fc;
+                if (old != null && old != fc) {
+                    old.close(); // the dead one this replaces
+                }
+            });
         }, "linkmeter-app-ctl").start();
     }
 
@@ -906,7 +937,10 @@ final class AppStream {
      */
     private void sleepPhoneWhileAway() {
         if (wokeIt && prefs.sleepOnLeave()) {
-            Call.runOverHotspot(act, "POST", PhonePower.sleep(RUN, PICK_GEN.get()), 15000, (ok, text, json) -> {
+            // a number of its own, like every other Sleep (end, sleepIfWoken): with the number of the Wake before it, the phone could
+            // not tell that this Sleep came after that Wake (PowerOrder compares "lower than")
+            int g = PICK_GEN.incrementAndGet();
+            Call.runOverHotspot(act, "POST", PhonePower.sleep(RUN, g), 15000, (ok, text, json) -> {
                 // nothing to show
             });
         }

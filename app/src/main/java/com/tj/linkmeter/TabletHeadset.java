@@ -96,10 +96,24 @@ final class TabletHeadset {
     private final BluetoothProfile.ServiceListener proxyListener = new BluetoothProfile.ServiceListener() {
         @Override
         public void onServiceConnected(int profile, BluetoothProfile proxy) {
-            if (profile == BluetoothProfile.HEADSET) {
-                hfp = (BluetoothHeadset) proxy;
-            } else if (profile == BluetoothProfile.A2DP) {
-                a2dp = (BluetoothA2dp) proxy;
+            // as HeadsetLink does it: a proxy that answers after the last screen let go is closed (nobody else would), and one that
+            // replaces an older answer for the same profile (let go and asked again within one connection time) closes the older one
+            synchronized (TabletHeadset.this) {
+                if (!registered) {
+                    closeProxy(profile, proxy);
+                    return;
+                }
+                BluetoothProfile old = null;
+                if (profile == BluetoothProfile.HEADSET) {
+                    old = hfp;
+                    hfp = (BluetoothHeadset) proxy;
+                } else if (profile == BluetoothProfile.A2DP) {
+                    old = a2dp;
+                    a2dp = (BluetoothA2dp) proxy;
+                }
+                if (old != null && old != proxy) {
+                    closeProxy(profile, old);
+                }
             }
             tell();
         }
@@ -128,6 +142,17 @@ final class TabletHeadset {
         }
     };
 
+    private void closeProxy(int profile, BluetoothProfile proxy) {
+        try {
+            BluetoothAdapter a = adapter();
+            if (a != null) {
+                a.closeProfileProxy(profile, proxy);
+            }
+        } catch (RuntimeException ignored) {
+            // the proxy ends with the process anyway
+        }
+    }
+
     private void tell() {
         ui.post(() -> {
             for (Runnable r : listeners) {
@@ -154,13 +179,33 @@ final class TabletHeadset {
         f.addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED);
         f.addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED);
         f.addAction(HeadsetLink.ACTION_BATTERY);
+        boolean receiving = false;
         try {
             app.registerReceiver(receiver, f);
+            receiving = true;
+            registered = true; // before the proxies are asked for: an answer can come at once, and is kept only while registered
             a.getProfileProxy(app, proxyListener, BluetoothProfile.HEADSET);
             a.getProfileProxy(app, proxyListener, BluetoothProfile.A2DP);
-            registered = true;
         } catch (RuntimeException e) {
-            // no Bluetooth permission after all: the screens say so
+            // no Bluetooth permission after all: the screens say so. Nothing half done stays (the next screen tries again from the start).
+            registered = false;
+            if (receiving) {
+                try {
+                    app.unregisterReceiver(receiver);
+                } catch (RuntimeException ignored) {
+                    // not registered
+                }
+            }
+            BluetoothProfile h = hfp;
+            BluetoothProfile d = a2dp;
+            hfp = null;
+            a2dp = null;
+            if (h != null) {
+                closeProxy(BluetoothProfile.HEADSET, h);
+            }
+            if (d != null) {
+                closeProxy(BluetoothProfile.A2DP, d);
+            }
         }
     }
 
