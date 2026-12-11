@@ -46,3 +46,8 @@ Commit trailer: COMMIT_TRAILER="Co-Authored-By: Claude Opus 5.5 <noreply@anthrop
   BuiltInVideo width/height/formatTry/displayTry + setupNote; MirrorSizing.java + tools/test/MirrorSizingTest.java (in test.sh, passes).
 - NOW: Screen.video wiring (st cap, actual size headers, setupNote, backoff ladder, screenrecord q 32 + sndbuf, LM-06, G6),
   then ScreenTab/AppStream `&st=`, then build + test + NO_RELEASE checkpoint "round 35 step A".
+
+## 2026-12-11 closing
+- Steps A (a13337e), B (2bad4f4), C (cc6281b) built green (runs 268-270), merged into main. Closing checkpoint ea6ce3b pushed
+  (publishes the release); verdict doc docs/AUDIT_REVIEW_2026-12-11f.md; HANDOFF RESUME HERE updated.
+- NEXT if cut off: check the CI run of ea6ce3b and that a release v0.2.N exists; then a `note:` commit with the number in HANDOFF.
