@@ -198,7 +198,8 @@ final class FastCard {
         long now = SystemClock.elapsedRealtime();
         if (lastDown >= 0) {
             String s = FastRules.speed(d - lastDown, u - lastUp, now - lastAt);
-            speed = s + " " + FastRules.size(d + u) + " so far, " + e.open + (e.open == 1 ? " connection." : " connections.");
+            speed = s + " " + FastRules.size(d + u) + " so far, " + e.open + (e.open == 1 ? " connection." : " connections.")
+                    + (e.failed > 0 ? " " + e.failed + " reset after an error." : "");
         }
         lastDown = d;
         lastUp = u;

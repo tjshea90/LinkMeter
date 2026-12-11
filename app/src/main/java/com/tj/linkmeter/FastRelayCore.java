@@ -120,6 +120,8 @@ final class FastRelayCore {
     volatile long denied;
     /** Events that threw and were isolated (one connection closed, the relay kept going): should stay 0. */
     volatile int failed;
+    /** Answers from the internet too big for the tablet's interface (it would drop them): dropped here, before they cross the Wi-Fi. */
+    volatile long big;
     volatile long lastTabletAt;
     volatile String lastTablet = "";
 
@@ -591,14 +593,34 @@ final class FastRelayCore {
         pairs = pairCount;
     }
 
+    /**
+     * One failure outside a key event (a deadline, a DNS answer, the idle sweep), isolated like the key events in run(): the one thing
+     * that failed is dropped and the relay goes on; a burst of failures stops it as before.
+     */
+    private void isolated(RuntimeException e) {
+        if (!errors.allow(mono())) {
+            throw e;
+        }
+        failed++;
+    }
+
     private void deadlines(long now) {
         for (int i = pending.size() - 1; i >= 0; i--) {
+            if (i >= pending.size()) {
+                continue; // (an isolated failure may have taken more than one)
+            }
             Pair p = pending.get(i);
             if (now >= p.deadline) {
-                if (p.state == HELLO) {
-                    drop(p); // said nothing in time
-                } else {
-                    fail(p, FastProto.UNREACHABLE);
+                try {
+                    if (p.state == HELLO) {
+                        drop(p); // said nothing in time
+                    } else {
+                        fail(p, FastProto.UNREACHABLE);
+                    }
+                } catch (RuntimeException e) {
+                    isolated(e);
+                    pending.remove(p); // never looked at again, whatever state it was left in
+                    finish(p, true);
                 }
             }
         }
@@ -735,6 +757,10 @@ final class FastRelayCore {
                 continue;
             }
             int len = dgram.position() - FastProto.DOWN_HDR;
+            if (len > FastProto.MTU - Ip4.UDP_HDR) {
+                big++; // the tablet's 10,000-byte interface cannot carry it and drops it (TunStack.udpReadable): not worth the air time
+                continue;
+            }
             dgram.flip();
             dgram.get(dgramArr, 0, dgram.limit());
             FastProto.downHeader(dgramArr, 0, f.flow, dialer.back(Ip4.i32(ra.getAddress(), 0)), ((InetSocketAddress) from).getPort());
@@ -770,26 +796,44 @@ final class FastRelayCore {
     private void dnsReplies() {
         Object[] r;
         while ((r = dnsDone.poll()) != null) {
-            byte[] reply = (byte[]) r[0];
-            if (reply == null || reply.length + FastProto.DOWN_HDR > dgramArr.length) {
-                continue;
-            }
-            FastProto.downHeader(dgramArr, 0, (Integer) r[2], 0, 53);
-            System.arraycopy(reply, 0, dgramArr, FastProto.DOWN_HDR, reply.length);
-            traffic(); // before the count, like every other byte (a late answer must not race the CPU going to sleep)
-            bytesDown += reply.length;
             try {
-                udp.send(ByteBuffer.wrap(dgramArr, 0, FastProto.DOWN_HDR + reply.length), (SocketAddress) r[1]);
-            } catch (IOException ignored) {
-                // lost: the tablet asks again
+                dnsReply(r);
+            } catch (RuntimeException e) {
+                isolated(e); // that answer is lost: the tablet asks again
             }
+        }
+    }
+
+    private void dnsReply(Object[] r) {
+        byte[] reply = (byte[]) r[0];
+        if (reply == null) {
+            return;
+        }
+        if (reply.length > FastProto.MTU - Ip4.UDP_HDR) {
+            big++; // too big for the tablet's interface (it would drop it); its resolver asks again over TCP or another way
+            return;
+        }
+        FastProto.downHeader(dgramArr, 0, (Integer) r[2], 0, 53);
+        System.arraycopy(reply, 0, dgramArr, FastProto.DOWN_HDR, reply.length);
+        traffic(); // before the count, like every other byte (a late answer must not race the CPU going to sleep)
+        bytesDown += reply.length;
+        try {
+            udp.send(ByteBuffer.wrap(dgramArr, 0, FastProto.DOWN_HDR + reply.length), (SocketAddress) r[1]);
+        } catch (IOException ignored) {
+            // lost: the tablet asks again
         }
     }
 
     private void sweepFlows(long now) {
         for (Flow f : new ArrayList<>(flows.values())) {
             if (now - f.last >= FLOW_IDLE_MS) {
-                closeFlow(f);
+                try {
+                    closeFlow(f);
+                } catch (RuntimeException e) {
+                    isolated(e);
+                    flows.remove(f.id); // gone from the map at least: never swept again
+                    flowCount = flows.size();
+                }
             }
         }
         nextFlowSweep = flows.isEmpty() ? Long.MAX_VALUE : now + FLOW_IDLE_MS / 4;

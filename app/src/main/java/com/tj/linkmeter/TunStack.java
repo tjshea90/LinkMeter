@@ -136,6 +136,9 @@ final class TunStack {
     private InetSocketAddress udpTo;
     private long nextTimer = Long.MAX_VALUE;
     private long allocated;
+    /** A connection was left without OP_READ because the budget had no room to grow its ring: the next close looks at every connection again. */
+    private boolean starved;
+    private final ErrorBudget errors = new ErrorBudget(20, 10_000L);
     private int relayFails;
     private boolean inTrouble;
     private Thread reader;
@@ -152,6 +155,8 @@ final class TunStack {
     volatile long dropped;
     /** How many connections were answered to the app before the phone had reached the server (known servers only). */
     volatile long earlyOpened;
+    /** Events that threw and were isolated (that one connection reset, the engine kept going): should stay 0. */
+    volatile long failed;
 
     TunStack(Tun tun, Link link, Events events, byte[] key) throws IOException {
         this.tun = tun;
@@ -299,13 +304,15 @@ final class TunStack {
                 while (it.hasNext()) {
                     SelectionKey k = it.next();
                     it.remove();
-                    if (k == udpKey) {
-                        udpReadable();
-                    } else {
-                        Object a = k.attachment();
-                        if (a instanceof Conn) {
+                    Object a = k.attachment();
+                    try {
+                        if (k == udpKey) {
+                            udpReadable();
+                        } else if (a instanceof Conn) {
                             event((Conn) a, k);
                         }
+                    } catch (RuntimeException e) {
+                        isolate(e, a instanceof Conn ? (Conn) a : null);
                     }
                 }
                 timers(mono());
@@ -314,7 +321,8 @@ final class TunStack {
         } catch (IOException | ClosedSelectorException e) {
             // the selector broke: stop
         } catch (RuntimeException e) {
-            // a bug must not leave the tablet without internet and without a word: stop, the service sees it and says so
+            // a bug that keeps coming back (see isolate) must not leave the tablet without internet and without a word: stop, the service sees
+            // it and says so
         } finally {
             running = false;
             closeAll();
@@ -324,12 +332,33 @@ final class TunStack {
         }
     }
 
+    /**
+     * One bug in ONE connection must not end the internet of the tablet's other connections (the phone's relay does the same, see
+     * {@link ErrorBudget}): that connection gets a reset (so it cannot throw again) and the rest go on. Only a burst of failures, many in
+     * a few seconds, stops the engine as before, so a loop that throws every time cannot spin the tablet's CPU.
+     */
+    private void isolate(RuntimeException e, Conn c) {
+        if (!errors.allow(mono())) {
+            throw e;
+        }
+        failed++;
+        if (c != null) {
+            abort(c, true);
+        }
+    }
+
     private void drainInbox() {
         int h = inHead;
         int t = inTail;
         while (h != t) {
             int s = h % SLOTS;
-            packet(s, slots[s], slotLen[s]);
+            try {
+                packet(s, slots[s], slotLen[s]);
+            } catch (RuntimeException e) {
+                // the parsed header is still in pkt: the connection it belongs to is the one reset
+                Ip4.Pkt p = pkt;
+                isolate(e, p.proto == Ip4.TCP ? conns.get(id(p.sport, p.dst, p.dport)) : null);
+            }
             h++;
             inHead = h;
             if (h == t) {
@@ -923,6 +952,12 @@ final class TunStack {
         open = conns.size();
         c.timerKind = T_NONE;
         c.timerAt = 0;
+        if (starved) {
+            starved = false; // the budget has room again: a connection that waited for it reads again (interest() sets it anew if not)
+            for (Conn o : conns.values()) {
+                interest(o);
+            }
+        }
     }
 
     private void closeQuietly(Conn c) {
@@ -944,8 +979,12 @@ final class TunStack {
             return; // (the hello of a connection answered early is written first, whatever else waits)
         }
         int ops = 0;
-        if (!c.relayEof && c.down.room() > 0) {
-            ops |= SelectionKey.OP_READ;
+        if (!c.relayEof) {
+            if (canFill(c.down)) {
+                ops |= SelectionKey.OP_READ;
+            } else if (c.down.room() > 0) {
+                starved = true; // the budget for all connections is used up: no OP_READ (it would fire at once, every turn, and spin the CPU)
+            }
         }
         if (c.up.size() > 0 && !c.upShut) {
             ops |= SelectionKey.OP_WRITE;
@@ -953,6 +992,14 @@ final class TunStack {
         if (c.sk.interestOps() != ops) {
             c.sk.interestOps(ops);
         }
+    }
+
+    /** Could readDown() put bytes in this ring now: room under its maximum, and space in its array or in the budget to grow it. */
+    private boolean canFill(Ring r) {
+        if (r.room() <= 0) {
+            return false;
+        }
+        return r.capacity() > r.size() || allocated + r.growthFor(r.size() + 1) <= BUDGET;
     }
 
     /** May this ring grow? Only within the budget for all connections together. */
@@ -991,7 +1038,11 @@ final class TunStack {
             Conn c = ackList.get(i);
             c.inAckList = false;
             if (c.ackNow && c.state != CLOSED) {
-                sendAck(c);
+                try {
+                    sendAck(c);
+                } catch (RuntimeException e) {
+                    isolate(e, c);
+                }
             }
         }
         ackList.clear();
@@ -1069,7 +1120,11 @@ final class TunStack {
         if (due != null) {
             for (Conn c : due) {
                 if (c.state != CLOSED) {
-                    fire(c, now);
+                    try {
+                        fire(c, now);
+                    } catch (RuntimeException e) {
+                        isolate(e, c);
+                    }
                 }
             }
         }

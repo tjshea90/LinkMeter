@@ -32,7 +32,7 @@ E3 PARTLY -> I: isolate deadlines/dnsReplies/sweep; busy lock = ms, left; failed
 E4 TRUE -> I: clear LOCKS/SOCKETS in releaseAll + doomed
 E5 PARTLY (bind all = by design) -> I: head deadline, refuseBusy cap, accept backoff
 E6 TRUE narrow -> I: recheck overtaken before unlock (re-sleep)
-E7 TRUE mechanism, self-limited by windows -> I: cap drain at 64/pass (check fast_e2e speed)
+E7 PARTLY, needs a device: mechanism true but self-limited (ACKs only go after the drain, so each TCP connection can push one window); a 64/pass cap measured 1513 vs 1572 Mbit/s upload (5 runs each, noise +-15%) -> NOT changed (speed first)
 E8 REJECT (= B4/A2-4, rejected rounds 29/30, no new evidence)
 E9 REJECT (micro, relay hot path)
 E10 TRUE -> I: pause group on service stop (async), keep Cfg
@@ -40,3 +40,11 @@ E11 TRUE -> I: per-subsystem try/catch + journal note
 E12 REJECT (cap could slow pages; mismatched reply not possible from DnsResolver)
 E13 TRUE tiny -> I: drop > MTU-28 at relay, count
 E14 PARTLY (poll stops in onPause already) -> I: cache isWifiApEnabled Method only
+E15 REJECT (= D2b, round 32 verdict stands)
+E16 WRONG/PARTLY: caps <=571 kbit/s are not presets (min 800); degraded steady state already gets 20 s keyframes; screenrecord takes no keyframe asks; encoder repeats a frame every 0.5 s so takeKeyframe is polled -> no change
+E17 PARTLY -> I: PICK_GEN++ in sleepPhoneWhileAway; resume-wake token REJECT (Sleep sent before the tap, phone orders by arrival)
+E18: SO_RCVBUF needs device; Speed label WRONG (already says mobile data); exported receivers REJECT (Bluetooth uid needs EXPORTED); Blackout consume REJECT (font_scale recreation); pair check-and-close -> I synchronized; HeadsetMicService REJECT (API 29 SCO path); boxing/CallWatch no change
+
+## Done
+- Step A (Fast Wi-Fi): E1 canFill + starved re-arm in close; E2 per-key/per-packet/timer/ack isolation (ErrorBudget 20/10 s, engine.failed, shown on the Fast card when > 0); E3 relay deadlines/dns/sweep isolated; E13 relay drops UDP answers > 9972 bytes (status "big"); FastE2E checks engine.failed == 0 and relay.failed == 0 (30 checks). fast_e2e: 30/30, speeds same as baseline within noise. tools/test.sh 30/30.
+- NOTE: local Gradle cannot build here (dl.google.com refused by the sandbox network policy) -> CI is the compile check; check every NO_RELEASE run.

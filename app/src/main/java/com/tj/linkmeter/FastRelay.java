@@ -156,6 +156,9 @@ final class FastRelay {
             if (k.failed > 0) {
                 o.put("failed", k.failed); // connections the relay gave up on after an unexpected error (see FastRelayCore's error budget)
             }
+            if (k.big > 0) {
+                o.put("big", k.big); // UDP answers too big for the tablet's interface, dropped on the phone
+            }
             if (k.lastTabletAt > 0) {
                 o.put("seen", Math.max(0, System.currentTimeMillis() - k.lastTabletAt));
             }

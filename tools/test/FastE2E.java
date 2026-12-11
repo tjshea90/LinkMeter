@@ -174,6 +174,8 @@ public final class FastE2E {
             Thread.sleep(1500);
             yes(engine.open == 0, "the engine holds no connection afterwards (" + engine.open + ")");
             yes(relay.pairs == 0, "the relay holds no connection afterwards (" + relay.pairs + ")");
+            yes(engine.failed == 0, "no engine event threw (" + engine.failed + " isolated)");
+            yes(relay.failed == 0, "no relay event threw (" + relay.failed + " isolated)");
             yes(trouble.isEmpty(), "no relay trouble was reported " + trouble);
             System.out.println("     engine: up " + engine.tcpUp + " down " + engine.tcpDown + " opened " + engine.opened
                     + " refused " + engine.refused + " dropped " + engine.dropped);
