@@ -13,7 +13,6 @@ import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Set;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -21,7 +20,7 @@ import org.json.JSONObject;
  * Phone only. Fast Wi-Fi's relay (docs/FAST_WIFI.md) inside the always-on service: {@link FastRelayCore} with the phone's own pieces.
  * Only the paired tablets' keys open it ({@link FastProto#key}); DNS questions are answered by Android's resolver on the phone's
  * default network (its DNS servers, its cache, Private DNS); a partial wake lock is held only while relayed traffic flows (the core
- * says when it starts and when it has been quiet for half a minute), so the phone still sleeps when the tablet is idle.
+ * says when it starts and when it has been quiet, 8 s after keep-alive chatter and 30 s after real use: {@link WakeTail}), so the phone still sleeps when the tablet is idle.
  *
  * Battery: nothing runs while nobody uses it: the relay's thread sleeps in the kernel until a packet comes.
  */
@@ -31,8 +30,9 @@ final class FastRelay {
     private static FastRelayCore core;
     private static PowerManager.WakeLock wake;
     private static volatile String problem = "";
-    private static Set<String> keysFor;
-    private static List<byte[]> keys = Collections.emptyList();
+    /** The paired tablets' keys and the {@link Cfg#trustedGen} they were worked out for. */
+    private static volatile int keysGen = -1;
+    private static volatile List<byte[]> keys = Collections.emptyList();
 
     /** Started with the phone's service (if the user allows Fast Wi-Fi). A port that cannot be had is said in the status. */
     static synchronized void start(Context c) {
@@ -44,6 +44,7 @@ final class FastRelay {
         if (core != null && core.running()) {
             return;
         }
+        final FastRelayCore[] me = new FastRelayCore[1];
         FastRelayCore k = new FastRelayCore(FastProto.PORT, () -> keys(app), (q, answer) -> dns(app, q, answer), new FastRelayCore.Dialer() {
             @Override
             public InetSocketAddress target(int addr, int port) {
@@ -55,7 +56,8 @@ final class FastRelay {
                     throw new IllegalStateException(e); // four bytes are always an address
                 }
             }
-        }, on -> busy(app, on));
+        }, on -> busy(app, me[0], on));
+        me[0] = k;
         try {
             k.start();
             core = k;
@@ -70,6 +72,9 @@ final class FastRelay {
         if (core != null) {
             core.stop();
             core = null;
+            // The stopped relay's own last "quiet" call (from its dying thread) is ignored from now on (busy checks which relay speaks), so a
+            // quick stop and start cannot let go of the NEW relay's wake lock: the lock is let go of here, by the one who stops it.
+            releaseWake();
         }
         problem = "";
     }
@@ -129,17 +134,28 @@ final class FastRelay {
         return o;
     }
 
-    /** The paired tablets' keys, worked out again only when the set of paired tablets changes. */
-    private static synchronized List<byte[]> keys(Context c) {
-        Set<String> now = Cfg.trusted(c);
-        if (!now.equals(keysFor)) {
-            List<byte[]> k = new ArrayList<>();
-            for (String s : now) {
-                k.add(FastProto.key(s));
-            }
-            keys = Collections.unmodifiableList(k);
-            keysFor = now;
+    /**
+     * The paired tablets' keys, asked for every new connection and every datagram (a forgotten tablet is out at once), so this must cost
+     * nothing: one volatile read while the set of paired tablets is the same ({@link Cfg#trustedGen} counts its changes).
+     */
+    private static List<byte[]> keys(Context c) {
+        if (keysGen == Cfg.trustedGen()) {
+            return keys;
         }
+        return rebuildKeys(c);
+    }
+
+    private static synchronized List<byte[]> rebuildKeys(Context c) {
+        int gen = Cfg.trustedGen(); // before the set is read: a change after this makes the next look do it again
+        if (gen == keysGen) {
+            return keys;
+        }
+        List<byte[]> k = new ArrayList<>();
+        for (String s : Cfg.trusted(c)) {
+            k.add(FastProto.key(s));
+        }
+        keys = Collections.unmodifiableList(k);
+        keysGen = gen;
         return keys;
     }
 
@@ -166,7 +182,10 @@ final class FastRelay {
     }
 
     /** Relayed traffic began, still goes on, or has been quiet: the CPU stays awake only for the first two. */
-    private static synchronized void busy(Context c, boolean on) {
+    private static synchronized void busy(Context c, FastRelayCore who, boolean on) {
+        if (who != core) {
+            return; // a relay that has been stopped (or replaced) says nothing about the phone's wake lock any more
+        }
         try {
             // This runs on the relay's own thread. While traffic flows that thread is lifted above the phone's ordinary background work (the
             // phone's own apps, with the screen off and Android's Battery saver on) so a packet is not left waiting behind it; when the traffic
@@ -188,6 +207,16 @@ final class FastRelay {
             }
         } catch (RuntimeException ignored) {
             // no wake lock: the relay still works, more slowly while the screen is off
+        }
+    }
+
+    private static void releaseWake() {
+        try {
+            if (wake != null && wake.isHeld()) {
+                wake.release();
+            }
+        } catch (RuntimeException ignored) {
+            // nothing held
         }
     }
 }

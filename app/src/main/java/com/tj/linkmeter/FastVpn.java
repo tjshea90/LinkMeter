@@ -518,6 +518,9 @@ public class FastVpn extends VpnService {
         TunStack e = new TunStack(tun, link, events, FastProto.key(Cfg.token(this)));
         e.blockQuic(Cfg.fastBlockQuic(this));
         e.early(Cfg.fastEarly(this));
+        // The engine's two threads move every byte of the tablet's internet; the browser's own work competes with them for the tablet's four slow
+        // cores. A little above ordinary work (the same level Android gives the app in front), so a packet is not left waiting behind a page's layout.
+        e.onThreadStart(() -> android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_FOREGROUND));
         engine = e;
         e.start();
         startPool();

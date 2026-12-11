@@ -63,17 +63,20 @@ final class FastProto {
         }
     }
 
-    /** True if b[off, off+len) equals the first len bytes of one of the keys (time does not depend on where they differ). */
+    /**
+     * True if b[off, off+len) equals the first len bytes of one of the keys. Time does not depend on where they differ (every byte of
+     * every key is looked at, nothing is copied: this runs for every datagram of the tablet).
+     */
     static boolean knownKey(List<byte[]> keys, byte[] b, int off, int len) {
-        byte[] got = new byte[len];
-        System.arraycopy(b, off, got, 0, len);
-        boolean ok = false;
+        int known = 0;
         for (byte[] k : keys) {
-            byte[] want = new byte[len];
-            System.arraycopy(k, 0, want, 0, len);
-            ok |= MessageDigest.isEqual(got, want);
+            int diff = 0;
+            for (int i = 0; i < len; i++) {
+                diff |= b[off + i] ^ k[i];
+            }
+            known |= diff == 0 ? 1 : 0;
         }
-        return ok;
+        return known != 0;
     }
 
     // ------------------------------------------------------------------------------------------- TCP hello

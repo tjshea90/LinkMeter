@@ -101,6 +101,7 @@ final class TunStack {
 
     // ------------------------------------------------------------------------------------------- state
 
+    private volatile Runnable threadSetup;
     private final Tun tun;
     private final Link link;
     private final Events events;
@@ -177,6 +178,22 @@ final class TunStack {
         blockQuic = b;
     }
 
+    /** Runs first thing on each of the engine's two threads (the tablet lifts them a little above ordinary work; the tests leave it out). */
+    void onThreadStart(Runnable r) {
+        threadSetup = r;
+    }
+
+    private void threadStarted() {
+        Runnable r = threadSetup;
+        if (r != null) {
+            try {
+                r.run();
+            } catch (RuntimeException ignored) {
+                // the thread runs as it is
+            }
+        }
+    }
+
     synchronized void start() {
         if (running) {
             return;
@@ -214,6 +231,7 @@ final class TunStack {
     // ------------------------------------------------------------------------------------------- the reader thread
 
     private void runReader() {
+        threadStarted();
         try {
             while (running) {
                 int t = inTail;
@@ -251,6 +269,7 @@ final class TunStack {
     // ------------------------------------------------------------------------------------------- the engine thread
 
     private void runLoop() {
+        threadStarted();
         try {
             while (running) {
                 long now = System.currentTimeMillis();
@@ -520,14 +539,15 @@ final class TunStack {
             if (!k.isValid()) {
                 return;
             }
+            boolean writable = k.isWritable();
             if (k.isConnectable()) {
                 if (!c.ch.finishConnect()) {
                     return;
                 }
                 k.interestOps(SelectionKey.OP_WRITE);
-                return; // the hello goes when the socket says it can be written (now, as a rule)
+                writable = true; // a socket that has just connected has an empty send buffer: the hello goes now, not after one more turn of the loop
             }
-            if (c.hello != null && k.isWritable()) {
+            if (c.hello != null && writable) {
                 ByteBuffer h = ByteBuffer.wrap(c.hello, c.helloSent, c.hello.length - c.helloSent);
                 c.helloSent += c.ch.write(h);
                 if (c.helloSent == c.hello.length) {

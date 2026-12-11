@@ -98,14 +98,23 @@ final class Cfg {
         return new HashSet<>(sp(c).getStringSet("trusted", new HashSet<String>()));
     }
 
+    /** Counts every change of the set of paired tablets, so that what is worked out from it (the relay's keys) is redone only then. */
+    private static final java.util.concurrent.atomic.AtomicInteger TRUSTED_GEN = new java.util.concurrent.atomic.AtomicInteger();
+
+    static int trustedGen() {
+        return TRUSTED_GEN.get();
+    }
+
     static void addTrusted(Context c, String token) {
         Set<String> s = trusted(c);
         s.add(token);
-        sp(c).edit().putStringSet("trusted", s).apply();
+        sp(c).edit().putStringSet("trusted", s).apply(); // apply() makes the new set readable at once
+        TRUSTED_GEN.incrementAndGet();
     }
 
     static void clearTrusted(Context c) {
         sp(c).edit().remove("trusted").remove("tabIp").remove("tabTok").apply();
+        TRUSTED_GEN.incrementAndGet();
     }
 
     /** Phone: the tablet that last talked to us, so the phone can browse the tablet's files. */

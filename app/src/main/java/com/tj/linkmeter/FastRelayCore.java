@@ -72,6 +72,8 @@ final class FastRelayCore {
     static final long REFRESH_MS = 60_000L;
     static final long FLOW_IDLE_MS = 120_000L;
     static final int MAX_PAIRS = 1024;
+    /** Spare 64 KB buffers kept when the traffic stops (the pool itself may reach 64 in a busy moment). */
+    static final int POOL_KEEP = 8;
     static final int MAX_FLOWS = 512;
 
     private static final int HELLO = 0;
@@ -101,6 +103,7 @@ final class FastRelayCore {
     /** Tests only: the tablet's engine talks to the relay over the loopback address there. Never set on the phone. */
     boolean loopbackOk;
     private boolean busyOn;
+    private final ErrorBudget errors = new ErrorBudget(20, 10_000L);
     private long lastTraffic;
     /** bytesUp + bytesDown when the present burst began: what the burst has moved decides how long the phone stays awake after it. */
     private long burstFrom;
@@ -115,6 +118,8 @@ final class FastRelayCore {
     volatile int flowCount;
     volatile long accepted;
     volatile long denied;
+    /** Events that threw and were isolated (one connection closed, the relay kept going): should stay 0. */
+    volatile int failed;
     volatile long lastTabletAt;
     volatile String lastTablet = "";
 
@@ -185,7 +190,7 @@ final class FastRelayCore {
     private void run() {
         try {
             while (running) {
-                long now = System.currentTimeMillis();
+                long now = mono();
                 long wake = Long.MAX_VALUE;
                 for (Pair p : pending) {
                     wake = Math.min(wake, p.deadline);
@@ -207,24 +212,39 @@ final class FastRelayCore {
                         continue;
                     }
                     Object a = k.attachment();
-                    if (k.isAcceptable()) {
-                        accept();
-                    } else if (k == udpKey) {
-                        udpIn();
-                    } else if (a instanceof Pair) {
-                        pairEvent((Pair) a, k);
-                    } else if (a instanceof Flow) {
-                        flowIn((Flow) a);
+                    try {
+                        if (k.isAcceptable()) {
+                            accept();
+                        } else if (k == udpKey) {
+                            udpIn();
+                        } else if (a instanceof Pair) {
+                            pairEvent((Pair) a, k);
+                        } else if (a instanceof Flow) {
+                            flowIn((Flow) a);
+                        }
+                    } catch (RuntimeException e) {
+                        // A bug (or a key cancelled under us) in ONE connection must not end the relay for the tablet's other connections: that
+                        // connection is closed (so it cannot fire again), the rest go on. Only a burst of such failures stops the relay (no spin).
+                        if (!errors.allow(mono())) {
+                            throw e;
+                        }
+                        failed++;
+                        if (a instanceof Pair) {
+                            finish((Pair) a, true);
+                        } else if (a instanceof Flow) {
+                            closeFlow((Flow) a);
+                        }
                     }
                 }
                 dnsReplies();
-                now = System.currentTimeMillis();
+                now = mono();
                 deadlines(now);
                 if (now >= nextFlowSweep) {
                     sweepFlows(now);
                 }
                 if (busyOn && now - lastTraffic >= quietNow()) {
                     busyOn = false;
+                    trimPool(); // quiet: keep a few warm buffers, not what the busiest moment needed (the next burst makes more in microseconds)
                     busy.busy(false);
                 } else if (busyOn && now - lastRefresh >= REFRESH_MS) {
                     lastRefresh = now;
@@ -241,13 +261,18 @@ final class FastRelayCore {
         }
     }
 
+    /** Milliseconds on a clock that a clock change (network time, a trip across time zones) cannot move: every deadline here uses it. */
+    private static long mono() {
+        return System.nanoTime() / 1_000_000L;
+    }
+
     /** How long after the last byte the CPU may sleep again: the full time only for a burst that was real use (a page, a video), see {@link WakeTail}. */
     private long quietNow() {
         return WakeTail.quietMs(bytesUp + bytesDown - burstFrom);
     }
 
     private void traffic() {
-        lastTraffic = System.currentTimeMillis();
+        lastTraffic = mono();
         if (!busyOn) {
             busyOn = true;
             burstFrom = bytesUp + bytesDown;
@@ -300,14 +325,13 @@ final class FastRelayCore {
                 c.configureBlocking(false);
                 c.setOption(StandardSocketOptions.TCP_NODELAY, true);
                 Pair p = new Pair(c);
-                p.deadline = System.currentTimeMillis() + HELLO_MS;
+                p.deadline = mono() + HELLO_MS;
                 p.tk = c.register(selector, SelectionKey.OP_READ, p);
                 pending.add(p);
                 pairCount++;
                 pairs = pairCount;
-                lastTablet = ra.getAddress().getHostAddress();
-                lastTabletAt = System.currentTimeMillis();
-                traffic();
+                // Not traffic and not "the tablet was here" yet: any device on the hotspot can open a connection; only a hello with a paired
+                // tablet's key does (readHello), so a stranger cannot buy the phone a wake lock or a place in the status.
             } catch (IOException | RuntimeException e) {
                 closeQuietly(c);
             }
@@ -379,13 +403,20 @@ final class FastRelayCore {
             fail(p, FastProto.DENIED);
             return;
         }
+        try {
+            lastTablet = ((InetSocketAddress) p.t.getRemoteAddress()).getAddress().getHostAddress();
+        } catch (IOException | RuntimeException ignored) {
+            // the status says no address then
+        }
+        lastTabletAt = System.currentTimeMillis(); // wall time on purpose: the status shows how long ago
+        traffic();
         if (target[1] == 0) {
             fail(p, FastProto.OK); // a ping: the key is known, nothing to connect
             return;
         }
         accepted++;
         p.state = CONNECTING;
-        p.deadline = System.currentTimeMillis() + CONNECT_MS;
+        p.deadline = mono() + CONNECT_MS;
         p.tk.interestOps(0);
         SocketChannel s = SocketChannel.open();
         p.s = s;
@@ -569,6 +600,13 @@ final class FastRelayCore {
         }
     }
 
+    /** Lets all but a few spare buffers go (their native memory is freed with the next garbage collection). */
+    private void trimPool() {
+        while (pool.size() > POOL_KEEP) {
+            pool.pop();
+        }
+    }
+
     // ------------------------------------------------------------------------------------------- UDP
 
     private final class Flow {
@@ -640,10 +678,10 @@ final class FastRelayCore {
                     flows.put(id, f);
                     flowCount = flows.size();
                     if (nextFlowSweep == Long.MAX_VALUE) {
-                        nextFlowSweep = System.currentTimeMillis() + FLOW_IDLE_MS / 4;
+                        nextFlowSweep = mono() + FLOW_IDLE_MS / 4;
                     }
                 }
-                f.last = System.currentTimeMillis();
+                f.last = mono();
                 f.ch.send(ByteBuffer.wrap(dgramArr, FastProto.UP_HDR, len), dialer.target(addr, dport));
             } catch (IOException | RuntimeException e) {
                 if (f != null) {
@@ -681,7 +719,7 @@ final class FastRelayCore {
             dgram.flip();
             dgram.get(dgramArr, 0, dgram.limit());
             FastProto.downHeader(dgramArr, 0, f.flow, dialer.back(Ip4.i32(ra.getAddress(), 0)), ((InetSocketAddress) from).getPort());
-            f.last = System.currentTimeMillis();
+            f.last = mono();
             traffic();
             bytesDown += len;
             try {
@@ -719,6 +757,7 @@ final class FastRelayCore {
             }
             FastProto.downHeader(dgramArr, 0, (Integer) r[2], 0, 53);
             System.arraycopy(reply, 0, dgramArr, FastProto.DOWN_HDR, reply.length);
+            traffic(); // before the count, like every other byte (a late answer must not race the CPU going to sleep)
             bytesDown += reply.length;
             try {
                 udp.send(ByteBuffer.wrap(dgramArr, 0, FastProto.DOWN_HDR + reply.length), (SocketAddress) r[1]);
@@ -772,6 +811,7 @@ final class FastRelayCore {
         } catch (IOException ignored) {
             // closed
         }
+        pool.clear();
         if (busyOn) {
             busyOn = false;
             busy.busy(false);
