@@ -57,3 +57,4 @@ E18: SO_RCVBUF needs device; Speed label WRONG (already says mobile data); expor
 - NEXT: docs/AUDIT_REVIEW_2026-12-11e.md, HANDOFF thirty-fourth round, closing checkpoint, CI, release.
 - Step D CI run 48860916930: success.
 - Verdict doc docs/AUDIT_REVIEW_2026-12-11e.md and HANDOFF thirty-fourth round written. Closing plain checkpoint next (the release).
+- RELEASED: v0.2.267, CI run 48861737771 (test/build/release success), merged into main at a1f18b3.
