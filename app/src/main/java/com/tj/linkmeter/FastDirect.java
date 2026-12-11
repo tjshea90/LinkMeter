@@ -44,6 +44,14 @@ final class FastDirect {
     private static int againTries;
     /** The service has stopped (see {@link #pause}): nothing makes the group again until it starts (resume) or the mode is switched on. */
     private static volatile boolean paused;
+    /**
+     * One change of the group at a time (round 35, audits LM-03 / G4): on, end, resume, pause and a remake after Android ended the group
+     * each take it. Before, a remake or a resume still making the group when the mode was switched off (or the service stopped) finished
+     * after the removal and left a group up, with its receiver, while the hotspot came back; and two of them at once removed each other's.
+     */
+    private static final Object OPS = new Object();
+    /** Bumped by on, end, resume and pause, BEFORE they wait for OPS: work planned before it (a remake, a resume, a pause's removal) is dropped. */
+    private static final java.util.concurrent.atomic.AtomicInteger GEN = new java.util.concurrent.atomic.AtomicInteger();
 
     /** The group's password: made once, kept, so the tablet saves the network once. */
     static String password(Context c) {
@@ -65,8 +73,15 @@ final class FastDirect {
 
     /** fast_direct_on: the hotspot off, the phone's Wi-Fi on, the group up. Takes up to half a minute; says what happened. */
     static String on(Context c) throws IOException {
+        int g = GEN.incrementAndGet();
         Cfg.setFastDirect(c, true);
         paused = false;
+        synchronized (OPS) {
+            return onLocked(c, g);
+        }
+    }
+
+    private static String onLocked(Context c, int g) throws IOException {
         againTries = 0;
         if (!Boolean.FALSE.equals(Radios.hotspot(c))) {
             // on, or the phone does not say: stopping an hotspot that is off does no harm, one that is left on makes the group "busy".
@@ -86,7 +101,7 @@ final class FastDirect {
         if (err != null) {
             throw new Actions.NotDone("The phone's Wi-Fi Direct network did not start: " + err);
         }
-        watch(c);
+        watch(c, g);
         return "Fast Wi-Fi now has its own Wi-Fi network on the phone (" + NAME + ", 2.4 GHz), and the hotspot is off. The tablet joins "
                 + "it by itself.";
     }
@@ -100,10 +115,14 @@ final class FastDirect {
     /** Every hotspot button (on, off, deep, Standby) ends the mode first, so the hotspot buttons always mean the normal hotspot. */
     static void end(Context c) {
         boolean was = Cfg.fastDirect(c) || up;
+        GEN.incrementAndGet();
         Cfg.setFastDirect(c, false);
         if (was) {
             unwatch(c);
-            remove(5000L);
+            synchronized (OPS) { // after a remake or a resume that is still making the group: it is removed after it, not before
+                unwatch(c);
+                remove(5000L);
+            }
         }
     }
 
@@ -113,18 +132,24 @@ final class FastDirect {
             return;
         }
         paused = false;
+        final int g = GEN.incrementAndGet();
         new Thread(() -> {
-            try {
-                allow(c);
-                String err = start(c, 20_000L);
-                last = err == null ? "" : err;
-                if (err == null && paused) {
-                    remove(5000L); // the service stopped while the group was being made
-                } else if (err == null) {
-                    watch(c);
+            synchronized (OPS) {
+                if (g != GEN.get() || !Cfg.fastDirect(c)) {
+                    return; // switched off, stopped or started again since: that call does what is needed now
                 }
-            } catch (RuntimeException e) {
-                last = String.valueOf(e.getMessage());
+                try {
+                    allow(c);
+                    String err = start(c, 20_000L);
+                    last = err == null ? "" : err;
+                    if (err == null && (paused || g != GEN.get())) {
+                        remove(5000L); // the service stopped (or the mode went off) while the group was being made
+                    } else if (err == null) {
+                        watch(c, g);
+                    }
+                } catch (RuntimeException e) {
+                    last = String.valueOf(e.getMessage());
+                }
             }
         }, "fast-direct-resume").start();
     }
@@ -139,9 +164,16 @@ final class FastDirect {
             return;
         }
         paused = true;
+        final int g = GEN.incrementAndGet(); // before unwatch: a resume or a remake still running cannot put the receiver back (see watch)
         final Context app = c.getApplicationContext();
         unwatch(app);
-        new Thread(() -> remove(5000L), "fast-direct-pause").start();
+        new Thread(() -> {
+            synchronized (OPS) {
+                if (g == GEN.get()) { // not when the service started again meanwhile: its resume makes the group (and removes an old one)
+                    remove(5000L);
+                }
+            }
+        }, "fast-direct-pause").start();
     }
 
     // ------------------------------------------------------------------------------------------- the group
@@ -294,9 +326,12 @@ final class FastDirect {
 
     // ------------------------------------------------------------------------------------------- keeping it up
 
-    /** While the mode is on: when Android ends the group (Wi-Fi switched off, Wi-Fi Direct reset), it is made again a few times. */
-    private static synchronized void watch(final Context c) {
-        if (watcher != null) {
+    /**
+     * While the mode is on: when Android ends the group (Wi-Fi switched off, Wi-Fi Direct reset), it is made again a few times. g: the
+     * generation the caller made the group for; a newer one (end, pause) came meanwhile and its unwatch ran or runs: no receiver is left.
+     */
+    private static synchronized void watch(final Context c, final int g) {
+        if (watcher != null || g != GEN.get()) {
             return;
         }
         watcher = new BroadcastReceiver() {
@@ -313,10 +348,14 @@ final class FastDirect {
                     up = false;
                     againTries++;
                     final Context app = c.getApplicationContext();
+                    final int planned = GEN.get();
                     h.postDelayed(() -> new Thread(() -> {
-                        if (Cfg.fastDirect(app) && !paused) {
-                            String err = start(app, 20_000L);
-                            last = err == null ? "" : "Wi-Fi Direct stopped and could not be started again: " + err;
+                        synchronized (OPS) {
+                            // not when the mode went off, the service stopped or the user started it again since this was planned
+                            if (planned == GEN.get() && Cfg.fastDirect(app) && !paused) {
+                                String err = start(app, 20_000L);
+                                last = err == null ? "" : "Wi-Fi Direct stopped and could not be started again: " + err;
+                            }
                         }
                     }, "fast-direct-again").start(), 3000L * againTries);
                 }

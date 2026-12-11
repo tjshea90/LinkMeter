@@ -251,9 +251,9 @@ final class FastRelayCore {
                         }
                         failed++;
                         if (a instanceof Pair) {
-                            finish((Pair) a, true);
+                            finishQuietly((Pair) a);
                         } else if (a instanceof Flow) {
-                            closeFlow((Flow) a);
+                            closeFlowQuietly((Flow) a);
                         }
                     }
                 }
@@ -345,6 +345,9 @@ final class FastRelayCore {
                 }
                 c.configureBlocking(false);
                 c.setOption(StandardSocketOptions.TCP_NODELAY, true);
+                // a tablet that leaves the Wi-Fi without closing its connections (asleep, out of range) leaves them here for ever otherwise:
+                // the kernel's keep-alive finds them gone after its idle time (round 35, audit Mica WF-3); nothing is sent before that
+                c.setOption(StandardSocketOptions.SO_KEEPALIVE, true);
                 Pair p = new Pair(c);
                 p.deadline = mono() + HELLO_MS;
                 p.tk = c.register(selector, SelectionKey.OP_READ, p);
@@ -604,6 +607,43 @@ final class FastRelayCore {
         failed++;
     }
 
+    /**
+     * The close after an isolated failure (round 35, audit G2): if it throws too (the same broken state), that no longer escapes the
+     * isolation and ends the relay for every other connection; the pair's sockets are closed as far as they can be.
+     */
+    private void finishQuietly(Pair p) {
+        try {
+            finish(p, true);
+        } catch (RuntimeException again) {
+            try {
+                if (p.tk != null) {
+                    p.tk.cancel();
+                }
+                p.t.close();
+            } catch (IOException | RuntimeException ignored) {
+                // nothing more to do for it
+            }
+            try {
+                if (p.sk != null) {
+                    p.sk.cancel();
+                }
+                if (p.s != null) {
+                    p.s.close();
+                }
+            } catch (IOException | RuntimeException ignored) {
+                // nothing more to do for it
+            }
+        }
+    }
+
+    private void closeFlowQuietly(Flow f) {
+        try {
+            closeFlow(f);
+        } catch (RuntimeException ignored) {
+            // the flow is dropped with the next sweep or the relay's end
+        }
+    }
+
     private void deadlines(long now) {
         for (int i = pending.size() - 1; i >= 0; i--) {
             if (i >= pending.size()) {
@@ -620,7 +660,7 @@ final class FastRelayCore {
                 } catch (RuntimeException e) {
                     isolated(e);
                     pending.remove(p); // never looked at again, whatever state it was left in
-                    finish(p, true);
+                    finishQuietly(p);
                 }
             }
         }

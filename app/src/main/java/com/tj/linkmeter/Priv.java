@@ -200,20 +200,26 @@ final class Priv {
         return start(new String[] {"sh", "-c", shellCmd});
     }
 
+    /** Shizuku's newProcess, looked up once (round 35, LM-12: every command listed all of Shizuku's methods again). */
+    private static volatile Method newProcess;
+
     /** Shizuku keeps newProcess private in current versions, so it is called by reflection. */
     private static Process start(String[] cmd) throws IOException {
         try {
-            Method found = null;
-            for (Method m : Shizuku.class.getDeclaredMethods()) {
-                if (m.getName().equals("newProcess") && m.getParameterTypes().length == 3) {
-                    found = m;
-                    break;
-                }
-            }
+            Method found = newProcess;
             if (found == null) {
-                throw new NoSuchMethodException("Shizuku.newProcess(cmd, env, dir)");
+                for (Method m : Shizuku.class.getDeclaredMethods()) {
+                    if (m.getName().equals("newProcess") && m.getParameterTypes().length == 3) {
+                        found = m;
+                        break;
+                    }
+                }
+                if (found == null) {
+                    throw new NoSuchMethodException("Shizuku.newProcess(cmd, env, dir)");
+                }
+                found.setAccessible(true);
+                newProcess = found;
             }
-            found.setAccessible(true);
             return (Process) found.invoke(null, cmd, null, null);
         } catch (ReflectiveOperationException e) {
             throw new IOException("Shizuku could not start the command: " + e);

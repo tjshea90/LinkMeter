@@ -108,6 +108,15 @@ public class SenderService extends Service {
         }
     }
 
+    /** One step of the service's stop: a failure is noted and the next step still runs. */
+    private static void stopPart(String name, Runnable r) {
+        try {
+            r.run();
+        } catch (RuntimeException e) {
+            HotspotJournal.note(name + " did not stop with the service: " + e);
+        }
+    }
+
     private void startInForeground() {
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(
@@ -283,15 +292,18 @@ public class SenderService extends Service {
         if (pool != null) {
             pool.shutdownNow();
         }
-        StreamGuard.releaseAll("the phone's service was stopped"); // an open video / sound / touch line must not run on, nor keep its screen lock renewed
-        CallService.sleep(); // Calls' receivers and the headset's Bluetooth listeners go with the service (a later start brings them back)
-        SmsService.sleep(); // Texts' database and contact observers and their thread too (the next request brings them back)
-        BtServer.stop();
-        FastRelay.stop(); // its port and its wake lock go with the service
-        FastDirect.pause(getApplicationContext()); // and Fast Wi-Fi's own Wi-Fi Direct network (the mode stays on: the next start makes it again)
-        BootAssist.stop(); // it listens for Wi-Fi networks and for Shizuku: not once the service is stopped (the next start brings it back)
-        Radios.unwatch(getApplicationContext());
-        Eco.onServiceStop(getApplicationContext()); // no alarm and no screen receiver of the battery saver may outlive the service
+        // each step on its own (round 35, audit G5): one that throws no longer skips the ones after it (a wake lock, a port, the Wi-Fi
+        // Direct group or an alarm would outlive the service)
+        final Context app = getApplicationContext();
+        stopPart("the open streams", () -> StreamGuard.releaseAll("the phone's service was stopped")); // an open video / sound / touch line must not run on, nor keep its screen lock renewed
+        stopPart("Calls", CallService::sleep); // Calls' receivers and the headset's Bluetooth listeners go with the service (a later start brings them back)
+        stopPart("Texts", SmsService::sleep); // Texts' database and contact observers and their thread too (the next request brings them back)
+        stopPart("the Bluetooth door", BtServer::stop);
+        stopPart("the Fast Wi-Fi relay", FastRelay::stop); // its port and its wake lock go with the service
+        stopPart("Fast Wi-Fi's own network", () -> FastDirect.pause(app)); // and its Wi-Fi Direct network (the mode stays on: the next start makes it again)
+        stopPart("the boot helper", BootAssist::stop); // it listens for Wi-Fi networks and for Shizuku: not once the service is stopped (the next start brings it back)
+        stopPart("the radio watch", () -> Radios.unwatch(app));
+        stopPart("the battery saver", () -> Eco.onServiceStop(app)); // no alarm and no screen receiver of the battery saver may outlive the service
         super.onDestroy();
     }
 
