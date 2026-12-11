@@ -15,3 +15,28 @@ Commit trailer: COMMIT_TRAILER="Co-Authored-By: Claude Opus 5.5 <noreply@anthrop
 - [ ] tests/build/e2e
 - [ ] doc + HANDOFF
 - [ ] closing checkpoint + CI + release
+
+## Verdicts so far (I = implement)
+- SS-F1 / Gemini SS-10 / Mica SS-16 picker: TRUE (6-arg obtain = TOOL_TYPE_UNKNOWN; AndroidX selection routes FINGER/MOUSE only) -> I: full obtain, FINGER, pressure 1 (0 on UP), size 1, reused arrays; cache setDisplayId Method (Gemini SS-6). 0 ms tap / deviceId / WAIT mode: not needed (input tap itself uses one `now`; scrcpy uses deviceId 0 + async).
+- SS-B1 repeat 0.5 s: TRUE and verified in AOSP android10 GraphicBufferSource: kRepeatLastFrameCount = 10 -> 10 repeats per stop either way; 0.1 s = same frames, sharp in 1 s not 5 s. ALSO FOUND: repeats every 0.5 s keep ScreenTab's sharp still from ever showing for ~5 s (idle 450 ms < 500 ms, a fetch overtaken by the next repeat is dropped). -> I: 100 ms.
+- B-frames (Claude SS-3, Gemini SS-1, Mica SS-4): armour, harmless -> I: KEY_MAX_B_FRAMES 0 attempt 0, API 29+.
+- Mirror size (Claude SS-2, Mica SS-10, Gemini SS-3 part): TRUE (tablet 600x973 portrait: picture shown ~415-450 wide, Balanced encodes 720). Claude's geometry (1024 landscape, 255 px) WRONG, conclusion right. -> I: tablet sends stage size, phone caps mirror width to fit x1.25 (16-rounded).
+- G1/WF-2 notif ids TRUE -> I: FloatingPhone 8, HeadsetMic 10.
+- LM-01 TRUE (P0 overstated) -> I: port canFill/starved + isolate/ErrorBudget to ActivityStack.
+- LM-02 TRUE -> I: attempt() running check + tearDown; per-engine generation in both VPN services.
+- LM-03/G4 TRUE races -> I: OPS lock + gen in FastDirect; watch refuses stale gen. HandlerThread quit: REJECT (one idle thread).
+- LM-04 TRUE -> I: null check after show() and in tickText.
+- LM-05 TRUE small -> I: !run check after Client.get (VideoStream, PhoneSound).
+- LM-06 TRUE (harmless in practice) -> I.
+- LM-07 TRUE -> I: prune outside lock, lastModified cached.
+- LM-08 TRUE -> I: draw raw scaled directly.
+- LM-09 PARTLY (not a leak; pool is an optimisation) -> NOT done (negligible, use-after-recycle risk).
+- LM-11 TRUE -> I. LM-12 TRUE tiny -> I.
+- G2: interestOps CancelledKey WRONG (isValid checked); abort/finish throwing theoretical -> I: guard cleanup in TunStack.isolate + relay catch; drainInbox proto reset.
+- G5 TRUE -> I: part() per teardown step.
+- G6 (a)(c) TRUE narrow -> I: recheck after unlock, report late sleep result.
+- G7 TRUE -> I: phone failed/big on Fast card.
+- G8: foreground guard I (cheap); STOP via startService WRONG (app with FGS is foreground).
+- Gemini WF-1/Mica SS-3 WMM: I: ctl socket 0xB8, put (uploads) 0x00; rest unchanged.
+- SS-5 framer bypass: REJECT negligible. SS-7 Gemini: thread prio I (DISPLAY on video threads); PTS REJECT. SS-4 input size: REJECT (restart-loop risk).
+- SS-8/SS-13/SS-14 Mica: encoder shrink not propagated (touch mapping in app mode off by 4/3 when shrunk) -> I: LMSTREAM actual size + attempt + display try into X-Video/X-Size/X-Engine.
