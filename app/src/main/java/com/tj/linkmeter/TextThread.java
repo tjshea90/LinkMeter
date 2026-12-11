@@ -1632,8 +1632,31 @@ final class TextThread {
                 who.setVisibility(View.GONE);
             }
 
-            partsBox.removeAllViews();
-            for (final Sms.Part p : m.parts) {
+            // a row of pictures only, as many as last time: the picture views are kept and only pointed at the new pictures (round 36, audit
+            // R3-B7: every bind of a photo row made new views, icons and layout on the screen's thread while the list scrolled)
+            boolean reuse = !m.parts.isEmpty() && partsBox.getChildCount() == m.parts.size();
+            for (int k = 0; reuse && k < m.parts.size(); k++) {
+                Sms.Part p = m.parts.get(k);
+                reuse = p.image() && !p.id.isEmpty() && partsBox.getChildAt(k) instanceof ImageView;
+            }
+            if (reuse) {
+                for (int k = 0; k < m.parts.size(); k++) {
+                    final Sms.Part p = m.parts.get(k);
+                    ImageView iv = (ImageView) partsBox.getChildAt(k);
+                    android.graphics.drawable.Drawable d = iv.getDrawable();
+                    if (!(d instanceof FileIcon) || !((FileIcon) d).same(FileKind.IMAGE, p.name)) {
+                        iv.setImageDrawable(new FileIcon(FileKind.IMAGE, p.name)); // never the last message's picture while this one loads
+                    }
+                    iv.setOnClickListener(v -> open(p));
+                    Thumbs.get(act).load(iv, "sms|" + p.id, p.id, FileKind.IMAGE, 360, (key1, path, kind, px) -> {
+                        byte[] bytes = tab.remote().part(path, px, 4 * 1024 * 1024);
+                        return BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                    });
+                }
+            } else {
+                partsBox.removeAllViews();
+            }
+            for (final Sms.Part p : reuse ? java.util.Collections.<Sms.Part>emptyList() : m.parts) {
                 if (p.image() && !p.id.isEmpty()) {
                     ImageView iv = new ImageView(act);
                     iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
