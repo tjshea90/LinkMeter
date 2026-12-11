@@ -168,6 +168,14 @@ final class FastRelay {
     /** Relayed traffic began, still goes on, or has been quiet: the CPU stays awake only for the first two. */
     private static synchronized void busy(Context c, boolean on) {
         try {
+            // This runs on the relay's own thread. While traffic flows that thread is lifted above the phone's ordinary background work (the
+            // phone's own apps, with the screen off and Android's Battery saver on) so a packet is not left waiting behind it; when the traffic
+            // is over it goes back to the ordinary priority (it only sleeps in the selector then anyway).
+            android.os.Process.setThreadPriority(on ? android.os.Process.THREAD_PRIORITY_DISPLAY : android.os.Process.THREAD_PRIORITY_DEFAULT);
+        } catch (RuntimeException ignored) {
+            // the phone refused: the relay runs at the ordinary priority
+        }
+        try {
             if (wake == null) {
                 PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
                 wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LinkMeter:fastwifi");

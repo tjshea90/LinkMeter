@@ -108,6 +108,7 @@ final class ControlTab extends Tab {
     private Button bMore;
     private LinearLayout moreCard;
     private Ui.Choice band;
+    private Ui.Choice channel;
     private Button bRestartHotspot;
     private Button bPrepare;
     private Button bProbe;
@@ -247,6 +248,12 @@ final class ControlTab extends Tab {
         band = new Ui.Choice(act, new String[] {"2.4 GHz", "5 GHz", "Either"}, -1, i -> send(i == 0 ? "hotspot_band_2"
                 : i == 1 ? "hotspot_band_5" : "hotspot_band_auto", "Setting the hotspot band", 40000));
         moreCard.addView(band.view, Ui.lp(act, 8));
+        moreCard.addView(Ui.hint(act, "Channel on 2.4 GHz. Channels 1, 6 and 11 are the three that do not overlap: if the link is slow or drops "
+                + "where other Wi-Fi networks are close, try each (restart the hotspot, then the Speed tab). \"Auto\" is the phone's own choice."),
+                Ui.lp(act, 6));
+        channel = new Ui.Choice(act, new String[] {"Auto", "1", "6", "11"}, -1, i -> send(i == 0 ? "hotspot_channel_auto"
+                : i == 1 ? "hotspot_channel_1" : i == 2 ? "hotspot_channel_6" : "hotspot_channel_11", "Setting the hotspot channel", 40000));
+        moreCard.addView(channel.view, Ui.lp(act, 8));
         bRestartHotspot = Ui.button(act, "Restart hotspot", v -> askRestartHotspot());
         moreCard.addView(bRestartHotspot, Ui.lp(act, 8));
         moreCard.addView(Ui.divider(act));
@@ -623,6 +630,7 @@ final class ControlTab extends Tab {
         saver.setEnabled(can);
         androidSaver.setEnabled(can && lastPhone != null && lastPhone.has("ecoSys"));
         band.setEnabled(can);
+        channel.setEnabled(can);
         boolean canUpdate = can && PhoneTabRules.updateBlocked(reachable, overBluetooth()).isEmpty();
         bUpdate.setEnabled(canUpdate);
         bannerMain.setEnabled(bannerSends ? (bannerKind == PhoneTabRules.Banner.VERSION ? canUpdate : can) : !busy);
@@ -803,6 +811,11 @@ final class ControlTab extends Tab {
             if (m.find()) {
                 int b = Integer.parseInt(m.group(1));
                 band.select(b == 1 ? 0 : b == 2 ? 1 : b == 3 ? 2 : -1);
+            }
+            Matcher ch = Pattern.compile("channel=(\\d+)").matcher(text);
+            if (ch.find() && channel != null) {
+                int c = Integer.parseInt(ch.group(1));
+                channel.select(c == 0 ? 0 : c == 1 ? 1 : c == 6 ? 2 : c == 11 ? 3 : -1);
             }
         });
     }

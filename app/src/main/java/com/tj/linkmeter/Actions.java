@@ -343,6 +343,14 @@ final class Actions {
                 return setHotspotBand(c, "5");
             case "hotspot_band_auto":
                 return setHotspotBand(c, "auto");
+            case "hotspot_channel_auto":
+                return setHotspotChannel(c, "auto");
+            case "hotspot_channel_1":
+                return setHotspotChannel(c, "1");
+            case "hotspot_channel_6":
+                return setHotspotChannel(c, "6");
+            case "hotspot_channel_11":
+                return setHotspotChannel(c, "11");
             case "net_get":
                 return netGet(c);
             case "nrleg_get":
@@ -533,6 +541,24 @@ final class Actions {
             throw new NotDone(SwitchWords.dot("The hotspot's Wi-Fi band was not changed: " + SwitchWords.afterWord(r)));
         }
         return SwitchWords.dot("The hotspot's Wi-Fi band is now " + SwitchWords.afterWord(r));
+    }
+
+    /**
+     * A fixed 2.4 GHz channel for the hotspot (1, 6 or 11), or the phone's own choice. The band is written down first (as setHotspotBand does),
+     * because "Restore everything" puts the band back and a band set again clears a fixed channel. The phone's answer is read back.
+     */
+    private static String setHotspotChannel(Context c, String arg) throws IOException {
+        if (Saved.hotspotBand(c) < 0) {
+            Matcher m = Pattern.compile("band=(\\d)").matcher(Cells.shellMain(c, "hotspot-info").out);
+            if (m.find()) {
+                Saved.rememberHotspotBand(c, Integer.parseInt(m.group(1)));
+            }
+        }
+        String r = SwitchWords.resultLine(Cells.shellMain(c, "hotspot-channel " + arg).out);
+        if (!SwitchWords.ok(r)) {
+            throw new NotDone(SwitchWords.dot("The hotspot's channel was not changed: " + SwitchWords.afterWord(r)));
+        }
+        return SwitchWords.dot("The hotspot's channel is now " + SwitchWords.afterWord(r));
     }
 
     // ------------------------------------------------------------ restore everything
@@ -985,6 +1011,12 @@ final class Actions {
             "svc bluetooth 2>&1 | head -6; cmd bluetooth_manager help 2>&1 | head -12",
             "settings get global bluetooth_on; settings get global airplane_mode_radios; settings get global airplane_mode_toggleable_radios",
             "am memory-limiter status 2>&1 | head -12",
+            // What Android itself says about this app's battery use (Android 17 told the user "LinkMeter is draining battery"): the wake locks held
+            // right now, its own account of the app's power, whether it is on the Doze allow-list and in which standby bucket, and the background switch
+            "dumpsys power 2>&1 | grep -A12 'Wake Locks:' | cut -c1-220 | head -16",
+            "dumpsys batterystats --charged " + c.getPackageName() + " 2>&1 | grep -iE 'estimated power|wake ?lock|foreground|cpu|mobile radio|wifi|bluetooth|screen' | cut -c1-200 | head -40",
+            "dumpsys deviceidle whitelist 2>&1 | grep " + c.getPackageName() + " | head -3; am get-standby-bucket " + c.getPackageName() + " 2>&1; "
+                    + "cmd appops get " + c.getPackageName() + " RUN_ANY_IN_BACKGROUND 2>&1 | head -3",
             // Shizuku on Android 17: the app's version and age as Android records them, whether the package manager answers a plain list, and which process is the server
             "dumpsys package moe.shizuku.privileged.api 2>&1 | grep -E 'versionName|versionCode|lastUpdateTime|installerPackageName' | head -6",
             "pm list packages 2>&1 | head -3; cmd package list packages -U 2>&1 | head -3",

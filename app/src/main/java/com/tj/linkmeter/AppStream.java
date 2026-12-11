@@ -68,6 +68,8 @@ final class AppStream {
 
     private volatile boolean surfaceReady;
     private volatile boolean open;
+    /** The phone was asleep when the app was asked for, so this app woke it: it is put to sleep again when the app ends. */
+    private static volatile boolean wokeIt;
     private boolean started;
     private boolean gotFrame;
     private boolean paused;
@@ -105,10 +107,14 @@ final class AppStream {
 
     static void pick(final MainActivity act) {
         Toast.makeText(act, "Asking the phone for its apps…", Toast.LENGTH_SHORT).show();
-        // Wake the phone and unlock it (the phone types the saved PIN) while the user is still choosing the app
-        PinSync.ensure(act, () -> act.ui.post(() -> Call.runOverHotspot(act, "POST", PhonePower.WAKE, 30000, (ok, text, json) -> {
-            // nothing to show: if it fails, starting the app wakes and unlocks the phone again
-        })));
+        // Wake the phone and unlock it (the phone types the saved PIN) while the user is still choosing the app. First one look at whether it
+        // was asleep: only a phone that this app woke is put back to sleep when the app ends (see end()); a phone somebody is holding is not.
+        Call.runOverHotspot(act, "GET", "/screen/state", 4000, (okState, textState, jsonState) -> {
+            wokeIt = okState && jsonState != null && !jsonState.optBoolean("on", true);
+            PinSync.ensure(act, () -> act.ui.post(() -> Call.runOverHotspot(act, "POST", PhonePower.WAKE, 30000, (ok, text, json) -> {
+                // nothing to show: if it fails, starting the app wakes and unlocks the phone again
+            })));
+        });
         Call.runOverHotspot(act, "GET", "/screen/apps", 10000, (ok, text, json) -> {
             if (!ok || json == null || !json.has("apps")) {
                 new AlertDialog.Builder(act).setTitle("The phone's apps")
@@ -795,6 +801,16 @@ final class AppStream {
                 if (!ok) {
                     Toast.makeText(act, "The app could not be closed on the phone: " + text, Toast.LENGTH_LONG).show();
                 }
+            });
+        }
+        boolean sleepIt = wokeIt;
+        wokeIt = false;
+        if (wasOpen && sleepIt && prefs.sleepOnLeave()) {
+            // The phone was asleep, was woken (and unlocked with its saved PIN) for this app, and nothing needs its screen now, so it goes back to
+            // sleep at once: the same Sleep as the Screen tab sends when it is left (its option "Turn the phone's screen off when I leave").
+            // Without this the phone waited for its own screen timeout, lit or held, after every app.
+            Call.runOverHotspot(act, "POST", PhonePower.SLEEP, 15000, (ok, text, json) -> {
+                // nothing to show: a phone that cannot sleep now still times out by itself
             });
         }
     }

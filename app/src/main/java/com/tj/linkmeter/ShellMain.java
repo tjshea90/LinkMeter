@@ -559,6 +559,8 @@ public final class ShellMain {
                 return hotspotInfo(ctx);
             case "hotspot-band":
                 return hotspotBand(ctx, a.length > 1 ? a[1] : "");
+            case "hotspot-channel":
+                return hotspotChannel(ctx, a.length > 1 ? a[1] : "");
             case "hotspot-restart":
                 return hotspotRestart(ctx);
             case "hotspot-start":
@@ -683,6 +685,54 @@ public final class ShellMain {
         return now != null && now.equals(before)
                 ? "ERR the phone kept " + bandWord(now)
                 : "ERR the phone did not take " + bandWord(Integer.valueOf(band)) + ": it now has " + bandWord(now);
+    }
+
+    /**
+     * arg: auto, 1, 6 or 11. A 2.4 GHz hotspot picks its channel by itself when it starts, from what the PHONE hears; the tablet (the
+     * other end of the link) may hear a different street. Channels 1, 6 and 11 are the three that do not overlap, so these are the only
+     * fixed choices. "auto" puts the choice back to the phone's own (setting the band again clears a fixed channel). Saves the setting;
+     * restart the hotspot to use it. Read back afterwards, like the band: a phone with hotspot settings of its own (Samsung) may say yes
+     * and keep its own channel.
+     */
+    private static String hotspotChannel(Context ctx, String arg) throws Exception {
+        int channel;
+        switch (arg) {
+            case "auto":
+                channel = 0;
+                break;
+            case "1":
+            case "6":
+            case "11":
+                channel = Integer.parseInt(arg);
+                break;
+            default:
+                return "ERR channel must be auto, 1, 6 or 11";
+        }
+        Object wm = wifiService();
+        Object cfg = wifiCall(wm, "getSoftApConfiguration");
+        Object bandBefore = call(cfg, "getBand");
+        Object channelBefore = call(cfg, "getChannel");
+        Class<?> bc = Class.forName("android.net.wifi.SoftApConfiguration$Builder");
+        Object builder = bc.getConstructor(cfg.getClass()).newInstance(cfg);
+        if (channel == 0) {
+            bc.getMethod("setBand", int.class).invoke(builder, bandBefore instanceof Integer ? (Integer) bandBefore : Integer.valueOf(1));
+        } else {
+            bc.getMethod("setChannel", int.class, int.class).invoke(builder, channel, 1); // 1 = 2.4 GHz
+        }
+        Object updated = bc.getMethod("build").invoke(builder);
+        Object ok = wifiCall(wm, "setSoftApConfiguration", updated);
+        if (!Boolean.TRUE.equals(ok)) {
+            return "ERR the phone refused the new hotspot settings";
+        }
+        Object nowCfg = wifiCall(wm, "getSoftApConfiguration");
+        Object now = call(nowCfg, "getChannel");
+        if (Integer.valueOf(channel).equals(now)) {
+            return "OK " + (channel == 0 ? "the phone's own choice of channel" : "channel " + channel + " (2.4 GHz)") + ". Restart the hotspot to use it";
+        }
+        return now != null && now.equals(channelBefore)
+                ? "ERR the phone kept " + (Integer.valueOf(0).equals(now) ? "its own choice of channel" : "channel " + now)
+                : "ERR the phone did not take " + (channel == 0 ? "its own choice" : "channel " + channel) + ": it now has "
+                        + (Integer.valueOf(0).equals(now) ? "its own choice" : "channel " + now);
     }
 
     /** The phone's TetheringManager, built by hand (its constructor is hidden). null, with the reason in why[0], if this phone has none. */

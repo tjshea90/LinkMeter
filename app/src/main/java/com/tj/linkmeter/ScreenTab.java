@@ -1041,7 +1041,8 @@ final class ScreenTab extends Tab {
                 return;
             }
             maybeStill();
-            act.ui.postDelayed(this, 200);
+            // the sharp still only exists for the video mode; in pictures mode the tick had nothing to look at, five times a second
+            act.ui.postDelayed(this, mode == 0 ? 200 : 1000);
         }
     };
 
