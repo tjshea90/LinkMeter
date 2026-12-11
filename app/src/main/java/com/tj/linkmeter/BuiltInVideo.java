@@ -45,6 +45,13 @@ final class BuiltInVideo {
     final int displayId;
     /** The first picture, read while checking that the helper works (with its 4-byte length in front, ready to send). */
     byte[] first;
+    /** The picture size the encoder really took: smaller than asked when it refused that size (0 = the helper did not say). */
+    int width;
+    int height;
+    /** Which encoder format attempt worked (0 = every key; 1-2 lose the repeat of a still picture and more) and which display flag set
+     * the phone accepted (0 = all; 3 = the plain public display); -1 = not said / not a display of its own. For the Information box. */
+    int formatTry = -1;
+    int displayTry = -1;
 
     private BuiltInVideo(Process p, DataInputStream in, int displayId, byte[] first) {
         this.proc = p;
@@ -52,6 +59,22 @@ final class BuiltInVideo {
         this.cmd = p.getOutputStream();
         this.displayId = displayId;
         this.first = first;
+    }
+
+    /** What the Information box should know about how this stream was set up, "" when it is the full set-up at the size asked. */
+    String setupNote(int askedW, int askedH) {
+        StringBuilder sb = new StringBuilder();
+        if (width > 0 && (width != askedW || height != askedH)) {
+            sb.append(", encoder took ").append(width).append("x").append(height).append(" (").append(askedW).append("x").append(askedH)
+                    .append(" refused)");
+        }
+        if (formatTry > 0) {
+            sb.append(", encoder settings try ").append(formatTry).append(" (fewer low-delay settings)");
+        }
+        if (displayTry > 0) {
+            sb.append(", display flags try ").append(displayTry);
+        }
+        return sb.toString();
     }
 
     /** Starts the helper and waits for its first picture. Returns null and says why in {@code why} when it does not come. */
@@ -90,13 +113,26 @@ final class BuiltInVideo {
                 return null;
             }
             int id = 0;
+            String[] f = line[0].split(" ");
             try {
-                id = Integer.parseInt(line[0].split(" ")[1]);
+                id = Integer.parseInt(f[1]);
             } catch (RuntimeException e) {
                 fail(p, why, "the helper's first line was not understood: " + line[0]);
                 return null;
             }
             BuiltInVideo b = new BuiltInVideo(p, din, id, null);
+            try {
+                if (f.length >= 4) {
+                    b.width = Integer.parseInt(f[2]);
+                    b.height = Integer.parseInt(f[3]);
+                }
+                if (f.length >= 6) {
+                    b.formatTry = Integer.parseInt(f[4]);
+                    b.displayTry = Integer.parseInt(f[5]);
+                }
+            } catch (RuntimeException ignored) {
+                // only the display number matters to the stream; the rest is for the Information box
+            }
             // A display of its own shows nothing until an app is opened on it, so the caller opens the app first and then waits
             // (awaitFirst); the phone's own screen has something to show at once.
             if (waitFirst && !b.awaitFirst(6000, why)) {

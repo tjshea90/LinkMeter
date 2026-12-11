@@ -322,6 +322,7 @@ final class Screen {
         boolean held = false;
         long waited = 0;
         boolean late = false;
+        PowerSequence.Result back = null; // the Sleep this Wake did itself when a later Sleep overtook it (round 35: its result is reported)
         if (!wantOn) {
             // Said before the wait, not after it: a Wake of an earlier pick that is being carried out right now sees it before it unlocks
             // the phone (below), and so does one that the 20 s safety valve let run at the same time as this Sleep.
@@ -342,11 +343,18 @@ final class Screen {
                 if (wantOn && ORDER.overtaken(origin, gen)) {
                     // the tablet's Sleep for a later pick came while the screen was coming on: no PIN, and the phone goes back to sleep
                     // (the Sleep itself may have run already, beside this Wake, when the safety valve let it go ahead)
-                    powerLocked(c, false, false);
+                    back = powerLocked(c, false, false);
                     res = null;
                     late = true;
                 } else {
                     unlocked = res.reached && wantOn ? unlockIfSaved(c) : "";
+                    if (!unlocked.isEmpty() && ORDER.overtaken(origin, gen)) {
+                        // the Sleep came while the PIN was being typed (round 35, audit G6): typing it can take longer than the 20 s a Sleep
+                        // waits, so that Sleep may have run already, beside this Wake, and the phone would be left awake and unlocked
+                        back = powerLocked(c, false, false);
+                        res = null;
+                        late = true;
+                    }
                 }
             }
         } catch (InterruptedException e) {
@@ -360,8 +368,9 @@ final class Screen {
         }
         String src = gen >= 0 && !origin.isEmpty() ? " (Run app, pick " + gen + ")" : " (tablet)";
         if (res == null) {
-            String how = (late ? "woken, then put back to sleep without the PIN: a Sleep the tablet sent after it came meanwhile"
-                    : "not carried out: a Sleep the tablet sent after it was carried out first") + (waitNote.isEmpty() ? "" : "; " + waitNote);
+            String how = (late ? (unlocked.isEmpty() ? "woken, then put back to sleep without the PIN" : "woken and unlocked, then put back to sleep")
+                    + ": a Sleep the tablet sent after it came meanwhile" + (back != null && !back.reached ? " (but the phone did NOT go back to sleep: "
+                    + back.how + ")" : "") : "not carried out: a Sleep the tablet sent after it was carried out first") + (waitNote.isEmpty() ? "" : "; " + waitNote);
             logPower(arrived, true, src, waited, SystemClock.elapsedRealtime() - t0, how);
             Http.json(out, 200, "{\"ok\":true,\"skipped\":true,\"out\":\"Not woken: the tablet asked for Sleep after this.\",\"on\":"
                     + pm.isInteractive() + ",\"ds\":" + displayState(c) + ",\"how\":" + org.json.JSONObject.quote(how) + "}");
@@ -707,10 +716,12 @@ final class Screen {
                 }
             }
         } finally {
-            if (down) {
-                // The tablet went away mid-touch: lift the finger so the phone is not left holding a press.
+            int target = appCtl ? appDisplay : 0;
+            if (down && !(appCtl && target == 0)) {
+                // The tablet went away mid-touch: lift the finger so the phone is not left holding a press. Not when the app's display has
+                // gone already (round 35): its press went with it, and display 0 is the phone's own screen, which must never get a stray lift.
                 try {
-                    inject("u " + lx + " " + ly, appCtl ? appDisplay : 0);
+                    inject("u " + lx + " " + ly, target);
                 } catch (IOException ignored) {
                     // the helper is gone anyway
                 }
@@ -790,12 +801,19 @@ final class Screen {
             }
         }
         int[] real = realSize(c);
+        String sizeNote = "";
         int tw = (int) Math.max(240, Math.min(1920, r.qLong("w", 720))) / 16 * 16;
         int th;
         if (appMode) {
             th = (int) Math.max(240, Math.min(1920, r.qLong("h", 1280))) / 16 * 16;
         } else {
             tw = Math.min(tw, 1080);
+            // ?st=: where the tablet can show the picture (round 35): never encode many more pixels than it can show (MirrorSizing)
+            int asked = tw;
+            tw = MirrorSizing.width(tw, real[0], real[1], MirrorSizing.parseStages(r.q("st")));
+            if (tw != asked) {
+                sizeNote = ", " + tw + " wide for the tablet's screen (" + asked + " asked)";
+            }
             th = Math.max(16, Math.round(real[1] * (float) tw / real[0] / 16f) * 16);
         }
         long br = Math.max(500000, Math.min(12000000, r.qLong("br", 3000000)));
@@ -831,8 +849,13 @@ final class Screen {
                 built = BuiltInVideo.open(c, !appMode, tw, th, (int) (br / 1000), fps, dpiAsked, false, vbr, !appMode, why);
             }
             if (built == null && !appMode) {
-                builtInBadUntil = SystemClock.elapsedRealtime() + 10 * 60 * 1000L;
+                // not tried again for 1 minute after a first failure, 3 after a second, 10 after more (a one-off failure, such as a
+                // phone busy at that moment, no longer costs the built-in engine for ten minutes); a picture made resets it
+                int n = Math.min(3, ++builtInFails);
+                builtInBadUntil = SystemClock.elapsedRealtime() + (n == 1 ? 60 * 1000L : n == 2 ? 3 * 60 * 1000L : 10 * 60 * 1000L);
                 builtInBadWhy = why.toString();
+            } else if (built != null && !appMode) {
+                builtInFails = 0;
             }
             if (built != null && appMode) {
                 // the new display is empty: open the app on it, then wait for the first picture (an app that starts cold takes a few seconds;
@@ -869,12 +892,17 @@ final class Screen {
             Http.err(out, 409, "The phone could not show that app on a display of its own: " + why);
             return;
         }
-        String engine = built != null ? "built-in" + codecNote : (why.length() > 0
+        String engine = built != null ? "built-in" + codecNote + built.setupNote(tw, th) : (why.length() > 0
                 ? "screenrecord (the built-in engine failed: " + why.toString().replaceAll("[^\\x20-\\x7e]", " ") + ")" : "screenrecord");
+        engine = (engine + sizeNote).replaceAll("[^\\x20-\\x7e]", " ");
         if (engine.length() > 400) {
             engine = engine.substring(0, 400);
         }
-        Http.headOpen(out, "video/h264", "X-Size: " + (appMode ? tw + "x" + th : real[0] + "x" + real[1]) + "\r\nX-Video: " + tw + "x" + th
+        // the size the encoder really took (it may have made a smaller picture than asked when the phone refused the first): the tablet
+        // sizes its decoder from X-Video, and for an app on its own display that size is also the display's, which taps are scaled to
+        int vw = built != null && built.width > 0 ? built.width : tw;
+        int vh = built != null && built.height > 0 ? built.height : th;
+        Http.headOpen(out, "video/h264", "X-Size: " + (appMode ? vw + "x" + vh : real[0] + "x" + real[1]) + "\r\nX-Video: " + vw + "x" + vh
                 + "\r\nX-Engine: " + engine + "\r\nX-Codec: " + (hevcUsed ? "hevc" : "avc") + "\r\n");
         try {
             r.sock.setTrafficClass(0xA0); // Wi-Fi priority class "video" (WMM): the picture goes ahead of ordinary traffic on the hotspot, where the radio supports it
@@ -921,6 +949,11 @@ final class Screen {
         }
         startDark(c, r, appMode);
         try {
+            r.sock.setSendBufferSize(128 * 1024);
+        } catch (java.net.SocketException ignored) {
+            // the system's own size stays
+        }
+        try {
             while (!gone.get()) {
                 long started = SystemClock.elapsedRealtime();
                 long bytes = 0;
@@ -934,7 +967,10 @@ final class Screen {
                     }
                     // A reader thread hands what screenrecord writes to PacketCutter, which sleeps until bytes arrive (no polling).
                     final InputStream in = p.getInputStream();
-                    final LinkedBlockingQueue<byte[]> q = new LinkedBlockingQueue<>(256); // a slow tablet slows screenrecord down (a full queue blocks the reader) instead of piling up
+                    // a slow tablet slows screenrecord down (a full queue blocks the reader) instead of piling up. 32 reads, not 256 (round 35):
+                    // 256 reads of up to 64 KB could hold seconds of video behind a slow link, all shown late; the socket's own buffer is set
+                    // as the built-in engine's (pumpBuiltIn) for the same reason
+                    final LinkedBlockingQueue<byte[]> q = new LinkedBlockingQueue<>(32);
                     rd = new Thread(() -> {
                         byte[] rb = new byte[64 * 1024];
                         try {
@@ -984,9 +1020,11 @@ final class Screen {
         }
     }
 
-    /** After the built-in engine failed on this phone it is not tried again for ten minutes (the tablet sees why in X-Engine). */
+    /** After the built-in engine failed on this phone it is not tried again for a while (1, 3, then 10 minutes; the tablet sees why in X-Engine). */
     private static volatile long builtInBadUntil;
     private static volatile String builtInBadWhy = "";
+    /** Failures of the built-in engine in a row (the wait before the next try grows with them). */
+    private static volatile int builtInFails;
 
     /** Stops an app that was opened for the tablet. Only an app with a launcher icon, never LinkMeter itself or Shizuku. */
     /** An app LinkMeter may stop: one with a launcher icon, never LinkMeter itself, Shizuku or the system. */

@@ -502,7 +502,8 @@ final class AppStream {
             // No display of its own, no density, text size, panel, black screen or sound capture: what the app can see is what it sees when
             // a person holds the phone. The picture is as wide as the Screen tab's, but never more than the tablet's own pixels.
             q = "launch=" + pkg + "&w=" + AppSizing.shortSide(prefs.vidWidth(), stageShort) + "&br=" + (Math.max(prefs.vidKbps(), 2000) * 1000L)
-                    + "&eng=0&smart=0" + (locOn ? "&loc=1" : "");
+                    + "&eng=0&smart=0" + (locOn ? "&loc=1" : "")
+                    + (sw > 0 && sh > 0 ? "&st=" + MirrorSizing.stages(sw, sh, 0) : ""); // the whole tablet is the stage here (round 35)
         } else {
             // Size the app's own display from the tablet it is shown on. The picture is never wider than the tablet's own pixels (more
             // would only cost battery and Wi-Fi), and the display's density is chosen so the app lays itself out in the SAME number of dp as

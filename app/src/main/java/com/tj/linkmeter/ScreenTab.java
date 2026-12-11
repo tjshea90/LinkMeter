@@ -393,7 +393,10 @@ final class ScreenTab extends Tab {
 
     private void paintLive() {
         if (mode == 0 && gotFrame) {
-            setStatus("Live video · " + ScreenPrefs.PRESETS[prefs.preset()]
+            // the built-in engine was asked for but the phone fell back to screenrecord (round 35): said where it is seen, not only in
+            // Information, since the old recorder's picture is softer and slower to recover (the reason is in Information)
+            boolean fellBack = prefs.builtInEngine() && engineText.startsWith("screenrecord");
+            setStatus("Live video · " + ScreenPrefs.PRESETS[prefs.preset()] + (fellBack ? " · old recorder (built-in engine failed, see Information)" : "")
                     + (prefs.showStats() ? " · " + fps + " fps · " + kbps + " kbit/s (peak " + peak + ")" : ""));
             if (hud != null) {
                 hud.setText(prefs.showStats() && !typing ? fps + " fps\n" + kbps + " k" : "");
@@ -789,6 +792,16 @@ final class ScreenTab extends Tab {
 
     // ------------------------------------------------------------ video mode
 
+    /**
+     * Where the picture can be shown on this tablet, held either way (round 35): the phone then never encodes many more pixels than that
+     * (MirrorSizing). The full screen less the two button columns; the real stage is that or smaller, so the phone's cap is never too low.
+     */
+    private String stagesQuery() {
+        android.graphics.Point p = new android.graphics.Point();
+        act.getWindowManager().getDefaultDisplay().getRealSize(p);
+        return p.x > 0 && p.y > 0 ? "&st=" + MirrorSizing.stages(p.x, p.y, Ui.dp(act, 56)) : "";
+    }
+
     private void startVideo() {
         if (appShown) {
             return; // an app is shown over this tab: see appShown
@@ -806,7 +819,7 @@ final class ScreenTab extends Tab {
         String q = "w=" + prefs.vidWidth() + "&br=" + (prefs.vidKbps() * 1000L) + "&fps=" + prefs.vidFps()
                 + "&eng=" + (prefs.builtInEngine() ? 1 : 0) + "&smart=" + (prefs.smartBitrate() ? 1 : 0)
                 + (prefs.mirrorPanelOff() ? "&panel=1" : "") // the phone's own panel off while its screen is shared (experimental)
-                + prefs.codecQuery();
+                + prefs.codecQuery() + stagesQuery();
         panelAsked = false;
         boolean tune = prefs.lowDelay() == 1 || (prefs.lowDelay() == 0 && !tuneOff);
         setStatus("Starting video…");

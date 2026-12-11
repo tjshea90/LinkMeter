@@ -22,6 +22,8 @@ java -cp "$out" com.tj.linkmeter.ScreenPaceTest || fail=1
 echo "== App size on the tablet (AppSizing: native dp width, picture capped to the tablet pixels)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/AppSizing.java tools/test/AppSizingTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.AppSizingTest || fail=1
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/MirrorSizing.java tools/test/MirrorSizingTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.MirrorSizingTest || fail=1
 echo "== Apps that stay on the phone's own screen (RealScreenRules: Novig by default, the user's own words, letters and digits only so Draft Kings = draftkings, short words ignored, bounded; every other app keeps its display)"
 javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/RealScreenRules.java tools/test/RealScreenRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.RealScreenRulesTest || fail=1

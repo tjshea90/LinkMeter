@@ -393,6 +393,14 @@ public final class ShellMain {
         System.out.flush();
         BufferedReader r = new BufferedReader(new InputStreamReader(System.in));
         long down = 0;
+        // A finger, as Android's own "input tap" and scrcpy build it. The short MotionEvent.obtain(down, now, action, x, y, meta) leaves the
+        // pointer's tool type UNKNOWN: ordinary views do not look, but the system file picker (DocumentsUI, through AndroidX's selection
+        // library) routes a tap on a file by tool type (finger or mouse) and sends any other kind to a handler that does nothing, which is
+        // why the picker opened and scrolled but a tap on a file was ignored (round 35). One pointer, reused for every event.
+        MotionEvent.PointerProperties[] props = {new MotionEvent.PointerProperties()};
+        props[0].id = 0;
+        props[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
+        MotionEvent.PointerCoords[] coords = {new MotionEvent.PointerCoords()};
         String line;
         while ((line = r.readLine()) != null) {
             String[] p = line.trim().split(" ");
@@ -412,9 +420,14 @@ public final class ShellMain {
                     if (action == MotionEvent.ACTION_DOWN) {
                         down = now;
                     }
-                    MotionEvent e = MotionEvent.obtain(down, now, action,
-                            Float.parseFloat(p[1]), Float.parseFloat(p[2]), 0);
-                    e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+                    MotionEvent.PointerCoords pc = coords[0];
+                    pc.clear();
+                    pc.x = Float.parseFloat(p[1]);
+                    pc.y = Float.parseFloat(p[2]);
+                    pc.pressure = action == MotionEvent.ACTION_UP ? 0f : 1f; // as "input tap": lifted on the way up
+                    pc.size = 1f;
+                    MotionEvent e = MotionEvent.obtain(down, now, action, 1, props, coords, 0, 0, 1f, 1f, 0, 0,
+                            InputDevice.SOURCE_TOUCHSCREEN, 0);
                     stamp(e);
                     inj.invoke(im, e, 0);
                     e.recycle();
@@ -481,11 +494,18 @@ public final class ShellMain {
             return;
         }
         try {
-            android.view.InputEvent.class.getMethod("setDisplayId", int.class).invoke(e, injDisplay);
+            Method m = setDisplayId;
+            if (m == null) {
+                m = android.view.InputEvent.class.getMethod("setDisplayId", int.class); // looked up once, not for every touch of a drag
+                setDisplayId = m;
+            }
+            m.invoke(e, injDisplay);
         } catch (Throwable ignored) {
             // an event without a display goes to the default one
         }
     }
+
+    private static volatile Method setDisplayId;
 
     // ------------------------------------------------------------ hotspot Wi-Fi band
 

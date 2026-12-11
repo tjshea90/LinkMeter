@@ -32,7 +32,7 @@ import java.nio.ByteBuffer;
  *   - a display of its own for one app: the app runs on the phone but not on the phone's screen (mode "new").
  *
  * Arguments: stream mirror|new WIDTH HEIGHT KBPS FPS [DPI [avc|hevc [0|1 = variable bitrate]]]. WIDTH and HEIGHT are multiples of 16.
- * Standard output: one text line, "LMSTREAM <displayId> <width> <height>", then packets [int32 big-endian length][bytes of
+ * Standard output: one text line, "LMSTREAM <displayId> <width> <height> <formatAttempt> <displayTry>", then packets [int32 big-endian length][bytes of
  * Annex-B H.264], the same as the phone sends the tablet. Or one line "ERR <why>" and the process ends.
  * Standard input: lines "k" (a keyframe now), "b <bits per second>" (a new bitrate), and the end of the input ends the stream.
  * This runs in a process where the hidden-API checks do not apply, so reflection works; every hidden call is tried in more than
@@ -101,6 +101,7 @@ final class ScreenEncoder {
         Surface surface = null;
         // Like scrcpy (SurfaceEncoder.prepareRetry, downsize on error): an encoder that refuses this picture size is given a smaller one
         // (three quarters, multiples of 16, the same shape) instead of giving up; the size that worked is in the first line.
+        int tried = -1; // which format attempt the encoder took (0 = all the keys; see format)
         for (int shrink = 0; shrink < 3 && codec == null; shrink++) {
             for (int attempt = 0; attempt < 3 && codec == null; attempt++) {
                 MediaCodec c = null;
@@ -110,6 +111,7 @@ final class ScreenEncoder {
                     surface = c.createInputSurface();
                     c.start();
                     codec = c;
+                    tried = attempt;
                 } catch (Throwable t) {
                     how.append("encoder ").append(w).append("x").append(h).append(" try ").append(attempt).append(": ").append(brief(t)).append("; ");
                     if (c != null) {
@@ -137,6 +139,7 @@ final class ScreenEncoder {
         enc = codec;
 
         VirtualDisplay vd = null;
+        lastDisplayTry = -1;
         if (mirror) {
             vd = mirrorDisplay(ctx, w, h, dpi, surface, how);
         } else {
@@ -151,7 +154,9 @@ final class ScreenEncoder {
 
         final DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 64 * 1024));
         synchronized (OUT_LOCK) {
-            System.out.println("LMSTREAM " + displayId + " " + w + " " + h);
+            // the size the encoder really took (it may have made it smaller, above), which format attempt and which display try worked: the
+            // phone app tells the tablet (the picture's real size for touches; the rest in the Information box, so a weaker set-up is seen)
+            System.out.println("LMSTREAM " + displayId + " " + w + " " + h + " " + tried + " " + lastDisplayTry);
             System.out.flush();
         }
 
@@ -338,10 +343,18 @@ final class ScreenEncoder {
                 f.setFloat("max-fps-to-encoder", fps);
             }
             // Like scrcpy: a still screen produces no pictures at all, and the last picture of a scroll stays as blurry as the
-            // constant bitrate made it. Have the encoder repeat the last picture after half a second (a few hundred bytes,
-            // better quality each time), so a screen that stops moving sharpens, and the stream is never silent for long.
-            // scrcpy repeats after 0.1 s; half a second costs the radio less.
-            f.setLong("repeat-previous-frame-after", 500_000L);
+            // constant bitrate made it. Have the encoder repeat the last picture (a few hundred bytes, better quality each time), so a
+            // screen that stops moving sharpens. Android repeats it at most 10 times after the screen stops (GraphicBufferSource,
+            // kRepeatLastFrameCount), so the gap decides only HOW SOON the screen is sharp, not how much is sent: 0.1 s (scrcpy's value)
+            // sharpens within about a second; the old 0.5 s took five, and its repeats also kept the Screen tab's sharp still from
+            // showing until they ended (each one counted as "the screen moved"). Round 35.
+            f.setLong("repeat-previous-frame-after", 100_000L);
+            if (Build.VERSION.SDK_INT >= 29) {
+                // No B-frames (pictures that wait for a later one): they would add a frame or more of delay, and the tablet rewrites the header
+                // to say "no reordering" (SpsFix). Most real-time encoders make none already; this makes sure. An encoder that refuses the
+                // format is tried again without the extra keys (attempt 1).
+                f.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0);
+            }
             if (Build.VERSION.SDK_INT >= 24) {
                 f.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED); // what scrcpy asks for: the decoder never has to guess
             }
@@ -410,6 +423,9 @@ final class ScreenEncoder {
         return null;
     }
 
+    /** Which of newDisplay's flag sets the phone accepted (-1: a mirror, or none). One stream per helper process. */
+    private static int lastDisplayTry = -1;
+
     /** A display of its own, not on the phone's screen: what runs on it is seen only through this stream. */
     private static VirtualDisplay newDisplay(Context ctx, int w, int h, int dpi, Surface s, StringBuilder how) {
         int flags = F_PUBLIC | F_OWN_CONTENT_ONLY | F_SUPPORTS_TOUCH | F_ROTATES_WITH_CONTENT | F_DESTROY_CONTENT_ON_REMOVAL;
@@ -426,6 +442,7 @@ final class ScreenEncoder {
             try {
                 VirtualDisplay v = displayManager(ctx).createVirtualDisplay("LinkMeter", w, h, dpi, s, tries[i]);
                 if (v != null) {
+                    lastDisplayTry = i; // 0 = every flag (trusted, own focus on Android 14+); 3 = the plain public display
                     return v;
                 }
                 how.append("display ").append(i).append(": null; ");
