@@ -19,6 +19,14 @@ final class BitrateGovernor {
     private long calmSinceMs;
     private final long[] recent = {Long.MIN_VALUE, Long.MIN_VALUE, Long.MIN_VALUE};
     private int recentAt;
+    /** The target went below 70% of the choice since the last clean picture was asked for: parts of the picture were made at the low rate. */
+    private boolean degraded;
+    private boolean keyframeOwed;
+    private long lastKeyMs = Long.MIN_VALUE;
+    private long lowestBps;
+    private int cuts;
+    private int raises;
+    private int keyframes;
 
     /** A picture that takes longer than this to hand to the network is a sign the link cannot keep up. */
     static final long SLOW_MS = 100;
@@ -30,12 +38,37 @@ final class BitrateGovernor {
     static final long COOLDOWN_MS = 1500;
     /** This long without a slow write before the bitrate goes up a step. */
     static final long CALM_MS = 2000;
+    /** At most one asked-for keyframe in this long (a keyframe is several times the size of an ordinary picture). */
+    static final long KEYFRAME_GAP_MS = 8000;
 
     BitrateGovernor(long capBps) {
         this.capBps = Math.max(300000, capBps);
         this.floorBps = Math.max(400000, this.capBps / 3);
         this.targetBps = this.capBps;
+        this.lowestBps = this.capBps;
         this.calmSinceMs = Long.MIN_VALUE;
+    }
+
+    /**
+     * True once after the bitrate has come back to (nearly) what the user chose from a time it was well below it: the encoder should now make
+     * one keyframe. Parts of the screen that were drawn at the low rate stay as blocky as it made them until the next keyframe, which the
+     * encoder only makes every 20 seconds, however much the rate is raised meanwhile (a screen that hardly changes does not get re-drawn).
+     * At most one every {@link #KEYFRAME_GAP_MS}; an owed one that is too soon waits for that time.
+     */
+    boolean takeKeyframe(long nowMs) {
+        if (!keyframeOwed || (lastKeyMs != Long.MIN_VALUE && nowMs - lastKeyMs < KEYFRAME_GAP_MS)) {
+            return false;
+        }
+        keyframeOwed = false;
+        lastKeyMs = nowMs;
+        keyframes++;
+        return true;
+    }
+
+    /** What happened to the bitrate in this run, for the Probe: the choice, now, the lowest it went, how often it changed, keyframes asked for. */
+    String summary() {
+        return (capBps / 1000) + " kbit/s chosen, " + (targetBps / 1000) + " now, lowest " + (lowestBps / 1000) + ", "
+                + cuts + " cuts, " + raises + " raises, " + keyframes + " keyframes asked for";
     }
 
     long target() {
@@ -67,6 +100,11 @@ final class BitrateGovernor {
             if (nowMs - lastChangeMs >= COOLDOWN_MS && targetBps > floorBps) {
                 lastChangeMs = nowMs;
                 targetBps = Math.max(floorBps, targetBps * 85 / 100);
+                cuts++;
+                lowestBps = Math.min(lowestBps, targetBps);
+                if (targetBps * 10 < capBps * 7) {
+                    degraded = true;
+                }
                 return targetBps;
             }
             return -1;
@@ -75,6 +113,11 @@ final class BitrateGovernor {
             lastChangeMs = nowMs;
             calmSinceMs = nowMs;
             targetBps = Math.min(capBps, targetBps * 125 / 100);
+            raises++;
+            if (degraded && targetBps * 10 >= capBps * 9) {
+                degraded = false;
+                keyframeOwed = true;
+            }
             return targetBps;
         }
         return -1;

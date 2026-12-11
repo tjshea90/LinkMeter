@@ -1123,12 +1123,26 @@ final class Screen {
         }
     }
 
+    /** The bitrate governor of the last built-in video run, for the Probe: blur that stays shows here as a low "now" or a "lowest" far under the choice. */
+    private static volatile BitrateGovernor lastGov;
+    private static volatile boolean lastGovSmart;
+
+    static String videoLog() {
+        BitrateGovernor g = lastGov;
+        if (g == null) {
+            return "no built-in video since LinkMeter started";
+        }
+        return (lastGovSmart ? "Smart bitrate on: " : "Smart bitrate OFF (the rate stays at the choice): ") + g.summary();
+    }
+
     /**
      * Hands the built-in engine's pictures to the tablet. The engine already makes exactly one picture per packet, so nothing
      * is cut or guessed here. While it runs, the time each picture takes to leave decides the bitrate (BitrateGovernor).
      */
     private static void pumpBuiltIn(Context c, boolean holdCpu, BuiltInVideo b, OutputStream out, java.net.Socket sock, long capBps, boolean smart, AtomicBoolean gone) throws IOException {
         BitrateGovernor gov = new BitrateGovernor(capBps);
+        lastGov = gov;
+        lastGovSmart = smart;
         long heldAt = 0;
         byte[] buf = b.first;
         out.write(buf, 0, buf.length);
@@ -1167,6 +1181,9 @@ final class Screen {
                 long nb = gov.onPicture(t1, len, t1 - t0);
                 if (nb > 0) {
                     b.setBitrate(nb);
+                }
+                if (gov.takeKeyframe(t1)) {
+                    b.keyframe(); // the rate is back after a low time: draw the screen clean once (see BitrateGovernor.takeKeyframe)
                 }
             }
         }

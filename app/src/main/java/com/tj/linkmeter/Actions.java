@@ -1039,12 +1039,17 @@ final class Actions {
             "dumpsys display 2>&1 | grep -E 'DisplayDeviceInfo|mDisplayId=' | cut -c1-400 | head -20",
             "settings get global development_settings_enabled; settings get global adb_enabled; settings get global adb_wifi_enabled; "
                     + "settings get secure mock_location 2>&1; settings get secure location_mode",
+            // A phone app's file picker that does nothing while the app is shown on the tablet (run this while it is open, or right after): which
+            // activity is in front on which display (the picker should be on the display LinkMeter made, not the phone's own), and the open tasks
+            "dumpsys activity activities 2>&1 | grep -E 'topResumedActivity|ResumedActivity|Display #|mDisplayId|Task display' | cut -c1-260 | head -30",
         };
         StringBuilder sb = new StringBuilder();
         // Android 17 and Shizuku: which Shizuku app and server this is (the app's own view first, then what the shell sees)
         sb.append("$ shizuku, as this app sees it\n").append(Priv.facts(c)).append("\n\n");
         // the order the phone really carried out the tablet's Wakes and Sleeps in (Run app's Cancel must end with a Sleep), and any wait or skip
         sb.append("$ the last Wakes and Sleeps, oldest first\n").append(Screen.powerLog()).append("\n\n");
+        // blurry video that stays: the bitrate the last built-in video ended at and how low it went (run the Probe right after it blurs)
+        sb.append("$ the last built-in video's bitrate\n").append(Screen.videoLog()).append("\n\n");
         for (String cmd : cmds) {
             sb.append("$ ").append(cmd).append('\n');
             sb.append(Priv.run(cmd, 20).out).append("\n\n");

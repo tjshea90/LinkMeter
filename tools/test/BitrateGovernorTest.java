@@ -15,6 +15,140 @@ public final class BitrateGovernorTest {
         }
     }
 
+    /** A trouble spell takes the rate low; when it climbs back, ONE keyframe is asked for (blur that stays after the link recovers). */
+    private static void keyframes() {
+        // a good link never asks
+        BitrateGovernor g = new BitrateGovernor(3_000_000);
+        long t = 10_000;
+        boolean asked = false;
+        for (int i = 0; i < 3000; i++) {
+            t += 33;
+            g.onPicture(t, 12000, 4);
+            asked |= g.takeKeyframe(t);
+        }
+        yes(!asked, "a good link never asks for a keyframe");
+
+        // a spell of trouble (every picture slow for 6 s), then calm
+        g = new BitrateGovernor(3_000_000);
+        t = 10_000;
+        int asks = 0;
+        long askedAt = -1;
+        for (int i = 0; i < 180; i++) { // 6 s of slow writes
+            t += 33;
+            g.onPicture(t, 12000, 150);
+            if (g.takeKeyframe(t)) {
+                asks++;
+            }
+        }
+        yes(g.target() < 2_100_000, "the spell took the rate under 70% of the choice (" + g.target() + ")");
+        yes(asks == 0, "no keyframe while it is still down");
+        for (int i = 0; i < 1200 && g.target() < 3_000_000; i++) { // calm
+            t += 33;
+            g.onPicture(t, 12000, 4);
+            if (g.takeKeyframe(t)) {
+                asks++;
+                askedAt = t;
+            }
+        }
+        yes(g.target() == 3_000_000, "calm brings it back to the choice");
+        for (int i = 0; i < 300; i++) { // and a long calm after that
+            t += 33;
+            g.onPicture(t, 12000, 4);
+            if (g.takeKeyframe(t)) {
+                asks++;
+            }
+        }
+        yes(asks == 1 && askedAt > 0, "exactly one keyframe is asked for after the recovery (" + asks + ")");
+        yes(g.summary().contains("3000 kbit/s chosen") && g.summary().contains("1 keyframes asked for") && g.summary().contains("cuts")
+                && g.summary().contains("raises"), "the summary says what happened: " + g.summary());
+
+        // a small dip (never under 70%) does not ask: parts of the picture were hardly worse
+        g = new BitrateGovernor(3_000_000);
+        t = 10_000;
+        g.onPicture(t, 12000, 600); // one stall: 2550 kbit/s (85%)
+        asks = 0;
+        for (int i = 0; i < 600; i++) {
+            t += 33;
+            g.onPicture(t, 12000, 4);
+            if (g.takeKeyframe(t)) {
+                asks++;
+            }
+        }
+        yes(g.target() == 3_000_000 && asks == 0, "a dip to 85% and back asks for nothing");
+
+        // two spells close together: at most one keyframe per KEYFRAME_GAP_MS; an owed one waits for the gap, then comes
+        g = new BitrateGovernor(3_000_000);
+        t = 10_000;
+        asks = 0;
+        long first = -1;
+        long second = -1;
+        for (int round = 0; round < 2; round++) {
+            for (int i = 0; i < 180; i++) {
+                t += 33;
+                g.onPicture(t, 12000, 150);
+            }
+            for (int i = 0; i < 1500; i++) {
+                t += 33;
+                g.onPicture(t, 12000, 4);
+                if (g.takeKeyframe(t)) {
+                    asks++;
+                    if (first < 0) {
+                        first = t;
+                    } else {
+                        second = t;
+                    }
+                }
+            }
+        }
+        yes(asks == 2 && second - first >= 8000, "two separate recoveries: two keyframes, never closer than the gap (" + asks + ")");
+        // a second trouble spell right after the first recovery: its keyframe is owed sooner than the gap, so it waits for it
+        g = new BitrateGovernor(3_000_000);
+        t = 10_000;
+        for (int i = 0; i < 3; i++) { // stalls 1.6 s apart: 2550, 2167, 1842 kbit/s
+            g.onPicture(t, 12000, 600);
+            t += 1600;
+        }
+        long k1 = -1;
+        long k2 = -1;
+        int n = 0;
+        boolean again = false;
+        for (int i = 0; i < 2000 && k2 < 0; i++) {
+            t += 33;
+            g.onPicture(t, 12000, 4);
+            if (g.takeKeyframe(t)) {
+                n++;
+                if (k1 < 0) {
+                    k1 = t;
+                } else {
+                    k2 = t;
+                }
+            }
+            if (k1 >= 0 && !again && g.target() >= 2_700_000) { // the first recovery is done: trouble again at once (two stalls: under 70%)
+                again = true;
+                g.onPicture(t, 12000, 600);
+                t += 1600;
+                g.onPicture(t, 12000, 600);
+                t += 1600;
+                g.onPicture(t, 12000, 600);
+            }
+        }
+        yes(k1 > 0 && k2 > 0 && n == 2, "two quick recoveries each ask for a keyframe (" + n + ")");
+        yes(k2 - k1 >= 8000, "but never closer than 8 s: " + (k2 - k1) + " ms apart");
+        // a recovery that comes right after an earlier keyframe waits for the gap
+        g = new BitrateGovernor(3_000_000);
+        t = 10_000;
+        for (int i = 0; i < 180; i++) {
+            t += 33;
+            g.onPicture(t, 12000, 150);
+        }
+        for (int i = 0; i < 1200 && g.target() < 3_000_000; i++) {
+            t += 33;
+            g.onPicture(t, 12000, 4);
+        }
+        yes(g.takeKeyframe(t), "the owed keyframe is given once the rate is back");
+        yes(!g.takeKeyframe(t) && !g.takeKeyframe(t + 100), "and not again");
+    }
+
     public static void main(String[] a) {
         // a good link never changes anything
         BitrateGovernor g = new BitrateGovernor(3_000_000);
@@ -95,6 +229,8 @@ public final class BitrateGovernorTest {
         // tiny cap is raised to a usable minimum
         g = new BitrateGovernor(100);
         yes(g.target() >= 300_000, "never below 300 kbit/s");
+
+        keyframes();
 
         System.out.println(checks + " checks, " + fails + " failed");
         System.exit(fails == 0 ? 0 : 1);

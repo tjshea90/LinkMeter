@@ -728,6 +728,8 @@ location off.
   Requests without both words (Screen tab buttons, Home, older tablet apps) are neither compared nor remembered; an older phone app ignores the words. The Probe's second block,
   "the last Wakes and Sleeps, oldest first" (`Screen.powerLog`, last 8), shows when each came, where from, how long it waited for the one before, and what happened.
 
+- Blur that stays (round 33, NOT RUN ON A DEVICE): after `BitrateGovernor` has taken the rate under 70% of the choice and it is back at 90% or more, `Screen.pumpBuiltIn` asks the encoder for one keyframe (`BuiltInVideo.keyframe()`, "k"; at most one per 8 s): the screen is drawn clean once instead of waiting for the 20 s keyframe. The Probe's block "the last built-in video's bitrate" (`Screen.videoLog`) says how low the rate went and how often it changed. Black apps are apps with a secure window (FLAG_SECURE): that is not worked around on purpose.
+
 ## Apps that stay on the phone's own screen (2026-12-09 twenty-sixth round, NOT RUN ON A DEVICE)
 
 THE USER SAID: Run app made Novig reject the phone's location (spoofing / remote control); the ordinary remote control of the phone's screen did not. "Make Novig always open on the
