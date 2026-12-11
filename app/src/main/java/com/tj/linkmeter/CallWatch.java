@@ -73,11 +73,11 @@ final class CallWatch {
     private int holds;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
-    private final ExecutorService net = Executors.newFixedThreadPool(2, r -> {
+    private final ExecutorService net = Pools.napping(Executors.newFixedThreadPool(2, r -> {
         Thread t = new Thread(r, "linkmeter-calls");
         t.setDaemon(true);
         return t;
-    });
+    }));
     private final Object lock = new Object();
     private volatile Calls.Now now = new Calls.Now();
     private volatile long receivedAt;

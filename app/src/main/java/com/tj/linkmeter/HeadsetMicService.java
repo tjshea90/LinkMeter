@@ -63,6 +63,13 @@ public final class HeadsetMicService extends Service {
 
     private final Runnable engage = this::engage;
 
+    /** Six seconds after the ask: if the headset has not switched to its call mode by then, wait for it (cancelled when the service ends or asks again). */
+    private final Runnable scoCheck = () -> {
+        if (running && !am.isBluetoothScoOn() && Cfg.headsetMic(this)) {
+            waitForHeadset("the headset did not switch to its call mode");
+        }
+    };
+
     private final BroadcastReceiver watch = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
@@ -73,8 +80,15 @@ public final class HeadsetMicService extends Service {
                     tries = 0;
                     status = "on: the headset mic is the tablet's mic";
                 } else if (s == AudioManager.SCO_AUDIO_STATE_DISCONNECTED && Cfg.headsetMic(HeadsetMicService.this)) {
-                    status = "the headset let go of the call mode; trying again";
-                    again(3000);
+                    if (i.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_PREVIOUS_STATE, -1) == AudioManager.SCO_AUDIO_STATE_CONNECTED) {
+                        status = "the headset let go of the call mode; trying again";
+                        again(3000);
+                    } else {
+                        // The ask for the call mode itself got nothing (no headset connected, or it refused): Android says "disconnected" at once, and
+                        // asking again every 3 seconds for ever would keep the tablet's Bluetooth busy for nothing. The slow wait instead (5 s, 10 s ...
+                        // up to a minute); a headset that is switched on later comes in through ACL_CONNECTED below, at once.
+                        waitForHeadset("no Bluetooth headset is in its call mode");
+                    }
                 }
             } else if (BluetoothDevice.ACTION_ACL_CONNECTED.equals(a)) {
                 tries = 0;
@@ -116,6 +130,7 @@ public final class HeadsetMicService extends Service {
     public void onDestroy() {
         running = false;
         h.removeCallbacks(engage);
+        h.removeCallbacks(scoCheck);
         try {
             unregisterReceiver(watch);
         } catch (RuntimeException ignored) {
@@ -128,6 +143,7 @@ public final class HeadsetMicService extends Service {
 
     private void again(long ms) {
         h.removeCallbacks(engage);
+        h.removeCallbacks(scoCheck);
         h.postDelayed(engage, ms);
     }
 
@@ -159,11 +175,8 @@ public final class HeadsetMicService extends Service {
             am.setBluetoothScoOn(true);
             am.startBluetoothSco();
             status = "asking the headset…";
-            h.postDelayed(() -> {
-                if (running && !am.isBluetoothScoOn() && Cfg.headsetMic(this)) {
-                    waitForHeadset("the headset did not switch to its call mode");
-                }
-            }, 6000);
+            h.removeCallbacks(scoCheck);
+            h.postDelayed(scoCheck, 6000);
         } catch (RuntimeException e) {
             status = "failed: " + e;
         }

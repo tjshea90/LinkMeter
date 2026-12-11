@@ -93,6 +93,8 @@ final class PhoneTab extends Tab {
             if (!CallAccess.missing(act).isEmpty()) {
                 allowCalls();
             }
+        } else {
+            CallService.sleep(); // off means asleep: no receiver for the phone's state, the volume keys or the headset's Bluetooth is left
         }
         refresh();
     };

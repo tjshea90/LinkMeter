@@ -318,6 +318,33 @@ public final class FastCodecTest {
         k[15] ^= 1;
         yes(!FastProto.knownKey(keys, k, 0, 16), "one bit wrong is unknown");
         yes(!FastProto.knownKey(new ArrayList<byte[]>(), FastProto.key("a"), 0, 16), "no paired tablet: nothing is known");
+        // the datagram's key sits at the front of a bigger array, and a header may start anywhere in it (no copies are made: the offset must be honoured)
+        byte[] inBig = new byte[40];
+        System.arraycopy(FastProto.key("a"), 0, inBig, 7, 16);
+        yes(FastProto.knownKey(keys, inBig, 7, 16), "a key found at offset 7");
+        yes(!FastProto.knownKey(keys, inBig, 6, 16), "and not one byte earlier");
+        yes(!FastProto.knownKey(keys, inBig, 8, 16), "nor one byte later");
+        yes(FastProto.knownKey(keys, inBig, 7, 8), "its first 8 bytes at offset 7 (a UDP header)");
+        for (int bad = 0; bad < 16; bad++) {
+            byte[] w = FastProto.key("a");
+            w[bad] ^= (byte) 0x80;
+            yes(!FastProto.knownKey(keys, w, 0, 16), "a wrong byte at position " + bad + " is unknown (every position counts)");
+        }
+        byte[] w8 = FastProto.key("a");
+        w8[12] ^= 1;
+        yes(FastProto.knownKey(keys, w8, 0, 8), "a wrong byte beyond the 8 bytes a UDP header carries is not looked at");
+        // a key two tablets share the first byte of is still only known as a whole
+        List<byte[]> two = new ArrayList<>();
+        byte[] a1 = new byte[16];
+        byte[] a2 = new byte[16];
+        a2[15] = 1;
+        two.add(a1);
+        two.add(a2);
+        yes(FastProto.knownKey(two, a2, 0, 16), "the second of two similar keys");
+        yes(FastProto.knownKey(two, a1, 0, 16), "the first of two similar keys");
+        byte[] a3 = new byte[16];
+        a3[15] = 2;
+        yes(!FastProto.knownKey(two, a3, 0, 16), "a third, similar one is unknown");
     }
 
     private static void hello() {

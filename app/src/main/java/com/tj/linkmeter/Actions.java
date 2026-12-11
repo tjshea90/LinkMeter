@@ -406,6 +406,9 @@ final class Actions {
         String[][] steps = {
             {"no battery limits for LinkMeter", "cmd deviceidle whitelist +" + p},
             {"kept ready in the background", "am set-standby-bucket " + p + " active"},
+            // the per-app "unrestricted" switch (Settings > Apps > Battery): a phone where it was set to "restricted" holds the relay back with
+            // the screen off whatever the Doze list says. Set to allow it is the same as the user choosing "Unrestricted".
+            {"background work always allowed", "appops set " + p + " RUN_ANY_IN_BACKGROUND allow"},
             {"access to all files", Build.VERSION.SDK_INT >= 30 ? "appops set " + p + " MANAGE_EXTERNAL_STORAGE allow" : ""},
             {"the phone permission", "pm grant " + p + " android.permission.READ_PHONE_STATE"},
             {"notifications", Build.VERSION.SDK_INT >= 33 ? "pm grant " + p + " android.permission.POST_NOTIFICATIONS" : ""},
@@ -1004,6 +1007,10 @@ final class Actions {
             // Android's own Battery saver (the option): the switch, its sticky flag, Samsung's own switch if there is one, and what the system says
             "settings get global low_power; settings get global low_power_sticky; settings get system psm_switch; "
                     + "dumpsys power 2>&1 | grep -iE 'mBatterySaver|PowerSaveMode|low.?power' | head -12",
+            // Samsung's own Power saving options (its "Limit CPU speed to 70%" and, on 5G phones, a "Turn off 5G" choice would slow Fast Wi-Fi with the
+            // saver on): whichever of its switches the phone keeps in the system and global settings (names differ between One UI versions)
+            "settings list system 2>&1 | grep -iE 'psm|power_sav|powersav|5g|cpu_limit|ultra_power|max_power' | head -20; "
+                    + "settings list global 2>&1 | grep -iE 'psm|power_sav|powersav|low_power|5g|ultra_power|max_power' | head -20",
             "cat /sys/class/power_supply/battery/current_now 2>&1; dumpsys battery 2>&1 | head -30",
             // Android 17 (API 37): the full SDK number, the commands the link and the sleep depend on, and whether Bluetooth is one of the radios
             // airplane mode takes away (airplane_mode_radios) and whether it may be switched back on inside it (the toggleable list)

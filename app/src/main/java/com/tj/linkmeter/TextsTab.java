@@ -50,7 +50,7 @@ final class TextsTab extends Tab {
     private static final int LIST_DP = 340;
 
     /** Reads from the phone (lists, conversations, searches): three at once, so that opening a conversation does not wait for a slow list. */
-    private final ExecutorService net = Executors.newFixedThreadPool(3, daemon("linkmeter-texts"));
+    private final ExecutorService net = Pools.napping(Executors.newFixedThreadPool(3, daemon("linkmeter-texts")));
     /** Things that change something (mark read, delete, grant, saving the copy): one at a time, in the order they were asked. */
     private final ExecutorService out = Executors.newSingleThreadExecutor(daemon("linkmeter-texts-out"));
     /**

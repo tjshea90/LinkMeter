@@ -169,6 +169,30 @@ final class CallBackend implements CallApi.Backend {
         headset.ensure();
     }
 
+    /**
+     * Stops listening (the phone's state, the volume keys, the headset's Bluetooth): when the user switches Calls off, and when the phone's
+     * service is stopped. Start comes back by itself with the next {@link #start} (the service's start, the switch, a request).
+     */
+    synchronized void stop() {
+        if (!started) {
+            return;
+        }
+        started = false;
+        try {
+            ctx.unregisterReceiver(phoneState);
+        } catch (RuntimeException ignored) {
+            // not registered
+        }
+        try {
+            ctx.unregisterReceiver(volumeChanged);
+        } catch (RuntimeException ignored) {
+            // not registered (the volume broadcast was refused at the start)
+        }
+        watchdogHandler.removeCallbacks(watchdog);
+        watchdogArmed = false;
+        headset.stop();
+    }
+
     // ------------------------------------------------------------------ the switch and the permissions
 
     @Override

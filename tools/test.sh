@@ -60,6 +60,10 @@ echo "== How long Fast Wi-Fi keeps the phone's CPU awake after the last byte (Wa
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/WakeTail.java tools/test/WakeTailTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.WakeTailTest || fail=1
 
+echo "== How many failed events the Fast Wi-Fi relay shrugs off before it stops (ErrorBudget: one broken connection must not end the tablet's other connections, a loop that fails again and again must not spin the phone)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/ErrorBudget.java tools/test/ErrorBudgetTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.ErrorBudgetTest || fail=1
+
 echo "== Video bitrate on a weak link (BitrateGovernor: slow writes lower it quickly, calm seconds raise it slowly, within the chosen limit)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/BitrateGovernor.java tools/test/BitrateGovernorTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.BitrateGovernorTest || fail=1

@@ -94,6 +94,10 @@ final class StreamGuard {
      * location and text size), and lets go of the wake locks at once.
      */
     static int releaseAll() {
+        return releaseAll("the tablet asked the phone to rest");
+    }
+
+    static int releaseAll(String why) {
         List<Socket> doomed;
         synchronized (LOCK) {
             doomed = new ArrayList<>(SOCKETS);
@@ -108,7 +112,7 @@ final class StreamGuard {
             }
         }
         if (!doomed.isEmpty()) {
-            HotspotJournal.note("the tablet asked the phone to rest: " + doomed.size() + " stream(s) closed");
+            HotspotJournal.note(why + ": " + doomed.size() + " stream(s) closed");
         }
         for (Socket s : doomed) {
             try {
@@ -135,6 +139,11 @@ final class StreamGuard {
             try {
                 Thread.sleep(GuardRules.TICK_MS);
             } catch (InterruptedException e) {
+                synchronized (LOCK) {
+                    if (watcher == Thread.currentThread()) {
+                        watcher = null; // a watcher that ends must say so, or no next stream would ever start a new one
+                    }
+                }
                 return;
             }
             List<Socket> doomed = null;

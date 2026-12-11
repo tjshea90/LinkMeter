@@ -37,6 +37,26 @@ final class Thumbs {
         return instance;
     }
 
+    /**
+     * Android says memory is short, or this app's screens are out of sight: the picture cache lets go (the pictures come back from the disk cache
+     * when they are asked for again). Does not make the cache if the Files tab was never opened. 40 and up: the app is in the background list;
+     * 15: the system is critically short while the app runs; 20: the screen went away (half of it goes).
+     */
+    static void trim(int level) {
+        Thumbs t;
+        synchronized (Thumbs.class) {
+            t = instance;
+        }
+        if (t == null) {
+            return;
+        }
+        if (level >= 40 || level == 15) {
+            t.cache.evictAll();
+        } else if (level >= 20) {
+            t.cache.trimToSize(t.cache.maxSize() / 2);
+        }
+    }
+
     private final LruCache<String, Bitmap> cache;
     private final Set<String> missing = new HashSet<>();
     private final ArrayDeque<Runnable> stack = new ArrayDeque<>();

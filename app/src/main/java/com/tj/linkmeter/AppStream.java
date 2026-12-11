@@ -61,6 +61,8 @@ final class AppStream {
     private FrameLayout panel;
     /** Close and Apps end the app on the phone too; a pause or a lost link only ends the picture. */
     private boolean closeOnPhone;
+    /** The "Apps" button: this app ends but the next one is being picked, so the phone this app woke is NOT put to sleep between the two. */
+    private boolean keepAwake;
     private boolean darkReported;
     private PhoneSound sound;
     private boolean soundMuted;
@@ -106,17 +108,31 @@ final class AppStream {
     }
 
     static void pick(final MainActivity act) {
+        pick(act, false);
+    }
+
+    /**
+     * keepAsking: the "Apps" button of an app that is shown now. That app's end did not put the phone to sleep (keepAwake), so whether the
+     * phone was asleep BEFORE any of this is still what wokeIt says: it is not looked at again (the phone is awake because of this tablet now).
+     */
+    private static void pick(final MainActivity act, boolean keepAsking) {
         Toast.makeText(act, "Asking the phone for its apps…", Toast.LENGTH_SHORT).show();
         // Wake the phone and unlock it (the phone types the saved PIN) while the user is still choosing the app. First one look at whether it
         // was asleep: only a phone that this app woke is put back to sleep when the app ends (see end()); a phone somebody is holding is not.
-        Call.runOverHotspot(act, "GET", "/screen/state", 4000, (okState, textState, jsonState) -> {
-            wokeIt = okState && jsonState != null && !jsonState.optBoolean("on", true);
-            PinSync.ensure(act, () -> act.ui.post(() -> Call.runOverHotspot(act, "POST", PhonePower.WAKE, 30000, (ok, text, json) -> {
-                // nothing to show: if it fails, starting the app wakes and unlocks the phone again
-            })));
-        });
+        final Runnable wake = () -> PinSync.ensure(act, () -> act.ui.post(() -> Call.runOverHotspot(act, "POST", PhonePower.WAKE, 30000, (ok, text, json) -> {
+            // nothing to show: if it fails, starting the app wakes and unlocks the phone again
+        })));
+        if (keepAsking) {
+            wake.run();
+        } else {
+            Call.runOverHotspot(act, "GET", "/screen/state", 4000, (okState, textState, jsonState) -> {
+                wokeIt = okState && jsonState != null && !jsonState.optBoolean("on", true);
+                wake.run();
+            });
+        }
         Call.runOverHotspot(act, "GET", "/screen/apps", 10000, (ok, text, json) -> {
             if (!ok || json == null || !json.has("apps")) {
+                sleepIfWoken(act); // nothing will be shown: the phone this call woke goes back to sleep
                 new AlertDialog.Builder(act).setTitle("The phone's apps")
                         .setMessage("The phone did not send its list of apps: " + text
                                 + "\n\nThis needs the hotspot link, and an up-to-date LinkMeter on the phone.")
@@ -180,10 +196,18 @@ final class AppStream {
         refill.run();
         final AlertDialog d = new AlertDialog.Builder(act).setTitle("Open on the phone, show here")
                 .setView(box).setNegativeButton("Cancel", null).create();
+        final boolean[] chosen = new boolean[1];
         list.setOnItemClickListener((parent, v, pos, id) -> {
             int i = shown.get(pos);
+            chosen[0] = true;
             d.dismiss();
             new AppStream(act, pkgs.get(i), names.get(i)).show();
+        });
+        // Cancel, the back key or a touch outside: no app will be shown, so a phone that was woken for the choice goes back to sleep now
+        d.setOnDismissListener(x -> {
+            if (!chosen[0]) {
+                sleepIfWoken(act);
+            }
         });
         d.show();
     }
@@ -263,8 +287,9 @@ final class AppStream {
         }
         bar.addView(new BarButton(c, Icons.Kind.RECENTS, "Apps", v -> {
             closeOnPhone = true;
+            keepAwake = true; // the next app is being chosen: the phone stays awake between the two (Sleep and Wake would race on the phone)
             dlg.dismiss();
-            pick(act);
+            pick(act, true);
         }));
         locBtn = new BarButton(c, Icons.Kind.LOCATION, "Location", v -> {
             toggleLocation();
@@ -754,6 +779,7 @@ final class AppStream {
             if (cc != null) {
                 cc.close();
             }
+            sleepPhoneWhileAway();
             say("Paused to save the batteries.\nTap here to continue " + label + ".");
             msg.setOnClickListener(v -> {
                 msg.setOnClickListener(null);
@@ -803,14 +829,40 @@ final class AppStream {
                 }
             });
         }
-        boolean sleepIt = wokeIt;
-        wokeIt = false;
+        boolean sleepIt = wokeIt && !keepAwake;
+        if (!keepAwake) {
+            wokeIt = false;
+        }
         if (wasOpen && sleepIt && prefs.sleepOnLeave()) {
             // The phone was asleep, was woken (and unlocked with its saved PIN) for this app, and nothing needs its screen now, so it goes back to
             // sleep at once: the same Sleep as the Screen tab sends when it is left (its option "Turn the phone's screen off when I leave").
             // Without this the phone waited for its own screen timeout, lit or held, after every app.
             Call.runOverHotspot(act, "POST", PhonePower.SLEEP, 15000, (ok, text, json) -> {
                 // nothing to show: a phone that cannot sleep now still times out by itself
+            });
+        }
+    }
+
+    /** The phone was woken for an app that will not be shown (the list was cancelled or never came): it goes back to sleep, if this tablet woke it. */
+    private static void sleepIfWoken(MainActivity act) {
+        boolean sleepIt = wokeIt;
+        wokeIt = false;
+        if (sleepIt && new ScreenPrefs(act).sleepOnLeave()) {
+            Call.runOverHotspot(act, "POST", PhonePower.SLEEP, 15000, (ok, text, json) -> {
+                // nothing to show: a phone that cannot sleep now still times out by itself
+            });
+        }
+    }
+
+    /**
+     * The tablet has been away from the app for half a minute: the picture, the sound and the touch line are stopped, and nobody is looking at
+     * the phone's screen either, so a phone this tablet woke goes to sleep now. "Tap here to continue" starts the app again, which wakes and
+     * unlocks the phone as the first time. wokeIt stays set: the end of the app is what clears it.
+     */
+    private void sleepPhoneWhileAway() {
+        if (wokeIt && prefs.sleepOnLeave()) {
+            Call.runOverHotspot(act, "POST", PhonePower.SLEEP, 15000, (ok, text, json) -> {
+                // nothing to show
             });
         }
     }

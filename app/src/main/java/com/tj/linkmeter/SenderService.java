@@ -245,6 +245,8 @@ public class SenderService extends Service {
         if (pool != null) {
             pool.shutdownNow();
         }
+        StreamGuard.releaseAll("the phone's service was stopped"); // an open video / sound / touch line must not run on, nor keep its screen lock renewed
+        CallService.sleep(); // Calls' receivers and the headset's Bluetooth listeners go with the service (a later start brings them back)
         BtServer.stop();
         FastRelay.stop(); // its port and its wake lock go with the service
         BootAssist.stop(); // it listens for Wi-Fi networks and for Shizuku: not once the service is stopped (the next start brings it back)

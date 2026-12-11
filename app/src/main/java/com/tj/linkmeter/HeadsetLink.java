@@ -159,6 +159,37 @@ final class HeadsetLink {
         }
     }
 
+    /**
+     * Stops listening: the nine broadcasts and the two Bluetooth profile proxies are let go (the next {@link #ensure} brings them back). For a
+     * phone whose Calls switch is off or whose service was stopped: nothing here should wake it then.
+     */
+    synchronized void stop() {
+        if (!registered) {
+            return;
+        }
+        registered = false;
+        try {
+            app.unregisterReceiver(receiver);
+        } catch (RuntimeException ignored) {
+            // not registered
+        }
+        BluetoothHeadset h = hfp;
+        BluetoothA2dp s = a2dp;
+        hfp = null;
+        a2dp = null;
+        try {
+            BluetoothAdapter a = adapter();
+            if (a != null && h != null) {
+                a.closeProfileProxy(BluetoothProfile.HEADSET, h);
+            }
+            if (a != null && s != null) {
+                a.closeProfileProxy(BluetoothProfile.A2DP, s);
+            }
+        } catch (RuntimeException ignored) {
+            // the proxies end with the process anyway
+        }
+    }
+
     private static String up(String addr) {
         return addr == null ? "" : addr.toUpperCase(Locale.US);
     }

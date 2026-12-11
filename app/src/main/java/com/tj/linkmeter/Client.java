@@ -1,5 +1,6 @@
 package com.tj.linkmeter;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.IOException;
@@ -177,6 +178,15 @@ final class Client {
         out.write(h.toString().getBytes(StandardCharsets.US_ASCII));
     }
 
+    /**
+     * The reply's stream: buffered, because the head is read byte by byte (to stop exactly at its end) and on the slow tablet every single
+     * byte read straight from a socket is a call into the system (about a hundred of them for the head of every reply). A read of 4 KB or more
+     * still goes straight into the caller's array, so a picture or a file costs nothing more.
+     */
+    private static InputStream head(Socket s) throws IOException {
+        return new BufferedInputStream(s.getInputStream(), 4096);
+    }
+
     private static void readHead(Stream st) throws IOException {
         StringBuilder line = new StringBuilder();
         boolean first = true;
@@ -244,7 +254,7 @@ final class Client {
             OutputStream out = s.getOutputStream();
             writeHead(out, method, target, token, "POST".equals(method) ? 0 : -1);
             out.flush();
-            st.in = s.getInputStream();
+            st.in = head(s);
             readHead(st);
             Resp r = new Resp();
             r.code = st.code;
@@ -269,7 +279,7 @@ final class Client {
             OutputStream out = s.getOutputStream();
             writeHead(out, "GET", target, token, -1, offset > 0 ? offset : -1);
             out.flush();
-            st.in = s.getInputStream();
+            st.in = head(s);
             readHead(st);
             return st;
         } catch (IOException e) {
@@ -297,7 +307,7 @@ final class Client {
                 }
             }
             out.flush();
-            st.in = s.getInputStream();
+            st.in = head(s);
             readHead(st);
             Resp resp = new Resp();
             resp.code = st.code;

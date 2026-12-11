@@ -36,11 +36,11 @@ final class CallsTab extends Tab {
     private static final int CONTACTS = 2;
     private static final String[] SEGMENT_NAMES = {"Keypad", "Recents", "Contacts"};
 
-    private final ExecutorService net = Executors.newFixedThreadPool(2, r -> {
+    private final ExecutorService net = Pools.napping(Executors.newFixedThreadPool(2, r -> {
         Thread t = new Thread(r, "linkmeter-calls-tab");
         t.setDaemon(true);
         return t;
-    });
+    }));
     private final CallWatch.Listener watchListener = w -> onWatch();
 
     private FrameLayout root;

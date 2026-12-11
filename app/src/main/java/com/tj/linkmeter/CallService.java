@@ -34,6 +34,13 @@ final class CallService {
         }
     }
 
+    /** Calls switched off, or the service stopped: nothing of Calls listens any more (the receivers and the headset's Bluetooth are let go). */
+    static synchronized void sleep() {
+        if (backend != null) {
+            backend.stop();
+        }
+    }
+
     /** Answers every /call/* request. The caller has already checked that the other device is paired. */
     static void serve(Context c, Http.Req r, OutputStream out) throws IOException {
         api(c); // makes sure the change gate is wired to the backend

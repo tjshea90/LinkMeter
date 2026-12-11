@@ -132,7 +132,9 @@ final class AppDark {
             }
             long quiet = Presence.idleMs();
             if (quiet < PANEL_GRACE_MS && prefs(app).getBoolean("panelOff", false)) {
-                H.postDelayed(this, Math.min(30000, PANEL_GRACE_MS - quiet + 1000));
+                // once, when the grace time would be over if the tablet stays silent (a tablet that speaks again moves it: this looks again then);
+                // it used to look every 30 s, which kept waking the phone's main thread for nothing while the tablet was in use
+                H.postDelayed(this, PANEL_GRACE_MS - quiet + 1000);
                 return;
             }
             new Thread(() -> {
