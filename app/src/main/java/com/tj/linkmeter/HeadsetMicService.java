@@ -90,6 +90,11 @@ public final class HeadsetMicService extends Service {
                         waitForHeadset("no Bluetooth headset is in its call mode");
                     }
                 }
+            } else if (android.bluetooth.BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED.equals(a)) {
+                if (i.getIntExtra(android.bluetooth.BluetoothProfile.EXTRA_STATE, -1) == android.bluetooth.BluetoothProfile.STATE_CONNECTED) {
+                    tries = 0;
+                    again(1500);
+                }
             } else if (BluetoothDevice.ACTION_ACL_CONNECTED.equals(a)) {
                 tries = 0;
                 again(2500); // the headset has just come in range or been switched on
@@ -109,6 +114,7 @@ public final class HeadsetMicService extends Service {
         am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         IntentFilter f = new IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED);
         f.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
+        f.addAction(android.bluetooth.BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED); // the headset's call profile came up (round 36)
         registerReceiver(watch, f);
     }
 
@@ -185,8 +191,28 @@ public final class HeadsetMicService extends Service {
     /** Not connected or not answering: try again now and then (a headset switched on later is also seen through ACL_CONNECTED). */
     private void waitForHeadset(String why) {
         tries++;
+        if (tries > 3 && !headsetConnected()) {
+            // no headset is connected at all (round 36, audit R3-B4): asking every minute all day woke the tablet's Bluetooth for nothing.
+            // A headset that connects later comes in through ACL_CONNECTED or the headset profile's own "connected", at once.
+            h.removeCallbacks(engage);
+            status = why + "; waiting for a headset to connect";
+            return;
+        }
         status = why + "; will keep trying";
         again(Math.min(60000, 5000L * tries));
+    }
+
+    /** True when a headset's call profile is connected, or when it cannot be told (then the slow retries go on as before). */
+    private static boolean headsetConnected() {
+        try {
+            android.bluetooth.BluetoothAdapter ad = android.bluetooth.BluetoothAdapter.getDefaultAdapter();
+            if (ad == null) {
+                return false;
+            }
+            return ad.getProfileConnectionState(android.bluetooth.BluetoothProfile.HEADSET) == android.bluetooth.BluetoothProfile.STATE_CONNECTED;
+        } catch (RuntimeException e) {
+            return true;
+        }
     }
 
     private void release() {
@@ -217,10 +243,16 @@ public final class HeadsetMicService extends Service {
                 .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_launcher),
                         "Turn off", off).build())
                 .build();
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        } else {
-            startForeground(NOTE_ID, n);
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else {
+                startForeground(NOTE_ID, n);
+            }
+        } catch (RuntimeException e) {
+            // Android 12+ may refuse a foreground start from the background: end quietly instead of crashing the app (round 36, audit
+            // R3-B8, as the two VPN services since round 35). Android 10 (the tablet) never refuses it.
+            stopSelf();
         }
     }
 }

@@ -64,6 +64,12 @@ final class PhoneSound {
     }
 
     private void loop() {
+        try {
+            // sound must not wait behind the video threads (display priority since round 35) or a busy core: a gap is a crackle (round 36, R3-B3)
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);
+        } catch (RuntimeException ignored) {
+            // the default priority then
+        }
         String why = "The phone ended the sound.";
         MediaCodec dec = null;
         AudioTrack track = null;

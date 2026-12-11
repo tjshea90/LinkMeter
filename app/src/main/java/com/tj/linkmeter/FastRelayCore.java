@@ -347,7 +347,11 @@ final class FastRelayCore {
                 c.setOption(StandardSocketOptions.TCP_NODELAY, true);
                 // a tablet that leaves the Wi-Fi without closing its connections (asleep, out of range) leaves them here for ever otherwise:
                 // the kernel's keep-alive finds them gone after its idle time (round 35, audit Mica WF-3); nothing is sent before that
-                c.setOption(StandardSocketOptions.SO_KEEPALIVE, true);
+                try {
+                    c.setOption(StandardSocketOptions.SO_KEEPALIVE, true);
+                } catch (IOException | RuntimeException ignored) {
+                    // best effort (round 36, audit Mica R5): a refused keep-alive must not refuse the tablet's every connection
+                }
                 Pair p = new Pair(c);
                 p.deadline = mono() + HELLO_MS;
                 p.tk = c.register(selector, SelectionKey.OP_READ, p);

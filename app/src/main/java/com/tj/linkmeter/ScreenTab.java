@@ -1080,6 +1080,7 @@ final class ScreenTab extends Tab {
             act.ui.post(() -> {
                 stillBusy = false;
                 if (!shown || mode != 0 || f.bmp == null) {
+                    recycle(f); // not shown: its memory goes now, not at the next collection (round 36, audit R3-B2)
                     return;
                 }
                 still.setFrame(f.bmp, f.w, f.h);
@@ -1110,6 +1111,7 @@ final class ScreenTab extends Tab {
             act.ui.post(() -> {
                 stillBusy = false;
                 if (!shown || mode != 0 || f.bmp == null || seq != packetSeq) {
+                    recycle(f); // (round 36, audit R3-B2: a 2-4 MB picture left for the collector on a 2 GB tablet)
                     return; // the screen moved on while it was being fetched
                 }
                 still.setFrame(f.bmp, f.w, f.h);
@@ -1125,6 +1127,13 @@ final class ScreenTab extends Tab {
     }
 
     // ------------------------------------------------------------ pictures mode
+
+    private static void recycle(Frame f) {
+        if (f.bmp != null && !f.bmp.isRecycled()) {
+            f.bmp.recycle();
+        }
+        f.bmp = null;
+    }
 
     private static final class Frame {
         Bitmap bmp;

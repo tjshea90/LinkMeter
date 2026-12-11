@@ -941,7 +941,11 @@ final class ActivityStack {
             Conn c = ackList.get(i);
             c.inAckList = false;
             if (c.ackNow && c.state != CLOSED) {
-                sendAck(c);
+                try {
+                    sendAck(c);
+                } catch (RuntimeException e) {
+                    isolate(e, c); // one connection, not the whole engine (round 36, audit Mica: as TunStack.flushAcks since round 34)
+                }
             }
         }
         ackList.clear();

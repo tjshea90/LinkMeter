@@ -69,6 +69,10 @@ final class FastCard {
         p.known = true;
         JSONObject f = s.optJSONObject("fast");
         p.hasFast = f != null;
+        if (f == null) {
+            relayFailed = 0; // no relay in this answer: its old counts are not shown as if they were now's (round 36, audit Mica R7)
+            relayBig = 0;
+        }
         if (f != null) {
             p.allowed = f.optBoolean("allowed", true);
             p.relayOn = f.optBoolean("on", false);
@@ -186,6 +190,7 @@ final class FastCard {
     private final Runnable tickTask = this::tick;
 
     private void tick() {
+        act.ui.removeCallbacks(tickTask); // one chain only: onShow while shown started a second one (round 36, audit Mica R9)
         measure();
         paint();
         if (shown && Cfg.fastWanted(act)) {

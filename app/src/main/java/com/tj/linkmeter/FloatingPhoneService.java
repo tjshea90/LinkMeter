@@ -98,10 +98,16 @@ public final class FloatingPhoneService extends Service {
                 .addAction(new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_launcher), "Show phone", show).build())
                 .addAction(new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_launcher), "Turn off", off).build())
                 .build();
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        } else {
-            startForeground(NOTE_ID, n);
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else {
+                startForeground(NOTE_ID, n);
+            }
+        } catch (RuntimeException e) {
+            // Android 12+ may refuse a foreground start from the background: end quietly instead of crashing the app (round 36, audit
+            // R3-B8, as the two VPN services since round 35). Android 10 (the tablet) never refuses it.
+            stopSelf();
         }
     }
 }

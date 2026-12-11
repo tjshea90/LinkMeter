@@ -44,7 +44,8 @@ final class HeadsetLink {
     private final ConcurrentHashMap<String, Integer> batteries = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Long> shellAsked = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Long> shellKnown = new ConcurrentHashMap<>();
-    private volatile boolean shellBusy;
+    /** One battery ask at a time: taken with compareAndSet (round 36, audit R3-B9: two request threads could both pass a plain check). */
+    private final java.util.concurrent.atomic.AtomicBoolean shellBusy = new java.util.concurrent.atomic.AtomicBoolean();
     private volatile boolean reflectionBlocked;
     private volatile Method levelMethod;
 
@@ -457,16 +458,16 @@ final class HeadsetLink {
     }
 
     private void askShell(final String addr) {
-        if (shellBusy || !Priv.ready()) {
+        if (!Priv.ready() || !shellBusy.compareAndSet(false, true)) {
             return;
         }
         long now = SystemClock.elapsedRealtime();
         Long last = shellAsked.get(addr);
         if (last != null && now - last < (batteries.containsKey(addr) ? SHELL_REFRESH_MS : SHELL_RETRY_MS)) {
+            shellBusy.set(false);
             return;
         }
         shellAsked.put(addr, now);
-        shellBusy = true;
         Thread t = new Thread(() -> {
             try {
                 Priv.Result r = Cells.shellMain(app, "bt-battery " + addr, 25);
@@ -478,7 +479,7 @@ final class HeadsetLink {
             } catch (IOException | RuntimeException e) {
                 // the next ask tries again
             } finally {
-                shellBusy = false;
+                shellBusy.set(false);
             }
         }, "linkmeter-bt-battery");
         t.setDaemon(true);

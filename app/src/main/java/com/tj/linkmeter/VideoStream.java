@@ -154,6 +154,8 @@ final class VideoStream {
     }
 
     private static Boolean hevcDecoder;
+    /** The hardware H.265 decoder hasDecoder found: the one used (round 36, audit Mica R6: by type alone Android could pick its software one). */
+    private static volatile String hevcName = "";
 
     /** True when this tablet has a decoder for the MIME type (for H.265: whether it can take the phone's H.265 video at all). */
     static synchronized boolean hasDecoder(String mime) {
@@ -173,6 +175,9 @@ final class VideoStream {
                 }
                 for (String t : info.getSupportedTypes()) {
                     if (t.equalsIgnoreCase(mime)) {
+                        if (!found && mime.equals("video/hevc")) {
+                            hevcName = info.getName(); // the first hardware one, in Android's own order of preference
+                        }
                         found = true;
                     }
                 }
@@ -201,6 +206,14 @@ final class VideoStream {
                 return MediaCodec.createByCodecName(decoderName);
             } catch (IOException | RuntimeException e) {
                 // that decoder is not there any more: use the default one
+            }
+        }
+        String hw = hevcName;
+        if (mime.equals("video/hevc") && !hw.isEmpty()) {
+            try {
+                return MediaCodec.createByCodecName(hw);
+            } catch (IOException | RuntimeException e) {
+                // gone: the default one
             }
         }
         return MediaCodec.createDecoderByType(mime);

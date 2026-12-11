@@ -34,7 +34,8 @@ final class FileBrowser {
     int seq;
     long free = -1;
     long total = -1;
-    final List<String[]> shortcuts = new ArrayList<>();
+    /** Replaced whole, never changed in place (round 36, audit R3-B1: the worker cleared and refilled it while the screen's thread went through it). */
+    volatile List<String[]> shortcuts = java.util.Collections.emptyList();
     /** The other device runs an older LinkMeter without the newer file routes. */
     boolean oldPeer;
 
@@ -124,15 +125,13 @@ final class FileBrowser {
                 long[] sp = disk().space();
                 free = sp[0];
                 total = sp[1];
-                shortcuts.clear();
-                shortcuts.addAll(FsApi.shortcuts(disk()));
+                shortcuts = java.util.Collections.unmodifiableList(new ArrayList<>(FsApi.shortcuts(disk())));
             } else {
                 RemoteStore.Info i = remoteStore(act).info();
                 free = i.free;
                 total = i.total;
                 oldPeer = i.version < FsApi.VERSION;
-                shortcuts.clear();
-                shortcuts.addAll(i.shortcuts);
+                shortcuts = java.util.Collections.unmodifiableList(new ArrayList<>(i.shortcuts));
             }
         } catch (IOException ignored) {
             // the listing itself reports a problem; the space line just stays as it was

@@ -63,6 +63,8 @@ final class Thumbs {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final File diskDir;
     private boolean pruned;
+    /** Bytes saved since the last look at the disk cache's size (round 36, audit Mica R8: it was looked at once per process). */
+    private long savedSincePrune;
 
     private Thumbs(Context c) {
         int mem = (int) Math.min(10L << 20, Math.max(4L << 20, Runtime.getRuntime().maxMemory() / 12));
@@ -180,8 +182,9 @@ final class Thumbs {
         try {
             boolean first;
             synchronized (this) {
-                first = !pruned;
+                first = !pruned || savedSincePrune >= (10L << 20); // the first save, then every 10 MB saved
                 pruned = true;
+                savedSincePrune = first ? jpg.length : savedSincePrune + jpg.length;
             }
             if (first) {
                 prune(); // outside the lock (round 35, LM-07): load() takes it on the UI thread, and a full folder takes a while to sort

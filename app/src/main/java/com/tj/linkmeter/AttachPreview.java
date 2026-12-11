@@ -102,7 +102,11 @@ final class AttachPreview {
             return raw;
         }
         float f = px / (float) big;
-        return Bitmap.createScaledBitmap(raw, Math.max(1, Math.round(raw.getWidth() * f)), Math.max(1, Math.round(raw.getHeight() * f)), true);
+        Bitmap out = Bitmap.createScaledBitmap(raw, Math.max(1, Math.round(raw.getWidth() * f)), Math.max(1, Math.round(raw.getHeight() * f)), true);
+        if (out != raw) {
+            raw.recycle(); // the full-size one is ours alone (round 36, audit R3-B6, as ThumbMaker in round 35)
+        }
+        return out;
     }
 
     /** A large thumbnail for the strip above the box, or null when this kind of file has none (the screen then draws its icon). Never throws. */

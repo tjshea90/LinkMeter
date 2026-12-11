@@ -348,7 +348,9 @@ final class Screen {
                     late = true;
                 } else {
                     unlocked = res.reached && wantOn ? unlockIfSaved(c) : "";
-                    if (!unlocked.isEmpty() && ORDER.overtaken(origin, gen)) {
+                    // looked at even when nothing was typed (round 36, audit Mica G6 residual): unlockIfSaved can wait a long time for
+                    // another unlock before it finds nothing to do, and a Sleep may have come meanwhile
+                    if (wantOn && res.reached && ORDER.overtaken(origin, gen)) {
                         // the Sleep came while the PIN was being typed (round 35, audit G6): typing it can take longer than the 20 s a Sleep
                         // waits, so that Sleep may have run already, beside this Wake, and the phone would be left awake and unlocked
                         back = powerLocked(c, false, false);

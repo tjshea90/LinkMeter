@@ -82,6 +82,12 @@ final class FastDirect {
     }
 
     private static String onLocked(Context c, int g) throws IOException {
+        if (g != GEN.get() || !Cfg.fastDirect(c)) {
+            // switched off (end), or the service stopped (pause) while this waited for a remake or a resume to finish (round 36, audit Mica R4:
+            // the removal could take OPS first, and this then made a group nobody watched, with the mode off)
+            throw new Actions.NotDone("Fast Wi-Fi without the hotspot was switched off (or the phone's service stopped) while it was "
+                    + "starting; nothing was changed.");
+        }
         againTries = 0;
         if (!Boolean.FALSE.equals(Radios.hotspot(c))) {
             // on, or the phone does not say: stopping an hotspot that is off does no harm, one that is left on makes the group "busy".
@@ -100,6 +106,11 @@ final class FastDirect {
         String err = start(c, 20_000L);
         if (err != null) {
             throw new Actions.NotDone("The phone's Wi-Fi Direct network did not start: " + err);
+        }
+        if (paused || g != GEN.get()) {
+            remove(5000L); // switched off or stopped while the group was being made (as resume does)
+            throw new Actions.NotDone("Fast Wi-Fi without the hotspot was switched off (or the phone's service stopped) while it was "
+                    + "starting; the network was taken down again.");
         }
         watch(c, g);
         return "Fast Wi-Fi now has its own Wi-Fi network on the phone (" + NAME + ", 2.4 GHz), and the hotspot is off. The tablet joins "
