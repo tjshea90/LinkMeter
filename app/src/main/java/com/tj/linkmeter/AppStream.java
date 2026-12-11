@@ -78,6 +78,11 @@ final class AppStream {
      * after that. Every step looks at whether its pick is still the current one; a pick that ends (sleepIfWoken, end) makes the number move on.
      */
     private static final java.util.concurrent.atomic.AtomicInteger PICK_GEN = new java.util.concurrent.atomic.AtomicInteger();
+    /**
+     * This run of the tablet app, for the phone (PowerOrder): Wake and Sleep carry it with the pick number, so the phone can drop a Wake that a
+     * later Sleep overtook on the way. A new run (the app restarted, the pick numbers start again) has a new one.
+     */
+    private static final String RUN = Long.toString(new java.util.Random().nextLong() >>> 1, 36);
     /** The "Apps" button ended an app without telling the Screen tab (the next app is being chosen): if none is chosen, the tab is told then. */
     private static volatile boolean closeOwed;
     private boolean started;
@@ -133,7 +138,7 @@ final class AppStream {
             if (gen != PICK_GEN.get()) {
                 return; // the pick ended (Cancel, a failed list) while the PIN was being typed: the phone is not woken now
             }
-            Call.runOverHotspot(act, "POST", PhonePower.WAKE, 30000, (ok, text, json) -> {
+            Call.runOverHotspot(act, "POST", PhonePower.wake(RUN, gen), 30000, (ok, text, json) -> {
                 // nothing to show: if it fails, starting the app wakes and unlocks the phone again
             });
         }));
@@ -864,7 +869,7 @@ final class AppStream {
             // The phone was asleep, was woken (and unlocked with its saved PIN) for this app, and nothing needs its screen now, so it goes back to
             // sleep at once: the same Sleep as the Screen tab sends when it is left (its option "Turn the phone's screen off when I leave").
             // Without this the phone waited for its own screen timeout, lit or held, after every app.
-            Call.runOverHotspot(act, "POST", PhonePower.SLEEP, 15000, (ok, text, json) -> {
+            Call.runOverHotspot(act, "POST", PhonePower.sleep(RUN, PICK_GEN.get()), 15000, (ok, text, json) -> {
                 // nothing to show: a phone that cannot sleep now still times out by itself
             });
         }
@@ -876,7 +881,7 @@ final class AppStream {
         boolean sleepIt = wokeIt;
         wokeIt = false;
         if (sleepIt && new ScreenPrefs(act).sleepOnLeave()) {
-            Call.runOverHotspot(act, "POST", PhonePower.SLEEP, 15000, (ok, text, json) -> {
+            Call.runOverHotspot(act, "POST", PhonePower.sleep(RUN, PICK_GEN.get()), 15000, (ok, text, json) -> {
                 // nothing to show: a phone that cannot sleep now still times out by itself
             });
         }
@@ -901,7 +906,7 @@ final class AppStream {
      */
     private void sleepPhoneWhileAway() {
         if (wokeIt && prefs.sleepOnLeave()) {
-            Call.runOverHotspot(act, "POST", PhonePower.SLEEP, 15000, (ok, text, json) -> {
+            Call.runOverHotspot(act, "POST", PhonePower.sleep(RUN, PICK_GEN.get()), 15000, (ok, text, json) -> {
                 // nothing to show
             });
         }

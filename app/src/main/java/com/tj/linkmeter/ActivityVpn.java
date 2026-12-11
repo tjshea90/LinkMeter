@@ -34,7 +34,6 @@ import java.nio.channels.SocketChannel;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import javax.crypto.SecretKey;
 
 /**
@@ -401,8 +400,9 @@ public class ActivityVpn extends VpnService {
     /** Off the engine's own thread, so a slow lookup or disk write never holds up anyone else's connection; still
      * started at once (no delay), since {@link ActivityStack.Sink}'s own doc says the uid lookup is "the caller's
      * job, done right away while it is still fresh". A logging failure here must never take the VPN down (the
-     * SAFETY DESIGN is about not breaking traffic, not about never missing a row). */
-    private final ExecutorService sinkWorker = Executors.newSingleThreadExecutor(r -> {
+     * SAFETY DESIGN is about not breaking traffic, not about never missing a row). Its thread ends after 30 idle seconds
+     * (Pools.single): nothing shuts it down, and each new service object made one more that lived as long as the process. */
+    private final ExecutorService sinkWorker = Pools.single(r -> {
         Thread t = new Thread(r, "activity-sink");
         t.setDaemon(true);
         return t;

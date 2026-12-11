@@ -96,8 +96,11 @@ echo "== The phone's own screen (PhoneScreenRules: the chip never says Ready for
 javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/PhoneScreenFacts.java app/src/main/java/com/tj/linkmeter/PhoneScreenRules.java app/src/main/java/com/tj/linkmeter/SystemSaver.java app/src/main/java/com/tj/linkmeter/SaverPlan.java tools/test/PhoneScreenRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.PhoneScreenRulesTest || fail=1
 echo "== PhonePower (the Sleep / Wake button rules)"
-javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/PhonePower.java tools/test/PhonePowerTest.java || fail=1
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/PhonePower.java app/src/main/java/com/tj/linkmeter/PowerOrder.java tools/test/PhonePowerTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.PhonePowerTest || fail=1
+echo "== PowerOrder (the phone drops Run app's Wake that a later Sleep overtook on the way; the words the tablet sends)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/PhonePower.java app/src/main/java/com/tj/linkmeter/PowerOrder.java tools/test/PowerOrderTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.PowerOrderTest || fail=1
 echo "== PowerSequence (the phone's Sleep / Wake steps, against a simulated phone)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/PowerSequence.java tools/test/PowerSequenceTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.PowerSequenceTest || fail=1

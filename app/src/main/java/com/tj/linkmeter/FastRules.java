@@ -269,6 +269,11 @@ final class FastRules {
         }
         if (WAITING.equals(state)) {
             c.line = detail.isEmpty() ? "Fast Wi-Fi is waiting for the phone." : "Fast Wi-Fi is waiting: " + detail;
+            if (p.known && Boolean.FALSE.equals(p.exempt)) {
+                // nothing more specific is wrong: the phone's battery limits are a likely reason for the wait (audit 4, D2a)
+                c.line = dot(c.line) + " The phone also limits LinkMeter's battery use, which can hold Fast Wi-Fi back while its screen is off: "
+                        + "press Prepare phone on the Control tab.";
+            }
             return c;
         }
         c.tone = GREY;

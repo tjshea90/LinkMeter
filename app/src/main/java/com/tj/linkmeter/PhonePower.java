@@ -22,6 +22,18 @@ final class PhonePower {
     static final String SLEEP = "/screen/off?nodoze=1";
     static final String WAKE = "/screen/on";
 
+    /**
+     * Run app's Wake and Sleep, with the tablet run (origin) and the pick number they belong to: the phone does not carry out a Wake that a
+     * Sleep sent after it overtook on the way (PowerOrder). The pick number must have moved on before the Sleep is sent.
+     */
+    static String wake(String origin, long pick) {
+        return WAKE + "?" + PowerOrder.words(origin, pick);
+    }
+
+    static String sleep(String origin, long pick) {
+        return SLEEP + "&" + PowerOrder.words(origin, pick);
+    }
+
     /** After a press (or its answer), an answer about the phone's state is not believed for this long. */
     static final long SETTLE_MS = 3000;
 

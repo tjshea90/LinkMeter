@@ -89,7 +89,28 @@ public final class FastRulesTest {
         limited.exempt = null;
         eq(FastRules.GREEN, FastRules.card(true, FastRules.ON, "", limited, "").tone, "on, an older phone app that does not say: green, no false alarm");
         limited.exempt = Boolean.FALSE;
-        yes(!FastRules.card(true, FastRules.WAITING, "", limited, "").line.contains("Prepare phone"), "limited is only mentioned while Fast Wi-Fi is on");
+        // waiting with nothing more specific wrong: the battery limits are a likely reason, said after the wait's own words (audit 4, D2a)
+        FastRules.Card wl = FastRules.card(true, FastRules.WAITING, "", limited, "");
+        yes(wl.line.startsWith("Fast Wi-Fi is waiting for the phone. The phone also limits") && wl.line.contains("Prepare phone"),
+                "waiting, limited: the wait first, then the battery limits and where to fix them: " + wl.line);
+        eq(FastRules.AMBER, wl.tone, "waiting, limited: amber as any wait");
+        eq(FastRules.Action.NONE, wl.action, "waiting, limited: no button");
+        FastRules.Card wd = FastRules.card(true, FastRules.WAITING, "the phone does not answer", limited, "");
+        yes(wd.line.startsWith("Fast Wi-Fi is waiting: the phone does not answer. The phone also"), "a reason without a full stop gets one: " + wd.line);
+        limited.exempt = Boolean.TRUE;
+        yes(!FastRules.card(true, FastRules.WAITING, "", limited, "").line.contains("Prepare phone"), "waiting, exempt: nothing about battery limits");
+        limited.exempt = null;
+        yes(!FastRules.card(true, FastRules.WAITING, "", limited, "").line.contains("Prepare phone"), "waiting, an older phone app: nothing");
+        limited.exempt = Boolean.FALSE;
+        yes(!FastRules.card(true, FastRules.PAUSED, "", limited, "").line.contains("Prepare phone"), "paused on purpose: not mentioned");
+        yes(!FastRules.card(true, FastRules.PERMISSION, "", limited, "").line.contains("Prepare phone"), "Android's VPN question: not mentioned");
+        FastRules.Phone limitedOff = phone(true, true, true, "", Boolean.FALSE);
+        limitedOff.exempt = Boolean.FALSE;
+        FastRules.Card hsOff = FastRules.card(true, FastRules.WAITING, "", limitedOff, "");
+        yes(hsOff.action == FastRules.Action.HOTSPOT_ON && !hsOff.line.contains("Prepare phone"), "a more specific reason (hotspot off) is said alone");
+        FastRules.Phone unknownPhone = phone(false, true, true, "", Boolean.TRUE);
+        unknownPhone.exempt = Boolean.FALSE;
+        yes(!FastRules.card(true, FastRules.WAITING, "", unknownPhone, "").line.contains("Prepare phone"), "no status from the phone for a while: no claim");
         yes(!FastRules.card(false, FastRules.OFF, "", limited, "").line.contains("Prepare phone"), "and not when it is not wanted");
     }
 

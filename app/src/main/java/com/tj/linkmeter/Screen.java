@@ -309,15 +309,35 @@ final class Screen {
     private static void power(final Context c, Http.Req r, OutputStream out, final PowerManager pm, final boolean wantOn)
             throws IOException {
         final boolean noDoze = !wantOn && "1".equals(r.q("nodoze"));
-        PowerSequence.Result res;
-        String unlocked;
+        // Run app's Wake and Sleep say which tablet run and which pick they come from (PowerOrder); nothing else does
+        final String origin = PowerOrder.origin(r.q("o"));
+        final long gen = PowerOrder.gen(r.q("g"));
+        final long arrived = System.currentTimeMillis();
+        final long t0 = SystemClock.elapsedRealtime();
+        PowerSequence.Result res = null;
+        String unlocked = "";
+        String waitNote = "";
         // One Wake or Sleep at a time, the PIN included: the tablet's Sleep (a Cancel in the app list) that arrives while its Wake is still
         // being carried out used to run in the middle of it, and the Wake then finished last: the phone stayed awake and unlocked.
         boolean held = false;
+        long waited = 0;
         try {
             held = POWER.tryLock(POWER_WAIT_S, TimeUnit.SECONDS);
-            res = powerNow(c, wantOn, noDoze);
-            unlocked = res.reached && wantOn ? unlockIfSaved(c) : "";
+            waited = SystemClock.elapsedRealtime() - t0;
+            if (!held) {
+                // The safety valve (audit 4, D1b): the other Wake or Sleep is stuck (Shizuku slow to answer). Waiting for ever would hold one of the
+                // request threads (16 at most) per press; the tablet gave up on this request already. Said in the answer and in the Probe's log.
+                waitNote = "went ahead after waiting " + POWER_WAIT_S + " s for another Wake or Sleep";
+            }
+            if (wantOn && ORDER.overtaken(origin, gen)) {
+                res = null; // a Sleep the tablet sent after this Wake was carried out already: the Wake is not
+            } else {
+                if (!wantOn) {
+                    ORDER.sleeping(origin, gen);
+                }
+                res = powerLocked(c, wantOn, noDoze); // (not powerNow: that would wait for the lock a second time when the wait above timed out)
+                unlocked = res.reached && wantOn ? unlockIfSaved(c) : "";
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             Http.err(out, 409, "The request was interrupted.");
@@ -327,8 +347,18 @@ final class Screen {
                 POWER.unlock();
             }
         }
+        String src = gen >= 0 && !origin.isEmpty() ? " (Run app, pick " + gen + ")" : " (tablet)";
+        if (res == null) {
+            String how = "not carried out: a Sleep the tablet sent after it was carried out first" + (waitNote.isEmpty() ? "" : "; " + waitNote);
+            logPower(arrived, true, src, waited, SystemClock.elapsedRealtime() - t0, how);
+            Http.json(out, 200, "{\"ok\":true,\"skipped\":true,\"out\":\"Not woken: the tablet asked for Sleep after this.\",\"on\":"
+                    + pm.isInteractive() + ",\"ds\":" + displayState(c) + ",\"how\":" + org.json.JSONObject.quote(how) + "}");
+            return;
+        }
+        String how = res.how + (unlocked.isEmpty() ? "" : "; " + unlocked) + (waitNote.isEmpty() ? "" : "; " + waitNote);
+        logPower(arrived, wantOn, src, waited, SystemClock.elapsedRealtime() - t0, (res.reached ? "" : "NOT reached: ") + how);
         String state = ",\"on\":" + pm.isInteractive() + ",\"ds\":" + displayState(c)
-                + ",\"how\":" + org.json.JSONObject.quote(res.how + (unlocked.isEmpty() ? "" : "; " + unlocked));
+                + ",\"how\":" + org.json.JSONObject.quote(how);
         if (res.reached) {
             Http.json(out, 200, "{\"ok\":true,\"out\":\"" + (wantOn ? "Screen on." + (unlocked.startsWith("Unlocked") ? " Unlocked." : "") : "Screen off.") + "\"" + state + "}");
         } else {
@@ -337,23 +367,66 @@ final class Screen {
         }
     }
 
-    /** Orders the phone's Wake and Sleep (see {@link #power}); reentrant. A wait of more than {@link #POWER_WAIT_S} seconds goes ahead without it, as before. */
+    /**
+     * Orders the phone's Wake and Sleep (see {@link #power}); reentrant. A wait of more than {@link #POWER_WAIT_S} seconds goes ahead without it,
+     * as before, and says so (the answer's "how", {@link #powerLog}).
+     */
     private static final ReentrantLock POWER = new ReentrantLock();
     private static final long POWER_WAIT_S = 20;
+    /** Run app's Wake that a later Sleep overtook on the way is not carried out (see {@link PowerOrder}). */
+    private static final PowerOrder ORDER = new PowerOrder();
+
+    /** The last few Wakes and Sleeps the phone carried out, oldest first, for the Probe: the order they really ran in, and any wait. */
+    private static final java.util.ArrayDeque<String> POWER_LOG = new java.util.ArrayDeque<>();
+    private static final int POWER_LOG_MAX = 8;
+
+    private static void logPower(long arrived, boolean wantOn, String src, long waitedMs, long tookMs, String how) {
+        String line = String.format(java.util.Locale.US, "%tT.%tL %s%s: waited %.1f s, done %.1f s after it came; %s",
+                arrived, arrived, wantOn ? "Wake" : "Sleep", src, waitedMs / 1000.0, tookMs / 1000.0, how);
+        synchronized (POWER_LOG) {
+            if (POWER_LOG.size() >= POWER_LOG_MAX) {
+                POWER_LOG.removeFirst();
+            }
+            POWER_LOG.addLast(line);
+        }
+    }
+
+    /** The Probe's block: the last Wakes and Sleeps (time they came, where from, the wait for the one before, what happened), oldest first. */
+    static String powerLog() {
+        synchronized (POWER_LOG) {
+            if (POWER_LOG.isEmpty()) {
+                return "none since LinkMeter started";
+            }
+            StringBuilder sb = new StringBuilder();
+            for (String s : POWER_LOG) {
+                sb.append(s).append('\n');
+            }
+            return sb.toString().trim();
+        }
+    }
 
     /**
-     * The checked Sleep or Wake itself (see {@link #power}), for callers without a request: the Standby action and the Control
-     * tab's "Screen off". Needs Shizuku.
+     * The checked Sleep or Wake itself (see {@link #power}), for callers without a request: the Standby action, the Control
+     * tab's "Screen off" and the wake before an app is opened. Needs Shizuku.
      */
     static PowerSequence.Result powerNow(final Context c, final boolean wantOn, final boolean noDoze) throws InterruptedException {
+        final long arrived = System.currentTimeMillis();
+        final long t0 = SystemClock.elapsedRealtime();
         boolean held = POWER.tryLock(POWER_WAIT_S, TimeUnit.SECONDS);
+        long waited = SystemClock.elapsedRealtime() - t0;
+        PowerSequence.Result res;
         try {
-            return powerLocked(c, wantOn, noDoze);
+            res = powerLocked(c, wantOn, noDoze);
         } finally {
             if (held) {
                 POWER.unlock();
             }
         }
+        if (!held) {
+            res.how += "; went ahead after waiting " + POWER_WAIT_S + " s for another Wake or Sleep";
+        }
+        logPower(arrived, wantOn, " (an action on the phone)", waited, SystemClock.elapsedRealtime() - t0, (res.reached ? "" : "NOT reached: ") + res.how);
+        return res;
     }
 
     private static PowerSequence.Result powerLocked(final Context c, final boolean wantOn, final boolean noDoze) throws InterruptedException {
