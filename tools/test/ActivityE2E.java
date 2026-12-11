@@ -163,6 +163,7 @@ public final class ActivityE2E {
             Thread.sleep(500);
             yes(engine.open == 0, "the engine holds no connection afterwards (" + engine.open + ")");
             yes(trouble.isEmpty(), "no trouble was reported " + trouble);
+            yes(engine.failed == 0, "no connection was reset after an error (" + engine.failed + " isolated)");
             boolean anyOutsideCapturedPorts = sniffed.stream().anyMatch(x -> x.destPort != HTTP_PORT && x.destPort != TLS_PORT);
             yes(!anyOutsideCapturedPorts, "a port that is not 80 or 443 is never sniffed, however much data crosses it");
             System.out.println("     engine: up " + engine.tcpUp + " down " + engine.tcpDown + " udp up " + engine.udpUp

@@ -345,7 +345,16 @@ final class TunStack {
         }
         failed++;
         if (c != null) {
-            abort(c, true);
+            try {
+                abort(c, true);
+            } catch (RuntimeException again) {
+                // the reset itself failed (round 35, audit G2: that ended the engine): at least its socket and buffers go, without a word
+                try {
+                    close(c, true);
+                } catch (RuntimeException ignored) {
+                    // nothing more to do for it
+                }
+            }
         }
     }
 
@@ -354,11 +363,12 @@ final class TunStack {
         int t = inTail;
         while (h != t) {
             int s = h % SLOTS;
+            Ip4.Pkt p = pkt;
+            p.proto = -1; // a packet that fails before its header is read must not reset the connection of the packet before it (round 35, G2)
             try {
                 packet(s, slots[s], slotLen[s]);
             } catch (RuntimeException e) {
                 // the parsed header is still in pkt: the connection it belongs to is the one reset
-                Ip4.Pkt p = pkt;
                 isolate(e, p.proto == Ip4.TCP ? conns.get(id(p.sport, p.dst, p.dport)) : null);
             }
             h++;

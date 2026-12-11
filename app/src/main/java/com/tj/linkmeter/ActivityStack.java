@@ -143,6 +143,13 @@ final class ActivityStack {
     volatile long opened;
     volatile long refused;
     volatile long dropped;
+    /** Connections and flows reset after an unexpected error in their own handling (see isolate). */
+    volatile long failed;
+
+    /** The budget ran out and some connection is not reading because of it (see interest); close() looks at them again. */
+    private boolean starved;
+    /** How many unexpected errors are shrugged off before the engine stops (as TunStack and the phone's relay). */
+    private final ErrorBudget errors = new ErrorBudget(20, 10_000L);
 
     ActivityStack(Tun tun, Link link, Events events, Sink sink) throws IOException {
         this.tun = tun;
@@ -263,10 +270,14 @@ final class ActivityStack {
                     SelectionKey k = it.next();
                     it.remove();
                     Object a = k.attachment();
-                    if (a instanceof Conn) {
-                        event((Conn) a, k);
-                    } else if (a instanceof UdpFlow) {
-                        udpEvent((UdpFlow) a, k);
+                    try {
+                        if (a instanceof Conn) {
+                            event((Conn) a, k);
+                        } else if (a instanceof UdpFlow) {
+                            udpEvent((UdpFlow) a, k);
+                        }
+                    } catch (RuntimeException e) {
+                        isolate(e, a);
                     }
                 }
                 now = mono();
@@ -277,7 +288,8 @@ final class ActivityStack {
         } catch (IOException | ClosedSelectorException e) {
             // the selector broke: stop
         } catch (RuntimeException e) {
-            // a bug must not leave the device without internet and without a word: stop, the service sees it and says so
+            // a bug that keeps coming back (see isolate) must not leave the device without internet and without a word: stop, the service
+            // sees it and says so
         } finally {
             running = false;
             closeAll();
@@ -287,12 +299,47 @@ final class ActivityStack {
         }
     }
 
+    /**
+     * One bug in ONE connection must not end every app's internet on this device (round 35, LM-01: as TunStack since round 34, and the
+     * phone's relay): that connection (or UDP flow) is reset, so it cannot throw again, and the rest go on. Only a burst of failures, many
+     * in a few seconds, stops the engine as before, so a loop that throws every time cannot spin the CPU.
+     */
+    private void isolate(RuntimeException e, Object a) {
+        if (!errors.allow(mono())) {
+            throw e;
+        }
+        failed++;
+        try {
+            if (a instanceof Conn) {
+                abort((Conn) a, true);
+            } else if (a instanceof UdpFlow) {
+                closeUdpFlow((UdpFlow) a);
+            }
+        } catch (RuntimeException again) {
+            // the reset itself failed (the same bug): at least its socket and its buffers go, without a word to the app
+            if (a instanceof Conn) {
+                try {
+                    close((Conn) a, true);
+                } catch (RuntimeException ignored) {
+                    // nothing more to do for it
+                }
+            }
+        }
+    }
+
     private void drainInbox() {
         int h = inHead;
         int t = inTail;
         while (h != t) {
             int s = h % SLOTS;
-            packet(s, slots[s], slotLen[s]);
+            Ip4.Pkt p = pkt;
+            p.proto = -1; // a packet that fails before its header is read must not reset the connection of the packet before it
+            try {
+                packet(s, slots[s], slotLen[s]);
+            } catch (RuntimeException e) {
+                // the parsed header is still in pkt: the connection it belongs to is the one reset
+                isolate(e, p.proto == Ip4.TCP ? conns.get(id(p.sport, p.dst, p.dport)) : null);
+            }
             h++;
             inHead = h;
             if (h == t) {
@@ -806,6 +853,12 @@ final class ActivityStack {
         open = conns.size();
         c.timerKind = T_NONE;
         c.timerAt = 0;
+        if (starved) {
+            starved = false; // the budget has room again: a connection that waited for it reads again (interest() sets it anew if not)
+            for (Conn o : conns.values()) {
+                interest(o);
+            }
+        }
     }
 
     private void closeQuietly(Conn c) {
@@ -827,8 +880,14 @@ final class ActivityStack {
             return;
         }
         int ops = 0;
-        if (!c.destEof && c.down.room() > 0) {
-            ops |= SelectionKey.OP_READ;
+        if (!c.destEof) {
+            if (canFill(c.down)) {
+                ops |= SelectionKey.OP_READ;
+            } else if (c.down.room() > 0) {
+                // the budget for all connections is used up (round 35, LM-01): OP_READ would fire at once, every turn, while readDown()
+                // can take nothing, and spin the CPU; close() asks again when memory comes back
+                starved = true;
+            }
         }
         if (c.up.size() > 0 && !c.upShut) {
             ops |= SelectionKey.OP_WRITE;
@@ -836,6 +895,14 @@ final class ActivityStack {
         if (c.sk.interestOps() != ops) {
             c.sk.interestOps(ops);
         }
+    }
+
+    /** Could readDown() put bytes in this ring now: room under its maximum, and space in its array or in the budget to grow it. */
+    private boolean canFill(Ring r) {
+        if (r.room() <= 0) {
+            return false;
+        }
+        return r.capacity() > r.size() || allocated + r.growthFor(r.size() + 1) <= BUDGET;
     }
 
     /** May this ring grow? Only within the budget for all connections together. */
@@ -952,7 +1019,11 @@ final class ActivityStack {
         if (due != null) {
             for (Conn c : due) {
                 if (c.state != CLOSED) {
-                    fire(c, now);
+                    try {
+                        fire(c, now);
+                    } catch (RuntimeException e) {
+                        isolate(e, c);
+                    }
                 }
             }
         }
