@@ -234,8 +234,15 @@ final class Api {
             Http.err(out, 404, "not a phone");
             return;
         }
-        boolean open = SystemClock.elapsedRealtime() < SenderService.pairUntil;
-        if (!open || r.token.length() != 32) {
+        boolean open;
+        synchronized (PAIR) {
+            // looked at and closed in one step: two requests at the same moment (one press of Pair) cannot both be let in
+            open = SystemClock.elapsedRealtime() < SenderService.pairUntil && r.token.length() == 32;
+            if (open) {
+                SenderService.pairUntil = 0;
+            }
+        }
+        if (!open) {
             note(r, "pair refused, the Pair window is closed");
             Http.err(out, 403, "pairing is closed");
             return;
@@ -245,7 +252,8 @@ final class Api {
         if (r.peer != null) {
             Cfg.setTablet(c, r.peer.getHostAddress(), r.token);
         }
-        SenderService.pairUntil = 0;
         Http.json(out, 200, "{\"ok\":1}");
     }
+
+    private static final Object PAIR = new Object();
 }

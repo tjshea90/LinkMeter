@@ -69,6 +69,24 @@ final class Radios {
         announced = -1;
     }
 
+    private static volatile java.lang.reflect.Method apMethod;
+    private static volatile boolean apMissing;
+
+    /** WifiManager's hidden isWifiApEnabled, looked up once (the status asks every few seconds); null when this Android has none. */
+    private static java.lang.reflect.Method apMethod() {
+        java.lang.reflect.Method m = apMethod;
+        if (m != null || apMissing) {
+            return m;
+        }
+        try {
+            m = WifiManager.class.getMethod("isWifiApEnabled");
+            apMethod = m;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            apMissing = true;
+        }
+        return m;
+    }
+
     /**
      * Is the phone's own Wi-Fi hotspot on? TRUE, FALSE, or null when this phone does not say: "not known" is never passed off
      * as "off". Android has no public question for it, so three ways are asked and {@link RemoteRoutes#hotspotOn} weighs them:
@@ -79,10 +97,13 @@ final class Radios {
         Context app = c.getApplicationContext();
         Boolean api = null;
         try {
-            WifiManager wm = (WifiManager) app.getSystemService(Context.WIFI_SERVICE);
-            Object on = WifiManager.class.getMethod("isWifiApEnabled").invoke(wm);
-            if (on instanceof Boolean) {
-                api = (Boolean) on;
+            java.lang.reflect.Method m = apMethod();
+            if (m != null) {
+                WifiManager wm = (WifiManager) app.getSystemService(Context.WIFI_SERVICE);
+                Object on = m.invoke(wm);
+                if (on instanceof Boolean) {
+                    api = (Boolean) on;
+                }
             }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             // hidden on this Android version: the other ways are asked

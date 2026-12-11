@@ -143,6 +143,7 @@ final class AudioHelper {
 
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         byte[] pcm = new byte[BLOCK];
+        byte[] pk = new byte[2048];
         long samples = 0;
         int silent = 0;
         try {
@@ -171,11 +172,13 @@ final class AudioHelper {
                     if (o >= 0) {
                         if (info.size > 0) {
                             ByteBuffer ob = enc.getOutputBuffer(o);
-                            byte[] pk = new byte[info.size];
+                            if (pk.length < info.size) {
+                                pk = new byte[Math.max(info.size, 2048)]; // one buffer for every packet (about 50 a second), grown when needed
+                            }
                             ob.position(info.offset);
-                            ob.get(pk);
-                            out.writeInt(pk.length);
-                            out.write(pk);
+                            ob.get(pk, 0, info.size);
+                            out.writeInt(info.size);
+                            out.write(pk, 0, info.size);
                             out.flush();
                         }
                         enc.releaseOutputBuffer(o, false);

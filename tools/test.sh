@@ -133,6 +133,9 @@ javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/BootNames.java app
 java -cp "$out" com.tj.linkmeter.BootNamesTest || fail=1
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/BootPlan.java tools/test/BootPlanTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.BootPlanTest || fail=1
+echo "== The request head's deadline (Http.read: a head that trickles in, or never comes, is given up at its deadline instead of holding a request thread for hours; the body keeps the usual wait per read, however long after)"
+javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/Json.java app/src/main/java/com/tj/linkmeter/Http.java tools/test/HttpHeadTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.HttpHeadTest || fail=1
 echo "== Find the phone on the tablet's hotspot (PhoneFinder, over the loopback network with fake phones: the right secret, other services, black holes, empty subnets)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/Json.java app/src/main/java/com/tj/linkmeter/Http.java app/src/main/java/com/tj/linkmeter/Client.java app/src/main/java/com/tj/linkmeter/PhoneFinder.java tools/test/PhoneFinderTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.PhoneFinderTest || fail=1

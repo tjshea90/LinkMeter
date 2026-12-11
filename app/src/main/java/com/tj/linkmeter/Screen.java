@@ -321,6 +321,12 @@ final class Screen {
         // being carried out used to run in the middle of it, and the Wake then finished last: the phone stayed awake and unlocked.
         boolean held = false;
         long waited = 0;
+        boolean late = false;
+        if (!wantOn) {
+            // Said before the wait, not after it: a Wake of an earlier pick that is being carried out right now sees it before it unlocks
+            // the phone (below), and so does one that the 20 s safety valve let run at the same time as this Sleep.
+            ORDER.sleeping(origin, gen);
+        }
         try {
             held = POWER.tryLock(POWER_WAIT_S, TimeUnit.SECONDS);
             waited = SystemClock.elapsedRealtime() - t0;
@@ -332,11 +338,16 @@ final class Screen {
             if (wantOn && ORDER.overtaken(origin, gen)) {
                 res = null; // a Sleep the tablet sent after this Wake was carried out already: the Wake is not
             } else {
-                if (!wantOn) {
-                    ORDER.sleeping(origin, gen);
-                }
                 res = powerLocked(c, wantOn, noDoze); // (not powerNow: that would wait for the lock a second time when the wait above timed out)
-                unlocked = res.reached && wantOn ? unlockIfSaved(c) : "";
+                if (wantOn && ORDER.overtaken(origin, gen)) {
+                    // the tablet's Sleep for a later pick came while the screen was coming on: no PIN, and the phone goes back to sleep
+                    // (the Sleep itself may have run already, beside this Wake, when the safety valve let it go ahead)
+                    powerLocked(c, false, false);
+                    res = null;
+                    late = true;
+                } else {
+                    unlocked = res.reached && wantOn ? unlockIfSaved(c) : "";
+                }
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -349,7 +360,8 @@ final class Screen {
         }
         String src = gen >= 0 && !origin.isEmpty() ? " (Run app, pick " + gen + ")" : " (tablet)";
         if (res == null) {
-            String how = "not carried out: a Sleep the tablet sent after it was carried out first" + (waitNote.isEmpty() ? "" : "; " + waitNote);
+            String how = (late ? "woken, then put back to sleep without the PIN: a Sleep the tablet sent after it came meanwhile"
+                    : "not carried out: a Sleep the tablet sent after it was carried out first") + (waitNote.isEmpty() ? "" : "; " + waitNote);
             logPower(arrived, true, src, waited, SystemClock.elapsedRealtime() - t0, how);
             Http.json(out, 200, "{\"ok\":true,\"skipped\":true,\"out\":\"Not woken: the tablet asked for Sleep after this.\",\"on\":"
                     + pm.isInteractive() + ",\"ds\":" + displayState(c) + ",\"how\":" + org.json.JSONObject.quote(how) + "}");

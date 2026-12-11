@@ -2,12 +2,14 @@ package com.tj.linkmeter;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UnsupportedEncodingException;
 import java.net.InetAddress;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -62,13 +64,79 @@ final class Http {
         }
     }
 
+    /** The wait for one read of a request (the head, and every read of a body after it). */
+    static final int READ_MS = 5000;
+    /**
+     * The whole head must be in within this time, however it trickles in. 5 s between bytes alone let one client on the network (the
+     * port answers before anyone is known: the head says who asks) hold one of the phone's few request threads for hours, 8 KB at a byte
+     * every 5 s. A real head comes in one packet, in milliseconds.
+     */
+    static final int HEAD_MS = 15_000;
+
     /** Reads the request line and headers. Leaves the body unread. */
     static Req read(Socket s) throws IOException {
-        s.setSoTimeout(5000);
-        Req r = readHead(new BufferedInputStream(s.getInputStream(), 4096));
+        return read(s, HEAD_MS);
+    }
+
+    /** As {@link #read(Socket)}, with the head's deadline given (tests). */
+    static Req read(Socket s, int headMs) throws IOException {
+        s.setSoTimeout(READ_MS);
+        HeadClock clock = new HeadClock(s, headMs);
+        Req r = readHead(new BufferedInputStream(clock, 4096));
+        clock.done(); // the body (an upload may take minutes) has no total deadline, only READ_MS per read as before
         r.peer = s.getInetAddress();
         r.sock = s;
         return r;
+    }
+
+    /** The socket's stream with a deadline for the head: each read waits at most until then. Off once the head is in. */
+    private static final class HeadClock extends FilterInputStream {
+        private final Socket s;
+        private long until;
+        private boolean shrunk;
+
+        HeadClock(Socket s, int ms) throws IOException {
+            super(s.getInputStream());
+            this.s = s;
+            until = now() + ms;
+        }
+
+        private static long now() {
+            return System.nanoTime() / 1_000_000L;
+        }
+
+        private void arm() throws IOException {
+            if (until == 0) {
+                return;
+            }
+            long left = until - now();
+            if (left <= 0) {
+                throw new SocketTimeoutException("the request's head came too slowly");
+            }
+            if (left < READ_MS) {
+                s.setSoTimeout((int) left);
+                shrunk = true;
+            }
+        }
+
+        void done() throws IOException {
+            until = 0;
+            if (shrunk) {
+                s.setSoTimeout(READ_MS);
+            }
+        }
+
+        @Override
+        public int read() throws IOException {
+            arm();
+            return super.read();
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            arm();
+            return super.read(b, off, len);
+        }
     }
 
     /**

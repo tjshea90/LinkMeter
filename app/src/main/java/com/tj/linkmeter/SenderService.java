@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo;
 import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.SystemClock;
 import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -76,24 +77,35 @@ public class SenderService extends Service {
             Thread t = new Thread(this::serve, "linkmeter-accept");
             t.start();
             if (Cfg.PHONE.equals(Cfg.mode(this))) {
-                Eco.onServiceStart(getApplicationContext());
-                Updater.cleanup(getApplicationContext());
-                RemoteProfile.recover(getApplicationContext());
-                KeeperGone.stopOld(); // a keeper process an older version left running (the helper is gone from the app) is told to quit, once
-                AppDark.recover(getApplicationContext()); // a panel left off for an app shown on the tablet is switched on again
-                AppSession.recover(getApplicationContext()); // the phone's density and location, changed for an app shown on the tablet, are put back
-                BandLeftover.undoOnce(getApplicationContext()); // a hotspot an older version left on 5 GHz is put back, once
-                Guard.resume(getApplicationContext()); // anything LinkMeter changed and left: watch it again, finish a cut-off radio-off
-                BootAssist.start(getApplicationContext()); // after a restart: wireless debugging on and the Shizuku notification, if the user switched Boot assist on
-                Radios.watch(getApplicationContext()); // hears the hotspot go on and off, for the status
-                BtServer.start(getApplicationContext()); // the Bluetooth door: the tablet can reach the phone while the hotspot is off
-                FastRelay.start(getApplicationContext()); // Fast Wi-Fi's relay: sleeps until the paired tablet uses it
-                FastDirect.resume(getApplicationContext()); // and its own Wi-Fi Direct network, if that mode was on
-                CallService.ensure(getApplicationContext()); // calls: hears the phone ring and go off the hook, if the user switched calls on
+                // Each part on its own: one that throws (a bug, a phone that refuses something) must not take the others with it, nor
+                // crash the service's start, which Android would repeat (sticky) into a crash loop. What failed goes into the journal.
+                final Context app = getApplicationContext();
+                part("Eco", () -> Eco.onServiceStart(app));
+                part("Updater", () -> Updater.cleanup(app));
+                part("RemoteProfile", () -> RemoteProfile.recover(app));
+                part("KeeperGone", KeeperGone::stopOld); // a keeper process an older version left running (the helper is gone from the app) is told to quit, once
+                part("AppDark", () -> AppDark.recover(app)); // a panel left off for an app shown on the tablet is switched on again
+                part("AppSession", () -> AppSession.recover(app)); // the phone's density and location, changed for an app shown on the tablet, are put back
+                part("BandLeftover", () -> BandLeftover.undoOnce(app)); // a hotspot an older version left on 5 GHz is put back, once
+                part("Guard", () -> Guard.resume(app)); // anything LinkMeter changed and left: watch it again, finish a cut-off radio-off
+                part("BootAssist", () -> BootAssist.start(app)); // after a restart: wireless debugging on and the Shizuku notification, if the user switched Boot assist on
+                part("Radios", () -> Radios.watch(app)); // hears the hotspot go on and off, for the status
+                part("BtServer", () -> BtServer.start(app)); // the Bluetooth door: the tablet can reach the phone while the hotspot is off
+                part("FastRelay", () -> FastRelay.start(app)); // Fast Wi-Fi's relay: sleeps until the paired tablet uses it
+                part("FastDirect", () -> FastDirect.resume(app)); // and its own Wi-Fi Direct network, if that mode was on
+                part("CallService", () -> CallService.ensure(app)); // calls: hears the phone ring and go off the hook, if the user switched calls on
             }
         }
         // Sticky: if Android ever stops it, it comes back by itself.
         return START_STICKY;
+    }
+
+    private static void part(String name, Runnable r) {
+        try {
+            r.run();
+        } catch (RuntimeException e) {
+            HotspotJournal.note(name + " did not start with the service: " + e);
+        }
     }
 
     private void startInForeground() {
@@ -170,9 +182,21 @@ public class SenderService extends Service {
                 if (!running) {
                     break;
                 }
+                // accept() failing while the server runs (out of file descriptors, a network change) fails again at once: a short
+                // pause, so the loop cannot spin the phone's CPU until it passes
+                try {
+                    Thread.sleep(200);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
             }
         }
     }
+
+    /** "Busy" answers being written now: each has a thread of its own, so they are few; past that a caller is simply closed. */
+    private static final java.util.concurrent.atomic.AtomicInteger BUSY_REPLIES = new java.util.concurrent.atomic.AtomicInteger();
+    private static final int BUSY_REPLIES_MAX = 4;
 
     /**
      * Tells a caller that every worker is busy (it used to be dropped without a word, which looked like a dead phone).
@@ -180,6 +204,11 @@ public class SenderService extends Service {
      * first: closing a socket with unread data resets the connection, and the answer would be lost.
      */
     private static void refuseBusy(final Socket s) {
+        if (BUSY_REPLIES.incrementAndGet() > BUSY_REPLIES_MAX) {
+            BUSY_REPLIES.decrementAndGet();
+            closeQuietly(s); // a flood: no thread per caller (each would live a second and a half or more)
+            return;
+        }
         Thread t = new Thread(() -> {
             try {
                 s.setSoTimeout(1500);
@@ -188,17 +217,26 @@ public class SenderService extends Service {
                 out.flush();
                 s.shutdownOutput();
                 byte[] junk = new byte[512];
-                while (s.getInputStream().read(junk) > 0) {
-                    // the request that will not be served
+                long until = SystemClock.elapsedRealtime() + 1500; // in all, not per read: a caller that trickles cannot keep this thread
+                long taken = 0;
+                int n;
+                while (SystemClock.elapsedRealtime() < until && taken < 64 * 1024 && (n = s.getInputStream().read(junk)) > 0) {
+                    taken += n; // the request that will not be served
                 }
             } catch (IOException ignored) {
                 // the caller is gone, or did not finish within a second and a half
             } finally {
                 closeQuietly(s);
+                BUSY_REPLIES.decrementAndGet();
             }
         }, "linkmeter-busy");
         t.setDaemon(true);
-        t.start();
+        try {
+            t.start();
+        } catch (RuntimeException | OutOfMemoryError e) {
+            BUSY_REPLIES.decrementAndGet(); // no thread to be had ("pthread_create failed")
+            closeQuietly(s);
+        }
     }
 
     private void serveOne(Socket s) {
@@ -250,6 +288,7 @@ public class SenderService extends Service {
         SmsService.sleep(); // Texts' database and contact observers and their thread too (the next request brings them back)
         BtServer.stop();
         FastRelay.stop(); // its port and its wake lock go with the service
+        FastDirect.pause(getApplicationContext()); // and Fast Wi-Fi's own Wi-Fi Direct network (the mode stays on: the next start makes it again)
         BootAssist.stop(); // it listens for Wi-Fi networks and for Shizuku: not once the service is stopped (the next start brings it back)
         Radios.unwatch(getApplicationContext());
         Eco.onServiceStop(getApplicationContext()); // no alarm and no screen receiver of the battery saver may outlive the service

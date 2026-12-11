@@ -101,15 +101,8 @@ final class StreamGuard {
         List<Socket> doomed;
         synchronized (LOCK) {
             doomed = new ArrayList<>(SOCKETS);
-            for (PowerManager.WakeLock w : LOCKS) {
-                try {
-                    if (w.isHeld()) {
-                        w.release();
-                    }
-                } catch (RuntimeException ignored) {
-                    // already let go
-                }
-            }
+            SOCKETS.clear();
+            letGoAll();
         }
         if (!doomed.isEmpty()) {
             HotspotJournal.note(why + ": " + doomed.size() + " stream(s) closed");
@@ -122,6 +115,24 @@ final class StreamGuard {
             }
         }
         return doomed.size();
+    }
+
+    /**
+     * Lets go of every screen lock AND forgets it (LOCK held): a lock only released stayed in the set, so the watcher's next renewal (the
+     * tablet still counts as present for a while after it asked the phone to rest) took it again and kept the screen awake until the
+     * stream's own cleanup came round. A stream's later {@link #release} of a forgotten lock does nothing harmful.
+     */
+    private static void letGoAll() {
+        for (PowerManager.WakeLock w : LOCKS) {
+            try {
+                if (w.isHeld()) {
+                    w.release();
+                }
+            } catch (RuntimeException ignored) {
+                // already let go
+            }
+        }
+        LOCKS.clear();
     }
 
     /** What is held for the tablet right now, in words ("" = nothing), for the line "what LinkMeter holds on the phone". */
@@ -163,15 +174,8 @@ final class StreamGuard {
                     }
                 } else {
                     doomed = new ArrayList<>(SOCKETS);
-                    for (PowerManager.WakeLock w : LOCKS) { // the tablet is gone: nothing renews them, and the streams' own cleanup lets go too
-                        try {
-                            if (w.isHeld()) {
-                                w.release();
-                            }
-                        } catch (RuntimeException ignored) {
-                            // already let go
-                        }
-                    }
+                    SOCKETS.clear();
+                    letGoAll(); // the tablet is gone: nothing renews them, and the streams' own cleanup lets go too
                 }
             }
             if (doomed != null) {

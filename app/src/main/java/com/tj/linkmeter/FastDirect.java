@@ -42,6 +42,8 @@ final class FastDirect {
     /** What the last try said, for the status and the phone's screen. */
     static volatile String last = "";
     private static int againTries;
+    /** The service has stopped (see {@link #pause}): nothing makes the group again until it starts (resume) or the mode is switched on. */
+    private static volatile boolean paused;
 
     /** The group's password: made once, kept, so the tablet saves the network once. */
     static String password(Context c) {
@@ -64,6 +66,7 @@ final class FastDirect {
     /** fast_direct_on: the hotspot off, the phone's Wi-Fi on, the group up. Takes up to half a minute; says what happened. */
     static String on(Context c) throws IOException {
         Cfg.setFastDirect(c, true);
+        paused = false;
         againTries = 0;
         if (!Boolean.FALSE.equals(Radios.hotspot(c))) {
             // on, or the phone does not say: stopping an hotspot that is off does no harm, one that is left on makes the group "busy".
@@ -109,18 +112,36 @@ final class FastDirect {
         if (!Cfg.fastDirect(c)) {
             return;
         }
+        paused = false;
         new Thread(() -> {
             try {
                 allow(c);
                 String err = start(c, 20_000L);
                 last = err == null ? "" : err;
-                if (err == null) {
+                if (err == null && paused) {
+                    remove(5000L); // the service stopped while the group was being made
+                } else if (err == null) {
                     watch(c);
                 }
             } catch (RuntimeException e) {
                 last = String.valueOf(e.getMessage());
             }
         }, "fast-direct-resume").start();
+    }
+
+    /**
+     * The service stops (its notification's Stop): the group goes with the relay and the phone's server (a Wi-Fi network that leads
+     * nowhere, kept up by a receiver that outlived the service, was all that was left), but the mode stays on, so the next start of the
+     * service (resume) makes it again. Waits on a thread of its own: Android may take seconds to answer.
+     */
+    static void pause(Context c) {
+        if (!Cfg.fastDirect(c) && !up) {
+            return;
+        }
+        paused = true;
+        final Context app = c.getApplicationContext();
+        unwatch(app);
+        new Thread(() -> remove(5000L), "fast-direct-pause").start();
     }
 
     // ------------------------------------------------------------------------------------------- the group
@@ -293,7 +314,7 @@ final class FastDirect {
                     againTries++;
                     final Context app = c.getApplicationContext();
                     h.postDelayed(() -> new Thread(() -> {
-                        if (Cfg.fastDirect(app)) {
+                        if (Cfg.fastDirect(app) && !paused) {
                             String err = start(app, 20_000L);
                             last = err == null ? "" : "Wi-Fi Direct stopped and could not be started again: " + err;
                         }
