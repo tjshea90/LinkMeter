@@ -28,7 +28,7 @@ import android.os.Looper;
  */
 public final class HeadsetMicService extends Service {
     private static final String CHANNEL = "headset_mic";
-    private static final int NOTE_ID = 9;
+    private static final int NOTE_ID = 10; // not 9 (round 35, audit G1): ActivityVpn has 9, and one replaced the other's notification when both ran
     private static final String ACTION_OFF = "com.tj.linkmeter.HEADSET_MIC_OFF";
 
     private static volatile boolean running;

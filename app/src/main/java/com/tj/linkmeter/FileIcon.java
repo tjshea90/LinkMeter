@@ -22,6 +22,11 @@ final class FileIcon extends Drawable {
         this.label = labelOf(kind, name);
     }
 
+    /** Draws the same as a new FileIcon(k, name) would. */
+    boolean same(FileKind k, String name) {
+        return kind == k && label.equals(labelOf(k, name));
+    }
+
     static String labelOf(FileKind k, String name) {
         switch (k) {
             case IMAGE:

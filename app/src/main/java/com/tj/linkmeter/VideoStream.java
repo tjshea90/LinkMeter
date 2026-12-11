@@ -166,6 +166,11 @@ final class VideoStream {
                 if (info.isEncoder()) {
                     continue;
                 }
+                if (mime.equals("video/hevc") && software(info)) {
+                    // every Android 10 has Google's own H.265 decoder, done by the CPU: on this 2 GB tablet that is slow and stutters, so
+                    // H.265 counts as there only with a hardware decoder (round 35); H.264 is used otherwise
+                    continue;
+                }
                 for (String t : info.getSupportedTypes()) {
                     if (t.equalsIgnoreCase(mime)) {
                         found = true;
@@ -179,6 +184,15 @@ final class VideoStream {
             hevcDecoder = found;
         }
         return found;
+    }
+
+    /** A decoder done by the CPU (Google's own ones, or what Android 10+ says is software only). */
+    static boolean software(MediaCodecInfo info) {
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            return info.isSoftwareOnly() || !info.isHardwareAccelerated();
+        }
+        String n = info.getName().toLowerCase(java.util.Locale.ROOT);
+        return n.startsWith("omx.google.") || n.startsWith("c2.android.");
     }
 
     private MediaCodec makeDecoder(String mime) throws IOException {
@@ -234,6 +248,9 @@ final class VideoStream {
     }
 
     private void loop() {
+        // the reading and feeding thread, and the drain below, at display priority (round 35): on this small tablet an ordinary-priority
+        // thread waits behind the UI and the Wi-Fi stack, and a picture fed late is shown late or dropped
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
         String why = "The phone ended the video.";
         boolean off = false;
         boolean damaged = false;
@@ -244,6 +261,11 @@ final class VideoStream {
             {
                 st = Client.get(host, "/screen/video?" + query, token, 3000, query.startsWith("app=") || query.startsWith("launch=") ? 45000 : 15000); // an app: the phone may first wake, unlock, and start the app
                 Client.Stream s = st;
+                if (!run) {
+                    // stop() came while the request was on its way (it had no stream to close then): no decoder is made for a view that
+                    // may be gone already (round 35, LM-05); the finally below closes the stream, which ends the phone's side too
+                    break body;
+                }
                 if (s.code != 200 || s.length >= 0) {
                     // not a video: the phone's screen is off, or it refused
                     byte[] b = new byte[(int) Math.max(0, Math.min(s.length, 2048))];
@@ -381,7 +403,13 @@ final class VideoStream {
             ib.clear();
             if (sps && !diagSent) {
                 diagSent = true;
-                ev.onDiag("Decoder: " + dec.getName() + " (input buffers " + (ib.capacity() / 1024) + " KB)\nStream: "
+                String kind = "";
+                try {
+                    kind = software(dec.getCodecInfo()) ? ", software" : ", hardware";
+                } catch (RuntimeException ignored) {
+                    // not known
+                }
+                ev.onDiag("Decoder: " + dec.getName() + " (input buffers " + (ib.capacity() / 1024) + " KB" + kind + ")\nStream: "
                         + (hevc ? "H.265, " + n + " bytes in the first picture" : SpsFix.describe(d, n))
                         + (hevc ? "\nHeader fix: not used for H.265" : !tune ? "\nHeader fix: off"
                                 : (fixed != null ? "\nSent to the decoder as: " + SpsFix.describe(fixed, fixed.length)
@@ -406,6 +434,7 @@ final class VideoStream {
     }
 
     private void drain(MediaCodec dec) {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         boolean first = false;
         long statAt = SystemClock.elapsedRealtime();

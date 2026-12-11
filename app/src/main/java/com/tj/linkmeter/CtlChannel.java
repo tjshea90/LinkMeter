@@ -13,6 +13,10 @@ final class CtlChannel {
     private final OutputStream out;
     private final ScheduledExecutorService ex = Executors.newSingleThreadScheduledExecutor();
     private volatile boolean dead;
+    /** Guards moveSlot and the order lines are queued in. */
+    private final Object lock = new Object();
+    /** The holder of the move line queued and not yet written (null: none): a newer move replaces its text instead of queueing behind it. */
+    private String[] moveSlot;
 
     private CtlChannel(Client.Stream s) throws IOException {
         st = s;
@@ -55,6 +59,13 @@ final class CtlChannel {
         } catch (java.net.SocketException ignored) {
             // keep the old timeout
         }
+        try {
+            // touch lines are a few bytes each and every millisecond counts: Wi-Fi's "voice" class (WMM), ahead of the video class the
+            // rest of the tablet's requests use (round 35); ignored where unsupported
+            s.sock.setTrafficClass(0xB8);
+        } catch (java.net.SocketException ignored) {
+            // the video class stays
+        }
         return new CtlChannel(s);
     }
 
@@ -71,13 +82,43 @@ final class CtlChannel {
         }
     }
 
-    /** Queues one line ("d x y", "m x y", "u x y" or "k code"). Never blocks the caller. */
+    /**
+     * Queues one line ("d x y", "m x y", "u x y" or "k code"). Never blocks the caller.
+     *
+     * Moves are merged while they wait (round 35): when the link stalls for a moment, the moves made meanwhile used to queue up and then
+     * reach the phone all at once, which injected them in a few milliseconds (a fling the finger never made, and the picture behind by
+     * the whole backlog). Now a move still waiting is given the newest place instead; any other line (a press, a lift, a key) seals it,
+     * so the order of presses, moves and lifts never changes and the last place before a lift is always sent. A link that keeps up sees
+     * no difference: each move is written before the next one comes.
+     */
     void send(final String line) {
         if (dead) {
             return;
         }
         try {
-            ex.execute(() -> write(line));
+            synchronized (lock) {
+                if (line.startsWith("m ")) {
+                    if (moveSlot != null) {
+                        moveSlot[0] = line;
+                        return;
+                    }
+                    final String[] slot = {line};
+                    moveSlot = slot;
+                    ex.execute(() -> {
+                        String l;
+                        synchronized (lock) {
+                            l = slot[0];
+                            if (moveSlot == slot) {
+                                moveSlot = null;
+                            }
+                        }
+                        write(l);
+                    });
+                    return;
+                }
+                moveSlot = null; // a move waiting is written before this line, with the place it has now; later moves queue after it
+                ex.execute(() -> write(line));
+            }
         } catch (java.util.concurrent.RejectedExecutionException closed) {
             // closed a moment ago, on another thread: the line is lost with the channel, as it would have been
         }

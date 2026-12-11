@@ -178,11 +178,13 @@ final class Thumbs {
 
     private void save(File f, byte[] jpg) {
         try {
+            boolean first;
             synchronized (this) {
-                if (!pruned) {
-                    pruned = true;
-                    prune();
-                }
+                first = !pruned;
+                pruned = true;
+            }
+            if (first) {
+                prune(); // outside the lock (round 35, LM-07): load() takes it on the UI thread, and a full folder takes a while to sort
             }
             if (!diskDir.isDirectory() && !diskDir.mkdirs()) {
                 return;
@@ -208,11 +210,18 @@ final class Thumbs {
         if (total < 40L << 20) {
             return;
         }
-        Arrays.sort(fs, Comparator.comparingLong(File::lastModified));
-        for (File f : fs) {
+        // each file's time read once (a sort asks for it about 2 n log n times, each a disk look-up)
+        final long[][] byAge = new long[fs.length][2];
+        for (int i = 0; i < fs.length; i++) {
+            byAge[i][0] = fs[i].lastModified();
+            byAge[i][1] = i;
+        }
+        Arrays.sort(byAge, Comparator.comparingLong(a -> a[0]));
+        for (long[] a : byAge) {
             if (total < 25L << 20) {
                 break;
             }
+            File f = fs[(int) a[1]];
             total -= f.length();
             f.delete();
         }

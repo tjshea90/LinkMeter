@@ -22,7 +22,7 @@ public final class FloatingPhoneService extends Service {
     static final String ACTION_SHOW = FloatingPhoneController.ACTION_SHOW;
     static final String ACTION_OFF = FloatingPhoneController.ACTION_OFF;
     private static final String CHANNEL = "floating_phone";
-    private static final int NOTE_ID = 7;
+    private static final int NOTE_ID = 8; // not 7 (round 35, audit G1): FastVpn has 7, and one replaced the other's notification when both ran
 
     private static volatile boolean running;
 

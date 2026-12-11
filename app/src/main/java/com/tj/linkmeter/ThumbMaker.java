@@ -7,6 +7,8 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.graphics.pdf.PdfRenderer;
 import android.media.ThumbnailUtils;
@@ -61,7 +63,9 @@ final class ThumbMaker {
         Bitmap out = Bitmap.createBitmap(nw, nh, Bitmap.Config.ARGB_8888);
         out.eraseColor(Color.WHITE);
         Canvas cv = new Canvas(out);
-        cv.drawBitmap(Bitmap.createScaledBitmap(raw, nw, nh, true), 0, 0, null);
+        // drawn scaled straight onto the white picture (round 35, LM-08): the scaled copy made first was never recycled, one extra
+        // bitmap per thumbnail left for the garbage collector on this 2 GB tablet
+        cv.drawBitmap(raw, null, new Rect(0, 0, nw, nh), new Paint(Paint.FILTER_BITMAP_FLAG));
         raw.recycle();
         return out;
     }

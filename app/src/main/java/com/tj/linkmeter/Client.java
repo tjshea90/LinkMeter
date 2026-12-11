@@ -292,6 +292,13 @@ final class Client {
     static Resp put(String host, String target, String token, InputStream src, long len,
             Progress progress) throws IOException {
         Socket s = connect(host, 3000, 30000);
+        try {
+            // a file going up is bulk, not video (round 35): marked "best effort", it no longer takes the radio's video turns from the
+            // phone's screen picture coming down at the same time
+            s.setTrafficClass(0);
+        } catch (java.net.SocketException ignored) {
+            // the mark stays
+        }
         try (Stream st = new Stream()) {
             st.sock = s;
             OutputStream out = s.getOutputStream();
@@ -305,6 +312,10 @@ final class Client {
                 if (progress != null) {
                     progress.onBytes(done);
                 }
+            }
+            if (done < len) {
+                // the file got shorter while it was sent (round 35, LM-11): the phone would wait for bytes that never come
+                throw new IOException("the file ended after " + done + " of " + len + " bytes (it changed while it was sent)");
             }
             out.flush();
             st.in = head(s);

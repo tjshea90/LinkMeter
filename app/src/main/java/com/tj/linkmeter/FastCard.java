@@ -56,6 +56,10 @@ final class FastCard {
         act.ui.removeCallbacks(tickTask);
     }
 
+    /** The phone relay's counts from its latest status (0: none, or an older phone app). */
+    private long relayFailed;
+    private long relayBig;
+
     /** The phone's latest status (null: no answer this time; what was known stays until a new answer). */
     void phone(JSONObject s) {
         if (s == null) {
@@ -72,6 +76,9 @@ final class FastCard {
             if (f.has("exempt")) {
                 p.exempt = Boolean.valueOf(f.optBoolean("exempt", true));
             }
+            // the phone relay's own trouble counts (round 35, audit G7: sent since round 34, shown nowhere)
+            relayFailed = f.optLong("failed", 0);
+            relayBig = f.optLong("big", 0);
             if (f.has("direct")) {
                 p.direct = f.optBoolean("direct");
                 p.directUp = f.optBoolean("dup", false);
@@ -199,7 +206,11 @@ final class FastCard {
         if (lastDown >= 0) {
             String s = FastRules.speed(d - lastDown, u - lastUp, now - lastAt);
             speed = s + " " + FastRules.size(d + u) + " so far, " + e.open + (e.open == 1 ? " connection." : " connections.")
-                    + (e.failed > 0 ? " " + e.failed + " reset after an error." : "");
+                    + (e.failed > 0 ? " " + e.failed + " reset after an error." : "")
+                    + (e.starvedTimes > 0 ? " Held back " + e.starvedTimes + (e.starvedTimes == 1 ? " time" : " times")
+                            + " by the tablet's memory limit." : "")
+                    + (relayFailed > 0 ? " Phone: " + relayFailed + " reset after an error." : "")
+                    + (relayBig > 0 ? " Phone: " + relayBig + " too-big UDP answers dropped." : "");
         }
         lastDown = d;
         lastUp = u;

@@ -266,6 +266,10 @@ public class ActivityVpn extends VpnService {
         if (!wanted) {
             return;
         }
+        ActivityStack running = engine;
+        if (running != null && running.running() && pfd != null) {
+            return; // up already (a second START, or a retry that came late): a second VPN would replace the first and leak it (round 35, LM-02)
+        }
         if (!consent(this)) {
             down(State.PERMISSION, "");
             return;
@@ -281,6 +285,9 @@ public class ActivityVpn extends VpnService {
     }
 
     private void up() throws IOException {
+        if (engine != null || pfd != null) {
+            tearDown(); // an engine that ended by itself and was not handled yet: its descriptor and threads go first (round 35, LM-02)
+        }
         Builder b = new Builder();
         b.setSession("LinkMeter Activity Log");
         b.setMtu(ActivityStack.MTU);
@@ -303,7 +310,7 @@ public class ActivityVpn extends VpnService {
         }
         log = new ActivityLog(new ActivityRecordFile(file(this)), new AesGcmSealer(logKey));
         runningLog = log;
-        ActivityStack e = new ActivityStack(tun, link, events, sink);
+        ActivityStack e = new ActivityStack(tun, link, eventsFor(++engineGen), sink);
         engine = e;
         e.start();
         onSince = SystemClock.elapsedRealtime();
@@ -403,14 +410,19 @@ public class ActivityVpn extends VpnService {
         }
     };
 
-    private final ActivityStack.Events events = () -> h.post(() -> {
-        // the engine ended by itself: a VPN without it would swallow every app's traffic, so it goes down too
-        if (pfd != null) {
-            tearDown();
-            down(State.WAITING, "The Activity Log's engine stopped; putting it back.");
-            h.postDelayed(retry, 2000L);
-        }
-    });
+    /** Which engine is the current one (service thread only): a late "stopped" of an earlier engine must not take down its successor. */
+    private int engineGen;
+
+    private ActivityStack.Events eventsFor(final int g) {
+        return () -> h.post(() -> {
+            // the engine ended by itself: a VPN without it would swallow every app's traffic, so it goes down too
+            if (g == engineGen && pfd != null) {
+                tearDown();
+                down(State.WAITING, "The Activity Log's engine stopped; putting it back.");
+                h.postDelayed(retry, 2000L);
+            }
+        });
+    }
 
     // ------------------------------------------------------------------------------------------- per-app attribution and the log
 
@@ -520,10 +532,16 @@ public class ActivityVpn extends VpnService {
                 .addAction(new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_launcher), "Turn off", off)
                         .build())
                 .build();
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        } else {
-            startForeground(NOTE_ID, n);
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else {
+                startForeground(NOTE_ID, n);
+            }
+        } catch (RuntimeException e) {
+            // Android refused (round 35, audit G8: a start from the background on Android 12 and newer): never a crash of the app; the
+            // VPN may still run, and Android shows its own VPN key icon meanwhile
+            android.util.Log.w("LinkMeter", "Activity Log notification refused: " + e);
         }
     }
 

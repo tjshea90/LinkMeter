@@ -356,6 +356,9 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
             return;
         }
         show();
+        if (view == null) {
+            return; // Android refused the window (round 35, LM-04: this was a crash); the next update stops the service
+        }
         buildModel(lead, ok, state, now);
         view.bind(model);
     }
@@ -410,7 +413,7 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
 
     private void tickText() {
         Calls.Call lead = watch.lead();
-        if (lead != null && watch.status() == CallWatch.OK) {
+        if (lead != null && watch.status() == CallWatch.OK && view != null && model != null) { // the card may be gone (round 35, LM-04)
             model.subtitle = CallRules.status(lead, watch.elapsed(lead));
             view.bind(model);
         }

@@ -70,6 +70,9 @@ final class PhoneSound {
         try {
             st = Client.get(host, "/screen/audio?kbps=" + kbps, token, 3000, 15000);
             Client.Stream s = st;
+            if (!run) {
+                return; // stop() came while the request was on its way (round 35, LM-05): no decoder, no track; the finally closes the stream
+            }
             if (s.code != 200 || s.length >= 0) {
                 byte[] b = new byte[(int) Math.max(0, Math.min(s.length, 2048))];
                 new DataInputStream(s.in).readFully(b);

@@ -247,7 +247,7 @@ final class AdvancedPanel {
                 ? "About a third fewer bits for the same picture than H.264, so it is sharper on a weak link, if the phone's encoder and this "
                 + "tablet's decoder both do it well: the Information box says what was used, and if the phone cannot, H.264 is used and "
                 + "says why. Some decoders hold H.265 pictures back a little longer: if the picture feels slower, switch it off. Built-in engine only."
-                : "This tablet has no H.265 decoder, so this cannot be used here."), Ui.lp(c, 2));
+                : "This tablet has no hardware H.265 decoder (only a slow software one), so H.264 is used."), Ui.lp(c, 2));
         col.addView(check("Variable bitrate (experimental)", prefs.vbr(), v -> {
             prefs.setVbr(v);
             dirtyVideo = true;

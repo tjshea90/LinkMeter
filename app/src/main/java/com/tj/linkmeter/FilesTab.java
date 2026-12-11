@@ -317,7 +317,15 @@ final class FilesTab extends Tab implements Transfers.Listener {
     @Override
     void onShow() {
         act.backHandler = this::onBack;
-        cleanOpenCache();
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (openCleanedAt == 0 || now - openCleanedAt > 3600 * 1000L) {
+            // off the UI thread and at most once an hour (round 35, LM-10): a folder listing and a disk look-up per file each time the tab
+            // was shown, on the thread that draws the screen
+            openCleanedAt = now;
+            Thread t = new Thread(this::cleanOpenCache, "linkmeter-open-cache");
+            t.setPriority(Thread.MIN_PRIORITY);
+            t.start();
+        }
         refreshChrome();
         if (cur().dirty) {
             load();
@@ -345,6 +353,8 @@ final class FilesTab extends Tab implements Transfers.Listener {
             act.onBackPressed();
         }
     }
+
+    private static long openCleanedAt;
 
     /** Files opened from the other device are copied here first; keep only today's. */
     private void cleanOpenCache() {
@@ -502,7 +512,10 @@ final class FilesTab extends Tab implements Transfers.Listener {
     /** The file-type icon at once, the thumbnail when it arrives. */
     private void bindIcon(ImageView iv, FileBrowser b, FsEntry e, int px) {
         FileKind k = e.kind();
-        iv.setImageDrawable(new FileIcon(k, e.name));
+        android.graphics.drawable.Drawable had = iv.getDrawable();
+        if (!(had instanceof FileIcon && ((FileIcon) had).same(k, e.name))) {
+            iv.setImageDrawable(new FileIcon(k, e.name)); // a row showing the same icon keeps it (round 35, LM-10: one new drawable per bind)
+        }
         iv.setTag(null);
         if (!k.hasThumbnail()) {
             return;

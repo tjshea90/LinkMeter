@@ -157,6 +157,8 @@ final class TunStack {
     volatile long earlyOpened;
     /** Events that threw and were isolated (that one connection reset, the engine kept going): should stay 0. */
     volatile long failed;
+    /** Times the 24 MB budget for all connections ran out (written by the engine thread only). */
+    volatile long starvedTimes;
 
     TunStack(Tun tun, Link link, Events events, byte[] key) throws IOException {
         this.tun = tun;
@@ -983,6 +985,9 @@ final class TunStack {
             if (canFill(c.down)) {
                 ops |= SelectionKey.OP_READ;
             } else if (c.down.room() > 0) {
+                if (!starved) {
+                    starvedTimes++; // how often the budget ran out (round 35: on the Fast Wi-Fi card, to tell a slow page from a full budget)
+                }
                 starved = true; // the budget for all connections is used up: no OP_READ (it would fire at once, every turn, and spin the CPU)
             }
         }

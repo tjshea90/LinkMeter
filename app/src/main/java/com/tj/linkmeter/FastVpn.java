@@ -495,6 +495,11 @@ public class FastVpn extends VpnService {
     }
 
     private void up(Network n, InetSocketAddress r) throws IOException {
+        if (engine != null || pfd != null) {
+            // an engine that ended by itself, whose "stopped" has not been handled yet (attempt() lets a dead engine through): its VPN
+            // descriptor and threads go first, never left behind when the new one replaces them (round 35, LM-02)
+            tearDown();
+        }
         Builder b = new Builder();
         b.setSession("LinkMeter Fast Wi-Fi");
         b.setMtu(FastProto.MTU);
@@ -519,7 +524,7 @@ public class FastVpn extends VpnService {
         } catch (ErrnoException e) {
             throw new IOException(e.getMessage());
         }
-        TunStack e = new TunStack(tun, link, events, FastProto.key(Cfg.token(this)));
+        TunStack e = new TunStack(tun, link, eventsFor(++engineGen), FastProto.key(Cfg.token(this)));
         e.blockQuic(Cfg.fastBlockQuic(this));
         e.early(Cfg.fastEarly(this));
         // The engine's two threads move every byte of the tablet's internet; the browser's own work competes with them for the tablet's four slow
@@ -781,12 +786,17 @@ public class FastVpn extends VpnService {
         }
     }
 
-    private final TunStack.Events events = new TunStack.Events() {
+    /** Which engine is the current one (service thread only): an event of an earlier engine, handled late, must not take down its successor. */
+    private int engineGen;
+
+    /** The events of engine number g (round 35, LM-02: one shared listener could not tell an old engine's late "stopped" from the current one's). */
+    private TunStack.Events eventsFor(final int g) {
+        return new TunStack.Events() {
         @Override
         public void relayTrouble(String why) {
             // the phone stopped relaying: the VPN goes down so the tablet's apps use the Wi-Fi directly again, and it is tried later
             h.post(() -> {
-                if (engine != null) {
+                if (g == engineGen && engine != null) {
                     tearDown();
                     waitAgain(why);
                 }
@@ -802,13 +812,14 @@ public class FastVpn extends VpnService {
         public void stopped() {
             // the engine ended by itself: a VPN without it would swallow every app's traffic, so it goes down too
             h.post(() -> {
-                if (pfd != null) {
+                if (g == engineGen && pfd != null) {
                     tearDown();
                     waitAgain("Fast Wi-Fi's engine stopped.");
                 }
             });
         }
-    };
+        };
+    }
 
     // ------------------------------------------------------------------------------------------- the notification
 
@@ -829,10 +840,14 @@ public class FastVpn extends VpnService {
                 .addAction(new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_launcher), "Turn off", off)
                         .build())
                 .build();
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        } else {
-            startForeground(NOTE_ID, n);
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else {
+                startForeground(NOTE_ID, n);
+            }
+        } catch (RuntimeException e) {
+            android.util.Log.w("LinkMeter", "Fast Wi-Fi notification refused: " + e); // never a crash (round 35, as the Activity Log's, audit G8)
         }
     }
 
