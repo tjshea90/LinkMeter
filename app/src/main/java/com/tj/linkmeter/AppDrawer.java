@@ -67,6 +67,8 @@ final class AppDrawer extends FrameLayout {
     private final GridView grid;
     private final TextView empty;
     private final Adapter adapter = new Adapter();
+    /** Pre-release R4: the letter stand-ins, made once per app and size (not on every redraw of the grid). */
+    private final java.util.HashMap<String, Drawable> letters = new java.util.HashMap<>();
     private DrawerModel model;
     private boolean phoneIcons;
     private boolean canClose = true;
@@ -361,7 +363,16 @@ final class AppDrawer extends FrameLayout {
 
     /** A letter in a circle now, the phone's icon when it comes (from memory at once, else from disk or the phone in the background). */
     private void bindIcon(ImageView iv, DrawerModel.App a, int px) {
-        iv.setImageDrawable(new LetterIcon(DrawerModel.initial(a.label), a.pkg.hashCode()));
+        String lk = px + "|" + a.pkg;
+        Drawable letter = letters.get(lk);
+        if (letter == null) {
+            if (letters.size() > 600) {
+                letters.clear();
+            }
+            letter = new LetterIcon(DrawerModel.initial(a.label), a.pkg.hashCode());
+            letters.put(lk, letter);
+        }
+        iv.setImageDrawable(letter);
         if (!phoneIcons) {
             iv.setTag(null);
             return;

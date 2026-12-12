@@ -1322,21 +1322,31 @@ final class Screen {
             Http.err(out, 404, "That app is not on the phone.");
             return;
         }
+        if (pm.getLaunchIntentForPackage(pkg) == null) {
+            Http.err(out, 404, "That is not an app with an icon on the phone."); // round 42 pre-release R11: only the apps the drawer lists
+            return;
+        }
         String key = pkg + "|" + px + "|" + u;
         byte[] png;
         synchronized (ICONS) {
             png = ICONS.get(key);
         }
         if (png == null) {
-            android.graphics.drawable.Drawable d = pm.getApplicationIcon(pkg);
-            android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888);
-            android.graphics.Canvas cv = new android.graphics.Canvas(bm);
-            d.setBounds(0, 0, px, px);
-            d.draw(cv);
-            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(px * px);
-            bm.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bo);
-            bm.recycle();
-            png = bo.toByteArray();
+            try {
+                android.graphics.drawable.Drawable d = pm.getApplicationIcon(pkg);
+                android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888);
+                android.graphics.Canvas cv = new android.graphics.Canvas(bm);
+                d.setBounds(0, 0, px, px);
+                d.draw(cv);
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(px * px);
+                bm.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bo);
+                bm.recycle();
+                png = bo.toByteArray();
+            } catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException e) {
+                // round 42 pre-release R1: removed meanwhile, or an icon that cannot be drawn: the tablet keeps the letter
+                Http.err(out, 404, "No icon for that app.");
+                return;
+            }
             synchronized (ICONS) {
                 ICONS.put(key, png);
             }

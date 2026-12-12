@@ -74,6 +74,9 @@ final class Thumbs {
 
     private final LruCache<String, Bitmap> cache;
     private final Set<String> missing = new HashSet<>();
+    /** Pre-release R3 (round 42): keys waiting in the stack or being made (not queued twice), and keys whose fetch failed lately. */
+    private final java.util.HashMap<String, java.util.ArrayList<ImageView>> waiting = new java.util.HashMap<>();
+    private final java.util.HashMap<String, Long> later = new java.util.HashMap<>();
     private final ArrayDeque<Runnable> stack = new ArrayDeque<>();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final File diskDir;
@@ -133,43 +136,108 @@ final class Thumbs {
             if (missing.contains(key)) {
                 return;
             }
-        }
-        Runnable task = () -> {
-            if (!key.equals(target.getTag())) {
-                return; // scrolled away before it was this request's turn
+            Long failed = later.get(key);
+            if (failed != null && android.os.SystemClock.elapsedRealtime() - failed < 30_000L) {
+                return; // failed a moment ago (the link, a busy phone): not asked again on every redraw
             }
-            Bitmap made = null;
-            try {
-                made = loader.load(key, path, kind, px);
-            } catch (TryLater later) {
-                return; // not this time: asked for again when it is shown again
-            } catch (Exception ignored) {
-                // no thumbnail for this one
-            }
-            if (made == null) {
-                synchronized (Thumbs.this) {
-                    if (missing.size() > 3000) {
-                        missing.clear();
-                    }
-                    missing.add(key);
+            java.util.ArrayList<ImageView> w = waiting.get(key);
+            if (w != null) {
+                if (!w.contains(target)) {
+                    w.add(target); // already on its way: this view gets it too
                 }
                 return;
             }
-            cache.put(key, made);
-            final Bitmap shown = made;
-            ui.post(() -> {
-                if (key.equals(target.getTag())) {
-                    target.setImageBitmap(shown);
+            w = new java.util.ArrayList<>();
+            w.add(target);
+            waiting.put(key, w);
+        }
+        Job task = new Job(key) {
+            @Override
+            public void run() {
+                Bitmap made = null;
+                try {
+                    made = make(key, path, kind, px, loader);
+                } finally {
+                    final java.util.ArrayList<ImageView> ts;
+                    synchronized (Thumbs.this) {
+                        ts = waiting.remove(key);
+                    }
+                    final Bitmap shown = made;
+                    if (shown != null && ts != null) {
+                        ui.post(() -> {
+                            for (ImageView t : ts) {
+                                if (key.equals(t.getTag())) {
+                                    t.setImageBitmap(shown);
+                                }
+                            }
+                        });
+                    }
                 }
-            });
+            }
         };
         synchronized (stack) {
             stack.addLast(task);
             while (stack.size() > 400) {
-                stack.pollFirst();
+                Runnable dropped = stack.pollFirst();
+                if (dropped instanceof Job) {
+                    synchronized (this) {
+                        waiting.remove(((Job) dropped).key); // never made: free to be asked for again
+                    }
+                }
             }
             stack.notify();
         }
+    }
+
+    /** A queued request, with its key so a request dropped from a full stack can be asked for again. */
+    private abstract static class Job implements Runnable {
+        final String key;
+
+        Job(String key) {
+            this.key = key;
+        }
+    }
+
+    /** Makes one picture (on a worker), or null; nothing is made when no view wants it any more (scrolled away before its turn). */
+    private Bitmap make(final String key, final String path, final FileKind kind, final int px, final Loader loader) {
+        boolean wanted = false;
+        synchronized (this) {
+            java.util.ArrayList<ImageView> ts = waiting.get(key);
+            for (int i = 0; ts != null && i < ts.size(); i++) {
+                if (key.equals(ts.get(i).getTag())) {
+                    wanted = true;
+                    break;
+                }
+            }
+        }
+        if (!wanted) {
+            return null;
+        }
+        Bitmap made = null;
+        try {
+            made = loader.load(key, path, kind, px);
+        } catch (TryLater tl) {
+            synchronized (this) {
+                if (later.size() > 500) {
+                    later.clear();
+                }
+                later.put(key, android.os.SystemClock.elapsedRealtime());
+            }
+            return null; // not this time: asked for again after a short rest
+        } catch (Exception ignored) {
+            // no thumbnail for this one
+        }
+        if (made == null) {
+            synchronized (this) {
+                if (missing.size() > 3000) {
+                    missing.clear();
+                }
+                missing.add(key);
+            }
+            return null;
+        }
+        cache.put(key, made);
+        return made;
     }
 
     /** A loader for the other device: asks it for a small JPEG, keeping a copy on disk. */

@@ -15,11 +15,11 @@ public final class EdgeSwipe {
     public static final int PASS = 2;
 
     /**
-     * How long a touch at the edge is held at most before it goes to the app (a long press must still be a long press). Round 42 (Mica
-     * A5/B10): 160 ms, was 220. A long press counts from when the press reaches the phone, so every ms held here is a ms later; a swipe
-     * meant for the panel covers its 28 dp much faster than this (a slow one at about 200 dp a second still does).
+     * How long a touch at the edge is held at most before it goes to the app (a long press must still be a long press). Round 42 kept
+     * 220 ms after its pre-release review (R16): 160 ms would have let a slow swipe for the panel go to the app instead. What round 42
+     * changed for Mica A5/B10 is WHERE touches are held (only the middle band of the edge, see atEdge with y), not how long.
      */
-    public static final long HOLD_MS = 160;
+    public static final long HOLD_MS = 220;
 
     /**
      * Round 42 (Gemini B5 of v0.2.279, Mica B10): only the middle of the edge opens the panel, from BAND_TOP to BAND_BOTTOM of the height,

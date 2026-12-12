@@ -1,6 +1,7 @@
 package com.tj.linkmeter;
 
 import android.app.AlertDialog;
+import android.text.TextUtils;
 import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Color;
@@ -264,6 +265,10 @@ final class AppStream {
         }
         final int[] left = {apps.size()};
         final int[] done = {0};
+        final List<String> failed = new ArrayList<>();
+        // round 42 pre-release R12: a sign at once (the phone can take a few seconds), and one message for all that failed
+        Toast.makeText(act, apps.size() == 1 ? "Closing " + apps.get(0).label + " on the phone…" : "Closing " + apps.size() + " apps on the phone…",
+                Toast.LENGTH_SHORT).show();
         for (final DrawerModel.App a : apps) {
             Call.runOverHotspot(act, "POST", "/screen/appclose?app=" + Http.enc(a.pkg), 15000, (ok, text, json) -> {
                 if (ok && json != null && json.optBoolean("ok")) {
@@ -271,10 +276,12 @@ final class AppStream {
                     done[0]++;
                 } else {
                     String why = json != null ? json.optString("err", text) : text;
-                    Toast.makeText(act, "Could not close " + a.label + ": " + why, Toast.LENGTH_LONG).show();
+                    failed.add(a.label + " (" + why + ")");
                 }
                 if (--left[0] == 0) {
-                    if (done[0] > 0) {
+                    if (!failed.isEmpty()) {
+                        Toast.makeText(act, "Could not close " + TextUtils.join(", ", failed), Toast.LENGTH_LONG).show();
+                    } else if (done[0] > 0) {
                         Toast.makeText(act, done[0] == 1 ? "Closed on the phone." : done[0] + " apps closed on the phone.", Toast.LENGTH_SHORT).show();
                     }
                     then.run();
@@ -428,7 +435,8 @@ final class AppStream {
         root.addView(panel, new FrameLayout.LayoutParams(panelW, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
         // round 42 (G2): Home and Recents open the drawer of the phone's apps INSIDE this window (a dialog took the window's focus, and
         // after 30 s without it the Run app paused itself). It covers the app and the panel while it is open.
-        drawer = new AppDrawer(c, new AppDrawer.Host() {
+        // round 42 pre-release R4: not built for an app on the phone's own screen (its Home and Recents are the phone's keys, it never opens)
+        drawer = real ? null : new AppDrawer(c, new AppDrawer.Host() {
             @Override
             public void open(DrawerModel.App a) {
                 switchTo(a.pkg, a.label);
@@ -445,11 +453,13 @@ final class AppStream {
 
             @Override
             public void dismissed() {
-                // back to the app as it was
+                drawerClosed(); // back to the app as it was
             }
         });
-        drawer.setVisibility(View.GONE);
-        root.addView(drawer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (drawer != null) {
+            drawer.setVisibility(View.GONE);
+            root.addView(drawer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
         dlg.setContentView(root);
 
         Window w = dlg.getWindow();
@@ -474,6 +484,7 @@ final class AppStream {
                 if (e.getAction() == KeyEvent.ACTION_UP) {
                     if (drawerShowing()) {
                         drawer.hide(); // round 42: Back closes the drawer of apps first, back to the app as it was
+                        drawerClosed();
                     } else if (keyboardUp()) {
                         closeKeyboard();
                     } else {
@@ -519,6 +530,9 @@ final class AppStream {
             if (b - t != ob - ot || r - l != or - ol) {
                 if (r - l != or - ol) {
                     stageFullH = 0; // turned: the tallest height starts again
+                }
+                if (panel != null && panel.getVisibility() == View.VISIBLE) {
+                    act.ui.post(this::fitPanel); // round 42 pre-release R9: turned with the panel out: one or two columns again
                 }
                 act.ui.post(this::repan);
             }
@@ -991,7 +1005,7 @@ final class AppStream {
     private final Runnable showTry = new Runnable() {
         @Override
         public void run() {
-            if (!open || !typingOn || typing == null) {
+            if (!open || !typingOn || typing == null || drawerShowing()) {
                 return;
             }
             if (measured() && kbHeight > 0) {
@@ -1200,7 +1214,21 @@ final class AppStream {
             restartWithPicker();
             return;
         }
+        if (recentsOnly && RECENT.others(pkg).isEmpty()) {
+            Toast.makeText(act, "No other app was shown yet. Home lists them all.", Toast.LENGTH_SHORT).show(); // round 42 pre-release R5: said as before
+            return;
+        }
         openDrawer(recentsOnly);
+    }
+
+    /**
+     * round 42 Pre-release R8: the drawer closed without a switch (Back, Close, the app shown now). A field of the phone's app that asked for the
+     * keyboard while the drawer was open gets it now, as it would have.
+     */
+    private void drawerClosed() {
+        if (open && fieldWanted && prefs.appAutoKeyboard() && !keyboardUp()) {
+            openKeyboard(false);
+        }
     }
 
     /** Round 42: whether the drawer of apps is open in this window. */
@@ -1216,8 +1244,12 @@ final class AppStream {
         if (drawer == null || !open) {
             return;
         }
-        if (keyboardUp()) {
-            closeKeyboard(); // the phone's typing field: its keyboard closes, the drawer's search box has its own
+        // round 42 pre-release R2: also a keyboard still on its way up (Type, or the phone asking, a moment ago): its retries would take the focus
+        // from the drawer's search box and send the letters to the phone's app
+        act.ui.removeCallbacks(showTry);
+        act.ui.removeCallbacks(hideLater);
+        if (typingOn || keyboardUp()) {
+            closeKeyboard();
         }
         hidePanel();
         String words = prefs.realScreenWords();
@@ -1262,6 +1294,11 @@ final class AppStream {
         if (prev == null) {
             Toast.makeText(act, "No other app was shown yet. Home lists them all.", Toast.LENGTH_SHORT).show();
             pokePanel();
+            return;
+        }
+        if (RealScreenRules.stays(prev[0], prev[1], prefs.realScreenWords())) {
+            hidePanel();
+            switchTo(prev[0], prev[1]); // round 42 pre-release R7: an app on the phone's own screen needs neither the touch line nor a new phone
             return;
         }
         final CtlChannel cc = ctl;

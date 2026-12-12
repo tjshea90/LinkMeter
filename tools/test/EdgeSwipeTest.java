@@ -41,7 +41,7 @@ public final class EdgeSwipeTest {
         check(EdgeSwipe.moved(-15, 0, open, slop) == EdgeSwipe.PASS, "to the right: the app's");
         check(EdgeSwipe.moved(20, 2, open, slop) == EdgeSwipe.WAIT, "left but not far yet: wait");
         check(EdgeSwipe.ended() == EdgeSwipe.PASS, "a tap at the edge reaches the app");
-        check(EdgeSwipe.HOLD_MS > 100 && EdgeSwipe.HOLD_MS <= 160, "held only briefly (a long press stays a long press; round 42: 160 ms at most)");
+        check(EdgeSwipe.HOLD_MS > 100 && EdgeSwipe.HOLD_MS <= 250, "held only briefly (a long press stays a long press), long enough for a slow swipe");
         // no movement can both open the panel and reach the app
         for (int dx = -80; dx <= 80; dx += 2) {
             for (int dy = -80; dy <= 80; dy += 2) {

@@ -90,7 +90,7 @@ Ask Tj in the report whether **Close app** should also close the other apps open
   Test `tools/test/DrawerModelTest.java` (37 checks).
 - `app/src/main/java/com/tj/linkmeter/PanelFit.java` (new, pure): how many panel columns fit (`columns`, `rows`, `item`).
   Test `tools/test/PanelFitTest.java`.
-- `EdgeSwipe.java`: hold time 220 → 160 ms; new `atEdge(x, y, w, h, edgePx)` that only holds touches in the middle band
+- `EdgeSwipe.java`: (the hold time stays 220 ms after the review) new `atEdge(x, y, w, h, edgePx)` that only holds touches in the middle band
   (15 %–85 % of the height); the old `atEdge(x, w, edgePx)` is kept. `tools/test/EdgeSwipeTest.java` updated.
 - `tools/test.sh`: runs DrawerModelTest and PanelFitTest.
 
