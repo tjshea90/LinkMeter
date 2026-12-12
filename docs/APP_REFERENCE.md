@@ -614,7 +614,7 @@ Why no encrypted channel for `/sms/*`: see
   `BitrateGovernor` sets the bitrate from how long each write took). Query: `eng=1` (built-in for the phone's screen, falls back to
   screenrecord; header `X-Engine: built-in` or `screenrecord (the built-in engine failed: ...)`), `fps`, `smart=0|1`, and for an app
   `app=<package>&w&h&dpi` (X-Size is then the app display's own size; no fallback: the reply is 409 with the reason).
-- `GET /screen/apps`: `{"apps":[{"n":label,"p":package}]}` of the launcher apps. `/screen/ctl?app=1`: touches for the app display only
+- `GET /screen/apps`: `{"apps":[{"n":label,"p":package,"u":lastUpdateTime}],"ic":1}` of the launcher apps ("u", "ic" since round 42). `GET /screen/appicon?p=<package>&px=<24..192>` (round 42): the app's icon as a PNG for the Run app drawer (404 when the app is gone). `/screen/ctl?app=1`: touches for the app display only
   (`Screen.appDisplay`; the touch helper gets `D <id>` before the first line for a new display and stamps events with `InputEvent.setDisplayId`).
 - Tablet: `AppStream` (picker + full-screen Dialog with `AspectSurfaceView`, `VideoStream`, `CtlChannel`, `TypingView`, the same 56 dp bar),
   started from the Screen tab's "Run app" button, which stops the tab's own video meanwhile.
