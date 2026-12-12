@@ -285,6 +285,7 @@ final class VideoStream {
         boolean damaged = false;
         MediaCodec codec = null;
         Thread drain = null;
+        VideoWifi.hold(); // round 43: the radio stays awake while this stream is open; let go in the finally
         try {
             body:
             {
@@ -371,6 +372,7 @@ final class VideoStream {
             why = "The video stopped: " + e.getMessage();
         } finally {
             run = false;
+            VideoWifi.letGo();
             Client.Stream s = st;
             if (s != null) {
                 s.close();

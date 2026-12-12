@@ -835,6 +835,7 @@ final class ScreenTab extends Tab {
         panelAsked = false;
         boolean tune = prefs.lowDelay() == 1 || (prefs.lowDelay() == 0 && !tuneOff);
         setStatus("Starting video…");
+        VideoWifi.use(act);
         video = new VideoStream(host, Cfg.token(act), q, vid.getHolder().getSurface(), prefs.decoder(), tune,
                 new VideoStream.Events() {
                     @Override

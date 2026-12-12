@@ -684,6 +684,7 @@ final class AppStream {
         gotFrame = false;
         final int g = ++gen;
         say(failures > 0 ? "Reconnecting…" : "Starting " + label + (real ? " on the phone's own screen…" : " on the phone…"));
+        VideoWifi.use(act);
         video = new VideoStream(host, Cfg.token(act), q, vid.getHolder().getSurface(), prefs.decoder(), prefs.lowDelay() != 2,
                 new VideoStream.Events() {
                     @Override
@@ -1332,6 +1333,7 @@ final class AppStream {
                     Toast.makeText(act, "The phone did not send its list of apps: " + text, Toast.LENGTH_LONG).show();
                     if (drawer.model() == null) {
                         drawer.hide(); // nothing to show: back to the app (said, never left blank)
+                        drawerClosed(); // round 43 (Gemini B1): as every other way the drawer closes (the keyboard, the panel, held keys)
                     }
                 }
                 return;

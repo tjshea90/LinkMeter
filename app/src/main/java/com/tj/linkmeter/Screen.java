@@ -1339,15 +1339,28 @@ final class Screen {
         }
         android.content.pm.PackageManager pm = c.getPackageManager();
         long u;
-        try {
-            u = pm.getPackageInfo(pkg, 0).lastUpdateTime;
-        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
-            Http.err(out, 404, "That app is not on the phone.");
-            return;
+        // round 43 (Mica N1, Gemini B5): an app checked in the last minute is not asked about again (two calls to the package service
+        // per icon, for every icon of every drawer opened); its update time from then still names the right icon in the cache
+        long[] known;
+        synchronized (ICONS) {
+            known = ICON_CHECKED.get(pkg);
         }
-        if (pm.getLaunchIntentForPackage(pkg) == null) {
-            Http.err(out, 404, "That is not an app with an icon on the phone."); // round 42 pre-release R11: only the apps the drawer lists
-            return;
+        if (known != null && SystemClock.elapsedRealtime() - known[1] < 60000) {
+            u = known[0];
+        } else {
+            try {
+                u = pm.getPackageInfo(pkg, 0).lastUpdateTime;
+            } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+                Http.err(out, 404, "That app is not on the phone.");
+                return;
+            }
+            if (pm.getLaunchIntentForPackage(pkg) == null) {
+                Http.err(out, 404, "That is not an app with an icon on the phone."); // round 42 pre-release R11: only the apps the drawer lists
+                return;
+            }
+            synchronized (ICONS) {
+                ICON_CHECKED.put(pkg, new long[] {u, SystemClock.elapsedRealtime()});
+            }
         }
         String key = pkg + "|" + px + "|" + u;
         byte[] png;
@@ -1376,6 +1389,9 @@ final class Screen {
         }
         Http.send(out, 200, "image/png", png);
     }
+
+    /** Round 43: when each app was last checked for an icon {its update time, when checked}; held with ICONS' lock. */
+    private static final android.util.LruCache<String, long[]> ICON_CHECKED = new android.util.LruCache<>(256);
 
     /** The icons sent lately (round 42), by package, size and update time; at most about 1.5 MB. */
     private static final android.util.LruCache<String, byte[]> ICONS = new android.util.LruCache<String, byte[]>(1536 * 1024) {
