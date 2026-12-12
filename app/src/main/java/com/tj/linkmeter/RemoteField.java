@@ -28,6 +28,9 @@ final class RemoteField {
     static final int NUMBER_PASSWORD = 0x10;
     static final int FLAG_MULTI_LINE = 0x20000;
     static final int FLAG_NO_SUGGESTIONS = 0x80000;
+    /** Round 43: InputType.TYPE_TEXT_FLAG_AUTO_CORRECT and TYPE_TEXT_FLAG_AUTO_COMPLETE. */
+    static final int FLAG_AUTO_CORRECT = 0x8000;
+    static final int FLAG_AUTO_COMPLETE = 0x10000;
 
     // android.view.inputmethod.EditorInfo
     static final int ACTION_MASK = 0xff;
@@ -103,7 +106,18 @@ final class RemoteField {
         if (isPassword(remote) || !suggestions) {
             return plainType(false) | (remote & FLAG_MULTI_LINE);
         }
-        return remote & (CLASS_MASK | VARIATION_MASK | FLAGS_MASK);
+        int t = remote & (CLASS_MASK | VARIATION_MASK | FLAGS_MASK);
+        // Round 43 (Tj: "the keyboard autocorrect doesn't work correctly"). AUTO_COMPLETE says "this field shows its own completions", and
+        // keyboards then hold back their own suggestions and corrections; the phone app's completions are never shown on the tablet, so
+        // the flag is not passed on. A text field that does not refuse suggestions asks for corrections (AUTO_CORRECT): the user chose
+        // suggestions on, and some phone fields leave the flag out.
+        t &= ~FLAG_AUTO_COMPLETE;
+        int v = t & VARIATION_MASK;
+        boolean prose = v == 0 || v == 0x30 || v == 0x40 || v == 0x50 || v == 0xa0; // plain, subject, short / long message, web text
+        if ((t & FLAG_NO_SUGGESTIONS) == 0 && prose) {
+            t |= FLAG_AUTO_CORRECT; // never for an e-mail, a web address, a name or a search filter
+        }
+        return t;
     }
 
     /**

@@ -1735,6 +1735,8 @@ final class Screen {
     private static final AtomicInteger LAUNCH_SEQ = new AtomicInteger();
     /** The app last opened on the shown display (its video request's app, then each switch that opened): the "before" of the next switch. */
     private static final AtomicReference<String> APP_SHOWN = new AtomicReference<>("");
+    /** Round 43: the one app resumed on the shown display at the last look of a switch ("" when none or several). */
+    private static final AtomicReference<String> ONLY_ON_DISPLAY = new AtomicReference<>("");
     /** The last switch's confirmation for the Probe (round 41, Mica B1.1/B8): the outcome, how long, how many looks, what was seen. */
     private static volatile String lastSwitch = "no switch since LinkMeter started";
 
@@ -1771,6 +1773,13 @@ final class Screen {
         String err = launchOnDisplay(c, pkg, d);
         if (err == null) {
             err = confirmOnDisplay(pkg, d, before, mine, seen);
+        }
+        String onIt = ONLY_ON_DISPLAY.get();
+        if (err != null && APP_DISPLAY.get() == d && !onIt.isEmpty()) {
+            // round 43 (Tj: "the new gui thinks one app is open and on screen even though it isn't"): a switch that failed still says what
+            // the display really shows, so the next switch starts from it and the tablet can show the truth
+            APP_SHOWN.set(onIt);
+            return "{\"err\":" + org.json.JSONObject.quote(err) + ",\"shown\":" + org.json.JSONObject.quote(onIt) + "}";
         }
         if (err == null && APP_DISPLAY.get() == d) {
             // round 41 (pre-release R6a): only a switch seen on the display is the "before" of the next one; one taken as done is not known
@@ -1835,6 +1844,8 @@ final class Screen {
             verdict = DisplayTop.decide(where, !DisplayTop.resumed(out).isEmpty(), SystemClock.elapsedRealtime() - t0);
         }
         long ms = SystemClock.elapsedRealtime() - t0;
+        java.util.Set<String> onD = DisplayTop.resumed(out).get(d);
+        ONLY_ON_DISPLAY.set(onD != null && onD.size() == 1 ? onD.iterator().next() : "");
         String seen = DisplayTop.brief(out);
         String outcome = verdict == DisplayTop.CONFIRMED ? (where == DisplayTop.HANDED_OFF ? "there (it opened another app's screen)" : "there")
                 : verdict == DisplayTop.FAIL_ELSEWHERE ? "on another display" : verdict == DisplayTop.FAIL_NOT_THERE ? "not there"

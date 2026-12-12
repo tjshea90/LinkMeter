@@ -2,6 +2,7 @@ package com.tj.linkmeter;
 
 import android.graphics.Matrix;
 import android.inputmethodservice.InputMethodService;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -154,6 +155,20 @@ public final class RemoteKeyboard extends InputMethodService {
                     ic.performEditorAction(what); // Search, Send, Go, Next, Done: what the field's own button does
                     return;
                 }
+            }
+            if ((code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_FORWARD_DEL) && android.text.TextUtils.isEmpty(ic.getSelectedText(0))) {
+                // Round 43 (Tj: "the keyboard autocorrect doesn't work correctly"): a correction from the tablet's keyboard reaches the phone
+                // as Backspaces and then the corrected word (TypingMirror). A Backspace sent as a key press goes through the app's queue of
+                // key presses while the word goes straight into the field, so the word could land first and the Backspaces then ate its
+                // end ("teh" corrected to "the " became "teht"). Deleting through the field itself keeps the order the tablet sent. A
+                // selection is still erased by the key, as before (the field's own delete leaves a selection alone).
+                boolean before = code == KeyEvent.KEYCODE_DEL;
+                if (Build.VERSION.SDK_INT >= 24) {
+                    ic.deleteSurroundingTextInCodePoints(before ? 1 : 0, before ? 0 : 1);
+                } else {
+                    ic.deleteSurroundingText(before ? 1 : 0, before ? 0 : 1);
+                }
+                return;
             }
             k.sendDownUpKeyEvents(code);
         });

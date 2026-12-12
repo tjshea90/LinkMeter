@@ -84,6 +84,10 @@ final class AppStream {
     private int appH;
     /** Where the last touch went down, in the stage's pixels (-1: none yet): the place being typed in when the phone gives no cursor. */
     private int lastTapY = -1;
+    /** Round 43: the room of the tablet's own navigation bar at the bottom (kept shown), in pixels. */
+    private int navBottom;
+    /** Round 43: where the last tap was when the phone's field asked for the keyboard (-1: not known). */
+    private int fieldTapY = -1;
     /** The phone field's cursor, in the app display's pixels (null: none since the keyboard was last asked for). */
     private int[] caret;
     private int showTries;
@@ -476,6 +480,14 @@ final class AppStream {
             w.setSoftInputMode(Build.VERSION.SDK_INT < 30 ? WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                     : WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
             w.getDecorView().setOnApplyWindowInsetsListener((v, ins) -> {
+                // round 43 (Tj: "i still want my tablet Android notification bar to show on the bottom always"): the tablet's own bar
+                // stays out, and the app's picture stops at its edge (the bar's room is the stable inset, the same with the keyboard up
+                // or down, so the picture never jumps)
+                navBottom = ins.getStableInsetBottom();
+                if (root.getPaddingLeft() != ins.getStableInsetLeft() || root.getPaddingRight() != ins.getStableInsetRight()
+                        || root.getPaddingBottom() != navBottom) {
+                    root.setPadding(ins.getStableInsetLeft(), 0, ins.getStableInsetRight(), navBottom);
+                }
                 insetsChanged(ins);
                 return ins.consumeSystemWindowInsets().consumeStableInsets();
             });
@@ -509,6 +521,12 @@ final class AppStream {
                 }
             }
             send((action == 0 ? "d " : (action == 1 ? "m " : "u ")) + x + " " + y);
+            if (action == 2) {
+                act.ui.removeCallbacks(reopenOnField);
+                if (fieldWanted && prefs.appAutoKeyboard() && !keyboardUp()) {
+                    act.ui.postDelayed(reopenOnField, 350);
+                }
+            }
         });
         vid.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override
@@ -565,7 +583,9 @@ final class AppStream {
     private void immersive() {
         Window w = dlg == null ? null : dlg.getWindow();
         if (w != null) {
-            w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            // round 43 (Tj): the tablet's navigation bar is always shown (no HIDE_NAVIGATION); the status bar at the top stays hidden. The
+            // layout flags stay, and the root keeps the bar's room as padding (see the insets listener), so nothing resizes when it shows
+            w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                     | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                     | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION); // layout flags: the picture never resizes when a bar peeks in
         }
@@ -1069,7 +1089,7 @@ final class AppStream {
         int h;
         int minPx = Ui.dp(act, 80);
         if (Build.VERSION.SDK_INT >= 30) {
-            h = ins.getInsets(WindowInsets.Type.ime()).bottom;
+            h = Math.max(0, ins.getInsets(WindowInsets.Type.ime()).bottom - navBottom); // round 43: the part above the tablet's bar
             if (h < minPx) {
                 h = 0;
             }
@@ -1122,10 +1142,37 @@ final class AppStream {
         }
     };
 
+    /**
+     * Round 43 (Tj: "sometimes when i press a text field the keyboard pops up, sometimes it doesn't"). Once the tablet's keyboard was
+     * closed here (Back, its own hide key) while the phone's field kept its focus, the phone's keyboard stays "shown" on the phone, and a
+     * tap on the same field again asks the phone for nothing new: no "show" came, so no keyboard. A tap on that field (near its cursor,
+     * or where the tap that opened it was) with the field still wanting a keyboard now opens the tablet's keyboard after a moment, when
+     * the phone has not asked by then.
+     */
+    private final Runnable reopenOnField = () -> {
+        if (!open || !fieldWanted || keyboardUp() || drawerShowing() || !prefs.appAutoKeyboard() || vid == null || lastTapY < 0) {
+            return;
+        }
+        int near = Ui.dp(act, 64);
+        boolean onField;
+        if (caret != null && appH > 0) {
+            int top = RemoteField.toView(caret[1], vid.getTop(), vid.getHeight(), appH);
+            int bottom = RemoteField.toView(caret[2], vid.getTop(), vid.getHeight(), appH);
+            onField = lastTapY >= top - near && lastTapY <= bottom + near;
+        } else {
+            onField = fieldTapY >= 0 && Math.abs(lastTapY - fieldTapY) <= near;
+        }
+        if (onField) {
+            openKeyboard(false);
+        }
+    };
+
     private void phoneLine(String line) {
         int[] show = RemoteField.parseShow(line);
         if (show != null) {
             fieldWanted = true;
+            fieldTapY = lastTapY;
+            act.ui.removeCallbacks(reopenOnField);
             act.ui.removeCallbacks(hideLater);
             caret = null;
             boolean changed = typing.setField(show[0], show[1]);
@@ -1339,9 +1386,12 @@ final class AppStream {
 
     /** Opens that app on the display shown now; an app that must stay on the phone's own screen gets its own full-screen view instead. */
     private void switchTo(final String newPkg, final String newLabel) {
-        if (newPkg == null || newPkg.isEmpty() || newPkg.equals(pkg)) {
+        if (newPkg == null || newPkg.isEmpty()) {
             return;
         }
+        // round 43 (Tj): the app this window takes as shown is opened again too (was: nothing happened). What it takes as shown can be out
+        // of date (the app opened another app's screen, or a switch the phone did not see come up in time), and a second "am start" of the
+        // app that is really in front changes nothing.
         if (RealScreenRules.stays(newPkg, newLabel, prefs.realScreenWords())) {
             // Novig and the like never go on a display of their own: this view ends (the app shown now stays open on the phone, as with a
             // pause) and the chosen app opens on the phone's own screen, exactly as from the list
@@ -1354,11 +1404,24 @@ final class AppStream {
         }
         say("Opening " + newLabel + "…");
         final int gen = ++switchGen; // round 40 (Mica A1): two quick switches: only the newest one's answer counts
-        Call.runOverHotspot(act, "POST", "/screen/launch?app=" + newPkg + "&rw=" + Http.enc(prefs.realScreenWords()), 20000, (ok, text, json) -> {
+        Call.runOverHotspot(act, "POST", "/screen/launch?app=" + Http.enc(newPkg) + "&rw=" + Http.enc(prefs.realScreenWords()), 20000, (ok, text, json) -> {
             if (!open) {
                 return;
             }
             boolean opened = ok && json != null && json.optBoolean("ok");
+            // round 43 (Tj: "it says couldn't load that app even though it is the app actually open"): a failed switch says what the
+            // display really shows. When that is the app asked for, it did open (it came up after the phone's last look); when it is
+            // another app, this window follows it, so what it takes as shown, Close and Last app match the tablet's screen again.
+            String really = json == null ? "" : json.optString("shown").replaceAll("[^0-9A-Za-z._]", "");
+            if (!opened && really.equals(newPkg)) {
+                opened = true;
+            } else if (!opened && !really.isEmpty() && gen > okGen && !really.equals(pkg)) {
+                okGen = gen;
+                held.clear();
+                pkg = really;
+                label = labelOf(really);
+                RECENT.shown(really, label);
+            }
             if (opened && gen > okGen) {
                 // pre-release R6: the phone runs switches in the order they came, so the newest one that opened is what the display
                 // shows, even when a newer one then failed: that is the app a reconnect asks for and Close closes
@@ -1379,6 +1442,23 @@ final class AppStream {
                 Toast.makeText(act, "Could not open " + newLabel + ": " + why, Toast.LENGTH_LONG).show(); // said, never dropped silently
             }
         });
+    }
+
+    /** Round 43: an app's name from the phone's list or the recent apps, else its package name. */
+    private String labelOf(String p) {
+        org.json.JSONArray arr = lastApps == null ? null : lastApps.optJSONArray("apps");
+        for (int i = 0; arr != null && i < arr.length(); i++) {
+            org.json.JSONObject o = arr.optJSONObject(i);
+            if (o != null && p.equals(o.optString("p")) && !o.optString("n").isEmpty()) {
+                return o.optString("n");
+            }
+        }
+        for (String[] r : RECENT.others("")) {
+            if (r[0].equals(p)) {
+                return r[1];
+            }
+        }
+        return p;
     }
 
     /** The Run app's root: a touch that starts at the right edge is held until EdgeSwipe says what it is. */
