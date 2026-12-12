@@ -13,3 +13,7 @@ Verdicts so far (code read):
   Mica B2: holes real (no gone check before launchOnDisplay; awaitFirst ignores gone); worst case inferred.
 - DEFER: B5 resident apps/Flip, B6 badge, B9 device, B10 GUI, A4c phone queue, mirror-ends-app/two tablets.
 Plan: fix in order Novig (AppDark, restore-before-Novig block, kb/panel gate, phone words), switch confirm + Probe, B2 gone, ctl retry, Home guards, rotation, S3, B7 density, restoreNow, picker helper, javadocs.
+
+## Step 3 done (code)
+All fixes written (see docs/ROUND41_FINDINGS.md). tools/test.sh green. No SDK here: NO_RELEASE checkpoint so CI compiles.
+Next: watch CI; then ONE pre-release reviewer (Agent, fresh) with diff 892c872..HEAD + both reports; write docs/PRERELEASE_REVIEW_v0.2.N.md; fix High/Medium; plain checkpoint (release).
