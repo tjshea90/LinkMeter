@@ -729,6 +729,7 @@ location off.
   "the last Wakes and Sleeps, oldest first" (`Screen.powerLog`, last 8), shows when each came, where from, how long it waited for the one before, and what happened.
 
 - Blur that stays (round 33, NOT RUN ON A DEVICE): after `BitrateGovernor` has taken the rate under 70% of the choice and it is back at 90% or more, `Screen.pumpBuiltIn` asks the encoder for one keyframe (`BuiltInVideo.keyframe()`, "k"; at most one per 8 s): the screen is drawn clean once instead of waiting for the 20 s keyframe. The Probe's block "the last built-in video's bitrate" (`Screen.videoLog`) says how low the rate went and how often it changed. Black apps are apps with a secure window (FLAG_SECURE): that is not worked around on purpose.
+- Blocks and blur on a screen that settled (round 37, NOT RUN ON A DEVICE): the owner's phone encoder never sharpens what stopped moving (a still screen's repeats come out as ~30-byte skipped pictures), so `SettleKeyframe` asks for one keyframe when the screen settles after real change (a picture of <= 800 bytes at least 90 ms after one bigger; change worth one picture's share of the bitrate, at least 4000 bytes, since the last keyframe; at most one per second). `Screen.pumpBuiltIn` runs it for every built-in stream, also with Smart bitrate off; the Probe's video block has a "Clean pictures" line. Test: `SettleKeyframeTest`.
 
 ## Apps that stay on the phone's own screen (2026-12-09 twenty-sixth round, NOT RUN ON A DEVICE)
 

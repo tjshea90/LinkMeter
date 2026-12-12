@@ -83,6 +83,71 @@ public final class BitrateGovernorTest {
         yes(g.summary().contains("2 times back to the choice"), "two stops, two returns: " + g.summary());
     }
 
+    /**
+     * Round 37: a keyframe asked for by SettleKeyframe (the screen settled after change) at the full rate is the clean picture an owed
+     * one wanted: the governor does not ask for a second one later. At a cut rate it changes nothing.
+     */
+    private static void settleKeyframes() {
+        // a first stop after a cut: the governor asks for its keyframe itself
+        BitrateGovernor g = new BitrateGovernor(3_000_000);
+        long t = 10_000;
+        for (int i = 0; i < 3; i++) {
+            t += 33;
+            g.onPicture(t, 12000, 150, 0);
+        }
+        t += 100;
+        g.onPicture(t, 600, 2, 100);
+        yes(g.takeKeyframe(t), "first stop after a cut: the governor's own keyframe");
+        // three seconds later another cut and stop: owed, but held back by the 8 s gap
+        t += 3000;
+        for (int i = 0; i < 3; i++) {
+            t += 33;
+            g.onPicture(t, 12000, 150, 0);
+        }
+        t += 100;
+        g.onPicture(t, 600, 2, 100);
+        yes(g.target() == 3_000_000 && !g.takeKeyframe(t), "second stop: back at the choice, the owed keyframe waits for the gap");
+        BitrateGovernor same = copyOfScenario();
+        // the settle rule asks for one at the full rate a moment later: nothing is owed any more
+        g.keyframeAskedElsewhere(t + 100);
+        yes(!g.takeKeyframe(t + 9000) && !g.takeKeyframe(t + 20000), "a keyframe asked elsewhere at the choice: no second one later");
+        yes(same.takeKeyframe(t + 9000), "without it the owed keyframe would have come after the gap (control)");
+
+        // at a cut rate a keyframe asked elsewhere does not settle the debt: the owed one still comes after the gap
+        g = copyOfScenario(); // owes a keyframe, held back by the gap
+        t = 10_000 + 3 * 33 + 100 + 3000 + 3 * 33 + 100;
+        t += 1600; // past the cut cooldown
+        for (int i = 0; i < 3; i++) {
+            t += 33;
+            g.onPicture(t, 12000, 150, 0);
+        }
+        yes(g.target() < 2_700_000, "cut again while the keyframe is owed (" + g.target() + ")");
+        g.keyframeAskedElsewhere(t);
+        yes(g.takeKeyframe(t + 9000), "asked elsewhere at a cut rate: the owed keyframe still comes after the gap");
+    }
+
+    /** The second-stop scenario of settleKeyframes, without the keyframe asked elsewhere (the control). */
+    private static BitrateGovernor copyOfScenario() {
+        BitrateGovernor g = new BitrateGovernor(3_000_000);
+        long t = 10_000;
+        for (int i = 0; i < 3; i++) {
+            t += 33;
+            g.onPicture(t, 12000, 150, 0);
+        }
+        t += 100;
+        g.onPicture(t, 600, 2, 100);
+        g.takeKeyframe(t);
+        t += 3000;
+        for (int i = 0; i < 3; i++) {
+            t += 33;
+            g.onPicture(t, 12000, 150, 0);
+        }
+        t += 100;
+        g.onPicture(t, 600, 2, 100);
+        g.takeKeyframe(t);
+        return g;
+    }
+
     /** A trouble spell takes the rate low; when it climbs back, ONE keyframe is asked for (blur that stays after the link recovers). */
     private static void keyframes() {
         // a good link never asks
@@ -300,6 +365,7 @@ public final class BitrateGovernorTest {
 
         keyframes();
         stills();
+        settleKeyframes();
 
         System.out.println(checks + " checks, " + fails + " failed");
         System.exit(fails == 0 ? 0 : 1);

@@ -73,6 +73,9 @@ java -cp "$out" com.tj.linkmeter.PoolsTest || fail=1
 echo "== Video bitrate on a weak link (BitrateGovernor: slow writes lower it quickly, calm seconds raise it slowly, within the chosen limit)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/BitrateGovernor.java tools/test/BitrateGovernorTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.BitrateGovernorTest || fail=1
+echo "== One clean picture when the shared screen settles (SettleKeyframe: real change, then a small picture 90 ms after it = a keyframe; never while it moves, never for a cursor or spinner alone, at most one a second; keyframes told from the header in front)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/SettleKeyframe.java tools/test/SettleKeyframeTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.SettleKeyframeTest || fail=1
 echo "== Screen quality presets (QualityPresets: which preset four numbers are, and the chip's order including the user's own Custom numbers)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/QualityPresets.java tools/test/QualityPresetsTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.QualityPresetsTest || fail=1
