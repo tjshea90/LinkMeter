@@ -129,6 +129,9 @@ java -cp "$out" com.tj.linkmeter.TypingFilterTest || fail=1
 echo "== Run app's keyboard (RemoteField: Enter does the phone field's own action, the tablet keyboard mirrors the phone field's kind, passwords are exact letters with no learning, every malformed line from the phone refused, the picture moves up just enough to keep the field above the keyboard and never more; TypingFilter.hexText keeps emoji whole and never types * or #)"
 javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/RemoteField.java app/src/main/java/com/tj/linkmeter/TypingFilter.java tools/test/RemoteFieldTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.RemoteFieldTest || fail=1
+echo "== Phone animations off while an app is shown (MotionPlan: written down before changed, a scale never set is deleted again, a scale the user changed meanwhile is left, only the three known keys and numbers reach the shell)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/MotionPlan.java tools/test/MotionPlanTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.MotionPlanTest || fail=1
 echo "== The remote keyboard's text (TypingMirror: the phone's text is kept equal to the tablet's typing field whatever the keyboard does in it: tapped letters, glide typing, corrections, suggestions, re-opened words, a moved cursor, pasted text, emoji, line breaks; over 120,000 random keyboard steps)"
 javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/TypingMirror.java tools/test/TypingMirrorTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.TypingMirrorTest || fail=1

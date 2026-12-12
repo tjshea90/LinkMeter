@@ -579,6 +579,7 @@ final class AppStream {
             q = "app=" + pkg + "&w=" + w + "&h=" + h + "&dpi=" + dpi + "&br=" + (Math.max(prefs.vidKbps(), 3000) * 1000L)
                     + "&fps=" + Math.max(30, prefs.vidFps() == 0 ? 60 : prefs.vidFps()) + "&smart=" + (prefs.smartBitrate() ? 1 : 0)
                     + (prefs.appMatchDensity() ? "&dens=1" : "") + textQuery() + (locOn ? "&loc=1" : "") + prefs.codecQuery() + (prefs.appBlackScreen() ? "&dark=1" : "") + (prefs.appPanelOff() ? "&panel=1" : "") // what the phone's own screen does meanwhile
+                    + (prefs.appMotionOff() ? "&mo=1" : "") // round 39: phone animations off while shown (MotionPlan)
                     + (prefs.appAutoKeyboard() ? "&kb=1" : ""); // round 38: the phone tells the tablet when the app wants a keyboard (RemoteKeyboard)
         }
         gotFrame = false;

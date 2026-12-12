@@ -351,6 +351,18 @@ final class ScreenPrefs {
      * app installed on the tablet. While an app is shown the phone's own keyboard is LinkMeter's (it only reports what the field wants and
      * types what the tablet sends); the phone's usual keyboard is put back when the app is closed. On by default; off = the Type button only.
      */
+    /**
+     * Round 39: the phone's animations are off while an app is shown on a display of its own (pages and menus arrive in one picture,
+     * sharper on the tablet); put back when the app is closed. Never for an app on the phone's own screen. On by default.
+     */
+    boolean appMotionOff() {
+        return Cfg.getBool(c, "appMotionOff", true);
+    }
+
+    void setAppMotionOff(boolean v) {
+        Cfg.setBool(c, "appMotionOff", v);
+    }
+
     boolean appAutoKeyboard() {
         return Cfg.getBool(c, "appAutoKb", true);
     }

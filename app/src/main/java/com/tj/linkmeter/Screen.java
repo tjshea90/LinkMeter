@@ -864,9 +864,11 @@ final class Screen {
             int fs = appMode ? (int) Math.max(0, Math.min(300, r.qLong("fs", 0))) : 0;
             // ?kb=1 (round 38): the phone's keyboard is the tablet's (RemoteKeyboard) while the app is shown, put back by AppSession.end too
             boolean kb = "1".equals(r.q("kb"));
-            if (dens || loc || fs > 0 || kb) {
+            // ?mo=1 (round 39): the phone's animations off while the app is shown on its own display; never for the phone's own screen
+            boolean mo = appMode && "1".equals(r.q("mo"));
+            if (dens || loc || fs > 0 || kb || mo) {
                 SESSION_BEGUN.set(Boolean.TRUE);
-                AppSession.begin(c, dens ? (int) Math.max(120, Math.min(640, r.qLong("dpi", 320))) : 0, loc, fs, kb);
+                AppSession.begin(c, dens ? (int) Math.max(120, Math.min(640, r.qLong("dpi", 320))) : 0, loc, fs, kb, mo);
             }
         }
         if (onScreen) {

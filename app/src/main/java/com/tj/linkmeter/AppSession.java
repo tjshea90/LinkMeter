@@ -59,6 +59,9 @@ final class AppSession {
         if (p.getBoolean("imeOn", false)) {
             sb.append(sb.length() > 0 ? ", " : "").append("keyboard switched to the tablet's");
         }
+        if (p.getBoolean("motionOn", false)) {
+            sb.append(sb.length() > 0 ? ", " : "").append("animations off");
+        }
         return sb.toString();
     }
 
@@ -77,6 +80,11 @@ final class AppSession {
      * Pair with {@link #end}.
      */
     static void begin(Context c, int dpi, boolean loc, int fontPct, boolean kb) {
+        begin(c, dpi, loc, fontPct, kb, false);
+    }
+
+    /** As above, and (round 39) motion: the phone's animations off while the app is shown (MotionPlan). */
+    static void begin(Context c, int dpi, boolean loc, int fontPct, boolean kb, boolean motion) {
         appCtx = c.getApplicationContext();
         synchronized (LOCK) {
             users++;
@@ -101,6 +109,9 @@ final class AppSession {
                 }
                 if (kb) {
                     s.append(s.length() > 0 ? "; " : "").append(keyboardLocked(c));
+                }
+                if (motion) {
+                    s.append(s.length() > 0 ? "; " : "").append(motionLocked(c));
                 }
             } catch (RuntimeException e) {
                 s.append("failed: ").append(e);
@@ -143,7 +154,7 @@ final class AppSession {
     static void recover(Context c) {
         appCtx = c.getApplicationContext();
         if (prefs(c).getBoolean("densityOn", false) || prefs(c).getBoolean("locSet", false) || prefs(c).getBoolean("fontOn", false)
-                || prefs(c).getBoolean("imeOn", false)) {
+                || prefs(c).getBoolean("imeOn", false) || prefs(c).getBoolean("motionOn", false)) {
             new Thread(() -> { restore(c.getApplicationContext()); }, "linkmeter-appsession-recover").start();
         }
     }
@@ -197,6 +208,9 @@ final class AppSession {
                 }
                 if (p.getBoolean("imeOn", false)) {
                     s.append(s.length() > 0 ? "; " : "").append(keyboardBack(c, p));
+                }
+                if (p.getBoolean("motionOn", false)) {
+                    s.append(s.length() > 0 ? "; " : "").append(motionBack(p));
                 }
                 if (p.getBoolean("locSet", false)) {
                     int orig = p.getInt("locOrig", -1);
@@ -299,12 +313,15 @@ final class AppSession {
     private static String fontLocked(Context c, int pct) {
         SharedPreferences p = prefs(c);
         try {
+            Priv.Result now = Priv.run("settings get system font_scale 2>&1", 8);
+            String v = now.out.trim();
             if (!p.getBoolean("fontOn", false)) {
-                Priv.Result now = Priv.run("settings get system font_scale 2>&1", 8);
-                String v = now.out.trim();
                 p.edit().putString("origFont", v.matches("[0-9.]+") ? v : "null").putBoolean("fontOn", true).commit(); // written down first
             }
             String scale = String.format(java.util.Locale.US, "%.2f", pct / 100.0);
+            if (sameNumber(v, scale)) {
+                return "text size " + scale + " (already)"; // round 39 (GemRev F4): nothing written, so no 0.8 s wait for a re-layout
+            }
             Priv.Result r = Priv.run("settings put system font_scale " + scale + " 2>&1", 10);
             if (!r.ok()) {
                 return "text size not changed: " + r.out.trim();
@@ -319,13 +336,68 @@ final class AppSession {
         }
     }
 
+    /**
+     * Round 39 (MotionPlan): the three animation scales to 0 while the app is shown. The phone's own values are written down (commit, so a
+     * cut-off cannot lose them) before the first is changed; the next app of the same session finds them written down already.
+     */
+    private static String motionLocked(Context c) {
+        SharedPreferences p = prefs(c);
+        try {
+            if (!p.getBoolean("motionOn", false)) {
+                SharedPreferences.Editor e = p.edit();
+                for (String k : MotionPlan.KEYS) {
+                    e.putString("origMotion_" + k, MotionPlan.original(Priv.run("settings get global " + k + " 2>&1", 8).out));
+                }
+                e.putBoolean("motionOn", true).commit(); // written down first
+            }
+            StringBuilder cmd = new StringBuilder();
+            for (String k : MotionPlan.KEYS) {
+                cmd.append(cmd.length() > 0 ? "; " : "").append(MotionPlan.offCommand(k));
+            }
+            Priv.Result r = Priv.run(cmd + " 2>&1", 10);
+            return r.ok() ? "animations off" : "animations not changed: " + r.out.trim();
+        } catch (IOException e) {
+            return "animations not changed: " + e.getMessage();
+        }
+    }
+
+    /** Puts the animation scales back as MotionPlan says (a scale the user changed meanwhile is left). */
+    private static String motionBack(SharedPreferences p) throws IOException {
+        int failed = 0;
+        for (String k : MotionPlan.KEYS) {
+            String now = Priv.run("settings get global " + k + " 2>&1", 8).out;
+            String cmd = MotionPlan.restoreCommand(k, p.getString("origMotion_" + k, "null"), now);
+            if (cmd != null && !Priv.run(cmd + " 2>&1", 8).ok()) {
+                failed++;
+            }
+        }
+        if (failed == 0) {
+            p.edit().putBoolean("motionOn", false).commit();
+            return "animations back";
+        }
+        return "animations NOT back (" + failed + " of 3)";
+    }
+
+    /** Whether two numbers written by the shell are the same value ("1.0" and "1.00"); false for anything that is not a number. */
+    static boolean sameNumber(String a, String b) {
+        try {
+            return Math.abs(Double.parseDouble(a.trim()) - Double.parseDouble(b.trim())) < 0.001;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     private static String densityLocked(Context c, int dpi) {
         SharedPreferences p = prefs(c);
         try {
+            Priv.Result now = Priv.run("wm density 2>&1", 8);
+            Matcher m = OVERRIDE.matcher(now.out);
+            boolean has = m.find();
             if (!p.getBoolean("densityOn", false)) {
-                Priv.Result now = Priv.run("wm density 2>&1", 8);
-                Matcher m = OVERRIDE.matcher(now.out);
-                p.edit().putString("origDensity", m.find() ? m.group(1) : "reset").putBoolean("densityOn", true).commit(); // written down first
+                p.edit().putString("origDensity", has ? m.group(1) : "reset").putBoolean("densityOn", true).commit(); // written down first
+            }
+            if (has && sameNumber(m.group(1), String.valueOf(dpi))) {
+                return "density " + dpi + " (already)"; // round 39 (GemRev F4): the next app of a session skips the 1.2 s re-layout wait
             }
             Priv.Result r = Priv.run("wm density " + dpi + " 2>&1", 15);
             if (!r.ok()) {
