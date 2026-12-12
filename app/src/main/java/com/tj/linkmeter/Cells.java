@@ -37,8 +37,20 @@ final class Cells {
 
     /** The shell command line that starts ShellMain with the given arguments. */
     static String mainCommand(Context c, String args) {
-        return "CLASSPATH=$(pm path " + c.getPackageName() + " | head -1 | cut -d: -f2) "
-                + "app_process /system/bin com.tj.linkmeter.ShellMain " + args;
+        return "CLASSPATH=" + classPath(c) + " app_process /system/bin com.tj.linkmeter.ShellMain " + args;
+    }
+
+    /**
+     * Round 43 (Claude audit S3): where this app's code is, for the helper's CLASSPATH. Android's own record of it (the app's sourceDir,
+     * kept current across updates) instead of asking "pm path" in every helper start, which is one more call to the package service and a
+     * pipe through head and cut before each video, touch line and sound start. "pm path" stays as the way out when the record is unusable.
+     */
+    static String classPath(Context c) {
+        String dir = c.getApplicationInfo() == null ? null : c.getApplicationInfo().sourceDir;
+        if (dir != null && dir.startsWith("/") && dir.matches("[A-Za-z0-9._/=+~-]+")) {
+            return "'" + dir + "'";
+        }
+        return "$(pm path " + c.getPackageName() + " | head -1 | cut -d: -f2)";
     }
 
     /**
@@ -47,7 +59,7 @@ final class Cells {
      * live on and print its exit code.
      */
     static String mainCommandExec(Context c, String args) {
-        return "export CLASSPATH=$(pm path " + c.getPackageName() + " | head -1 | cut -d: -f2); "
+        return "export CLASSPATH=" + classPath(c) + "; "
                 + "exec app_process /system/bin com.tj.linkmeter.ShellMain " + args;
     }
 

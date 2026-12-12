@@ -149,7 +149,9 @@ final class Screen {
                     // is a short lease that the guard renews only while this stream is open and the tablet is heard, and it is let go when
                     // the video ends, and the screen/panel is put back by AppDark.stop.
                     PowerManager.WakeLock screenLock = null;
-                    if (!r.q("app").isEmpty() || !r.q("launch").isEmpty() || "1".equals(r.q("panel"))) {
+                    // round 43 (Gemini C3): also for the phone's own screen while the tablet keeps it on (?hold=1, sent when the Screen
+                    // tab's "keep the phone's screen on" is more than 0): the phone's own screen timeout ended a video that was only watched
+                    if (!r.q("app").isEmpty() || !r.q("launch").isEmpty() || "1".equals(r.q("panel")) || "1".equals(r.q("hold"))) {
                         screenLock = StreamGuard.holdScreen(c, "LinkMeter:app-display");
                     }
                     DARK_STARTED.set(Boolean.FALSE);
@@ -868,6 +870,16 @@ final class Screen {
             if (old != null) {
                 old.endAndWait(10000); // round 40 (pre-release R1): the old one now leaves after at most one start step
             }
+        } else {
+            // Round 43 (Mica D4): the newest video of the phone's own screen wins too. The Screen tab asks again after a drop, and the
+            // phone may not have heard that the old request lost its tablet: its mirror display and encoder ran on beside the new one
+            // (two encoders on one phone, the hotspot carrying both) until TCP gave up. Only the Screen tab asks for this video.
+            LiveApp me = new LiveApp(gone, cur, r.sock);
+            LIVE_MINE.set(me);
+            LiveApp old = LIVE_MIRROR.getAndSet(me);
+            if (old != null) {
+                old.endAndWait(5000);
+            }
         }
         if (!appMode && !onScreen && !pm.isInteractive()) {
             Http.json(out, 200, "{\"off\":true}");
@@ -1081,7 +1093,7 @@ final class Screen {
         }
         try {
             Http.headOpen(out, "video/h264", "X-Size: " + (appMode ? vw + "x" + vh : real[0] + "x" + real[1]) + "\r\nX-Video: " + vw + "x" + vh
-                    + "\r\nX-Engine: " + engine + "\r\nX-Codec: " + (hevcUsed ? "hevc" : "avc") + "\r\n");
+                    + "\r\nX-Engine: " + engine + "\r\nX-Codec: " + (hevcUsed ? "hevc" : "avc") + "\r\nX-Caps: " + VideoBeat.CAP + "\r\n");
             try {
                 r.sock.setTrafficClass(0xA0); // Wi-Fi priority class "video" (WMM): the picture goes ahead of ordinary traffic on the hotspot, where the radio supports it
             } catch (java.net.SocketException ignored) {
@@ -1095,6 +1107,9 @@ final class Screen {
             throw e;
         }
         DataOutputStream dout = new DataOutputStream(out);
+        // round 43: an empty packet after 1 s with nothing sent, so the tablet can tell a still picture from a dead link (VideoBeat)
+        final VideoBeat beat = new VideoBeat(out, r.sock, gone);
+        beat.start();
         int failures = 0;
         // The tablet sends nothing after its request, so a read that ends means it has gone away.
         // Without this watcher screenrecord would keep running on a still screen (it only writes when
@@ -1123,8 +1138,9 @@ final class Screen {
             }
             startDark(c, r, appMode); // black screen and/or panel off, undone by AppDark.stop in serve()
             try {
-                pumpBuiltIn(c, appMode, built, out, r.sock, br, fps, smart, hevcUsed, gone);
+                pumpBuiltIn(c, appMode, built, out, r.sock, br, fps, smart, hevcUsed, gone, beat);
             } finally {
+                beat.stop();
                 Awake.workDone(built);
                 if (appMode) {
                     APP_DISPLAY.compareAndSet(built.displayId, 0); // only while it is still OURS: a newer request's display stays (H1)
@@ -1179,9 +1195,12 @@ final class Screen {
                     rd.setDaemon(true);
                     rd.start();
                     bytes = PacketCutter.pump(q, pkt -> {
-                        dout.writeInt(pkt.length);
-                        dout.write(pkt);
-                        dout.flush();
+                        synchronized (beat.lock) {
+                            dout.writeInt(pkt.length);
+                            dout.write(pkt);
+                            dout.flush();
+                            beat.wrote();
+                        }
                     });
                 } finally {
                     cur.set(null);
@@ -1195,7 +1214,9 @@ final class Screen {
                 }
                 if (bytes == 0 && SystemClock.elapsedRealtime() - started < 2500) {
                     if (++failures >= 2) {
-                        sendError(dout, screenrecordError());
+                        synchronized (beat.lock) {
+                            sendError(dout, screenrecordError());
+                        }
                         return; // screenrecord does not run here; the tablet falls back to pictures
                     }
                 } else {
@@ -1204,6 +1225,8 @@ final class Screen {
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+        } finally {
+            beat.stop();
         }
     }
 
@@ -1377,6 +1400,8 @@ final class Screen {
 
     /** The app request that is live now (an app on a display of its own, or one on the phone's own screen); null when none. */
     private static final AtomicReference<LiveApp> LIVE_APP = new AtomicReference<>();
+    /** Round 43: the video of the phone's own screen that is live now (null when none): a newer one ends it (Mica D4). */
+    private static final AtomicReference<LiveApp> LIVE_MIRROR = new AtomicReference<>();
     /** The LiveApp of the request this thread serves: let go by serve() after AppDark and AppSession were put back. */
     private static final ThreadLocal<LiveApp> LIVE_MINE = new ThreadLocal<>();
 
@@ -1439,6 +1464,7 @@ final class Screen {
         if (me != null) {
             LIVE_MINE.remove();
             LIVE_APP.compareAndSet(me, null);
+            LIVE_MIRROR.compareAndSet(me, null);
             me.done.countDown();
         }
     }
@@ -1582,7 +1608,7 @@ final class Screen {
      * picture, not the link: it runs with Smart bitrate off too.
      */
     private static void pumpBuiltIn(Context c, boolean holdCpu, BuiltInVideo b, OutputStream out, java.net.Socket sock, long capBps, int fps, boolean smart,
-            boolean hevc, AtomicBoolean gone) throws IOException {
+            boolean hevc, AtomicBoolean gone, VideoBeat beat) throws IOException {
         // a frame cap under 15 fps makes moving pictures 0.1 s apart too: no "the screen stopped" from the gap then (BitrateGovernor.STILL_MIN_MS)
         BitrateGovernor gov = new BitrateGovernor(capBps, fps == 0 || fps >= 15);
         SettleKeyframe settle = new SettleKeyframe(capBps, fps);
@@ -1591,8 +1617,11 @@ final class Screen {
         lastSettle = settle;
         long heldAt = 0;
         byte[] buf = b.first;
-        out.write(buf, 0, buf.length);
-        out.flush();
+        synchronized (beat.lock) {
+            out.write(buf, 0, buf.length);
+            out.flush();
+            beat.wrote();
+        }
         settle.onPicture(SystemClock.elapsedRealtime(), buf.length - 4, SettleKeyframe.startsWithHeader(buf, 4, buf.length - 4, hevc));
         try {
             // Little room in the send queue: a link that cannot keep up must slow the encoder (through BitrateGovernor), not hide
@@ -1622,10 +1651,15 @@ final class Screen {
             buf[2] = (byte) (len >>> 8);
             buf[3] = (byte) len;
             b.in.readFully(buf, 4, len);
-            long t0 = SystemClock.elapsedRealtime();
-            out.write(buf, 0, len + 4); // one write: the length and the picture leave together
-            out.flush();
-            long t1 = SystemClock.elapsedRealtime();
+            long t0;
+            long t1;
+            synchronized (beat.lock) { // round 43: a sign of life never lands inside a picture (VideoBeat)
+                t0 = SystemClock.elapsedRealtime();
+                out.write(buf, 0, len + 4); // one write: the length and the picture leave together
+                out.flush();
+                t1 = SystemClock.elapsedRealtime();
+                beat.wrote();
+            }
             wroteAt = t1;
             boolean ask = false;
             if (smart) {

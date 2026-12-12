@@ -366,9 +366,10 @@ final class ScreenEncoder {
             // less on one that hardly does, which is sharper for the same average, but can spike
             f.setInteger(MediaFormat.KEY_BITRATE_MODE, vbr ? MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
                     : MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
-            if (fps > 0) {
-                f.setFloat("max-fps-to-encoder", fps);
-            }
+            // round 43 (Gemini V1): "as fast as the phone draws" used to set no cap at all, so the phone's 90 Hz panel was encoded at up to
+            // 90 pictures a second for a tablet that shows 60: a third of the encoder's work and of each picture's share of the bitrate
+            // went into pictures that were never seen. 60 at most now (the operating rate stays at its maximum, for the lowest delay).
+            f.setFloat("max-fps-to-encoder", fps > 0 ? fps : 60);
             // Like scrcpy: a still screen produces no pictures at all, and the last picture of a scroll stays as blurry as the
             // constant bitrate made it. Have the encoder repeat the last picture (a few hundred bytes, better quality each time), so a
             // screen that stops moving sharpens. Android repeats it at most 10 times after the screen stops (GraphicBufferSource,

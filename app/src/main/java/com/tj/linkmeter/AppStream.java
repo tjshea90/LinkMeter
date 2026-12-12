@@ -123,6 +123,8 @@ final class AppStream {
     private boolean gotFrame;
     private boolean paused;
     private int failures;
+    /** Round 43: the waits between reconnects (VideoRetry), one per app shown. */
+    private final VideoRetry retry = new VideoRetry();
     private long damagedSince;
     private int damagedCount;
     private int gen;
@@ -687,6 +689,7 @@ final class AppStream {
                             if (g == gen) {
                                 gotFrame = true;
                                 failures = 0;
+                                retry.picture(android.os.SystemClock.elapsedRealtime());
                                 msg.setVisibility(View.GONE);
                                 startSound(); // once; a restart of the picture leaves the sound alone
                                 if (!real && !darkReported && (prefs.appBlackScreen() || prefs.appPanelOff() || prefs.appTextPct() != 0 || locOn || prefs.appMatchDensity())) {
@@ -748,22 +751,28 @@ final class AppStream {
             return;
         }
         video = null;
-        if (!gotFrame || failures >= 3) {
+        // Round 43 (Mica D2, Gemini C1): an app that has shown pictures is reconnected with a growing wait (0.6 s up to 5 s), also when a
+        // reconnect ended before its first picture, and it no longer stops at "Tap here" after three drops. An app that never showed a
+        // picture still stops at once (the phone's answer is then usually a refusal that a second try would only repeat), and so does one
+        // whose reconnects keep showing nothing (VideoRetry).
+        long wait = retry.worked() ? retry.ended(gotFrame, android.os.SystemClock.elapsedRealtime(), (int) (Math.random() * 1000)) : -1;
+        if (wait < 0) {
             say(why + (engine.isEmpty() ? "" : "\n(video engine: " + engine + ")") + "\n\nTap here to try again.");
             msg.setOnClickListener(v -> {
                 msg.setOnClickListener(null);
                 failures = 0;
+                retry.reset();
                 startVideo();
             });
             return;
         }
-        failures++;
+        failures = Math.max(1, retry.tries());
         say("Reconnecting…");
         act.ui.postDelayed(() -> {
             if (g == gen && open && !paused) {
                 startVideo();
             }
-        }, 700);
+        }, wait);
     }
 
     /** The phone's sound (PhoneSound): started with the first picture, stopped with the app or a pause. A stream that breaks is tried again a few times. */

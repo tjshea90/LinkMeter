@@ -33,6 +33,22 @@ import org.json.JSONObject;
  * mode. If the decoder refuses those requests it is started without them.
  */
 final class VideoStream {
+    /** Round 43: with a phone that sends signs of life (VideoBeat), this long with nothing at all ends the video (it then reconnects). */
+    static final int BEAT_TIMEOUT_MS = 6000;
+
+    /** Whether the phone's video head says it sends signs of life ("X-Caps: beat", lower case, any other words beside it). */
+    static boolean beats(String caps) {
+        if (caps == null) {
+            return false;
+        }
+        for (String w : caps.split("[ ,;]+")) {
+            if ("beat".equals(w)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     interface Events {
         void onInfo(int phoneW, int phoneH, int videoW, int videoH);
 
@@ -272,7 +288,7 @@ final class VideoStream {
         try {
             body:
             {
-                st = Client.get(host, "/screen/video?" + query, token, 3000, query.startsWith("app=") || query.startsWith("launch=") ? 45000 : 15000); // an app: the phone may first wake, unlock, and start the app
+                st = Client.get(host, "/screen/video?" + query, token, 3000, query.startsWith("app=") || query.startsWith("launch=") ? 45000 : 25000); // an app: the phone may first wake, unlock, and start the app; round 43 (Gemini C2): the phone's own screen 25 s, not 15 (an H.265 try that fails, then H.264, on a phone in Battery Saver)
                 Client.Stream s = st;
                 if (!run) {
                     // stop() came while the request was on its way (it had no stream to close then): no decoder is made for a view that
@@ -298,7 +314,10 @@ final class VideoStream {
                 final int vh = num(vs[1]);
                 ev.onEngine(s.engine);
                 ev.onInfo(num(ps[0]), num(ps[1]), vw, vh);
-                s.sock.setSoTimeout(0);
+                // round 43 (Mica D1/C4): a phone of this round sends a sign of life each second while the picture is still (VideoBeat):
+                // 6 s with nothing at all means the link is gone, so the video reconnects instead of waiting on a frozen picture.
+                // An older phone sends nothing while the screen is still: no time limit then, as before.
+                s.sock.setSoTimeout(beats(s.caps) ? BEAT_TIMEOUT_MS : 0);
 
                 final boolean hevc = "hevc".equals(s.codec);
                 final MediaCodec dec = startDecoder(vw, vh, hevc ? "video/hevc" : "video/avc");
@@ -346,6 +365,8 @@ final class VideoStream {
         } catch (Damaged d) {
             why = "The picture got damaged (" + d.getMessage() + ")";
             damaged = true;
+        } catch (java.net.SocketTimeoutException e) {
+            why = "Nothing came from the phone for " + (BEAT_TIMEOUT_MS / 1000) + " s";
         } catch (IOException | RuntimeException e) {
             why = "The video stopped: " + e.getMessage();
         } finally {

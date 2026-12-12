@@ -116,6 +116,10 @@ final class ScreenTab extends Tab {
     /** The phone's app version from its last answer: null = it has not answered yet, "" = an older phone that does not say. */
     private String phoneVersion;
     private int failures;
+    /** Round 43: when to try a video again, and when to show pictures for a while (VideoRetry). */
+    private final VideoRetry retry = new VideoRetry();
+    /** Round 43: the fall to pictures was for a reason that can pass (a weak link, a busy phone): video is tried again by itself. */
+    private boolean softFall;
     private String statusMsg = "Connecting…";
     private String profileText = "";
     private String diagText = "";
@@ -194,6 +198,8 @@ final class ScreenTab extends Tab {
         typing = false;
         waitingForScreen = false;
         failures = 0;
+        retry.reset();
+        softFall = false;
         advanced = null;
 
         // ---- the picture
@@ -355,6 +361,9 @@ final class ScreenTab extends Tab {
         mode = 1 - mode;
         prefs.setMode(mode);
         fellBack = false;
+        softFall = false;
+        act.ui.removeCallbacks(tryVideoAgain);
+        retry.reset();
         tuneOff = false;
         paintChips();
         if (shown) {
@@ -819,6 +828,9 @@ final class ScreenTab extends Tab {
         String q = "w=" + prefs.vidWidth() + "&br=" + (prefs.vidKbps() * 1000L) + "&fps=" + prefs.vidFps()
                 + "&eng=" + (prefs.builtInEngine() ? 1 : 0) + "&smart=" + (prefs.smartBitrate() ? 1 : 0)
                 + (prefs.mirrorPanelOff() ? "&panel=1" : "") // the phone's own panel off while its screen is shared (experimental)
+                // round 43 (Gemini C3): while the tab keeps the phone's screen on, the phone holds it on (dimmed) for as long as this video
+                // is watched; its own screen timeout used to end a video that was only being watched
+                + (prefs.keepIndex() > 0 ? "&hold=1" : "")
                 + prefs.codecQuery() + stagesQuery();
         panelAsked = false;
         boolean tune = prefs.lowDelay() == 1 || (prefs.lowDelay() == 0 && !tuneOff);
@@ -851,6 +863,12 @@ final class ScreenTab extends Tab {
                             if (gen == videoGen) {
                                 gotFrame = true;
                                 failures = 0;
+                                retry.picture(android.os.SystemClock.elapsedRealtime());
+                                if (fellBack) {
+                                    fellBack = false; // round 43: back to video by itself
+                                    softFall = false;
+                                    paintChips();
+                                }
                                 note.setVisibility(View.GONE);
                                 paintLive();
                                 if (prefs.mirrorPanelOff() && !panelAsked) {
@@ -968,7 +986,7 @@ final class ScreenTab extends Tab {
             // video again (the phone sends a keyframe first). Four times in a row means this will not get better.
             if (damageStreak >= 4) {
                 damageStreak = 0;
-                fallBack("the video keeps arriving damaged");
+                fallBack("the video keeps arriving damaged", true);
                 return;
             }
             setStatus("Picture damaged: restarting the video for a clean one…");
@@ -980,12 +998,15 @@ final class ScreenTab extends Tab {
             }, 100);
             return;
         }
-        if (!gotFrame) {
-            fallBack(why);
+        // Round 43 (Mica D2, Gemini C1/C5): a video that ends is tried again with a growing wait, also when the try ended before its
+        // first picture (a busy phone, a weak hotspot); only starts that keep showing nothing go to pictures, and pictures go back to
+        // video by itself (VideoRetry). The last picture stays on the screen meanwhile.
+        long wait = retry.ended(gotFrame, android.os.SystemClock.elapsedRealtime(), (int) (Math.random() * 1000));
+        if (wait < 0) {
+            fallBack(why, true);
             return;
         }
-        // It was working: reconnect quietly. The last picture stays on the screen meanwhile.
-        failures++;
+        failures = retry.tries();
         setStatus("Video interrupted (" + why + "). Reconnecting…");
         if (failures >= 3) {
             showNote(why + "\nReconnecting…");
@@ -995,7 +1016,7 @@ final class ScreenTab extends Tab {
             if (shown && mode == 0 && surfaceReady && video == null && g == videoGen) {
                 startVideo();
             }
-        }, failures >= 3 ? 2000 : 600);
+        }, wait);
     }
 
     /** Checks that a picture really came out of the decoder; if not, finds out why and tries the next thing. */
@@ -1012,7 +1033,7 @@ final class ScreenTab extends Tab {
                 return;
             }
             stopVideo();
-            fallBack("the decoder shows no picture");
+            fallBack("the decoder shows no picture", false); // this tablet cannot show it: no try back by itself
             return;
         }
         if (!second) {
@@ -1022,7 +1043,7 @@ final class ScreenTab extends Tab {
         }
         if (fed == 0 || !prefs.stillImage()) {
             stopVideo();
-            fallBack(fed == 0 ? "no video from the phone" : "no picture on screen");
+            fallBack(fed == 0 ? "no video from the phone" : "no picture on screen", fed == 0);
         }
     }
 
@@ -1035,15 +1056,43 @@ final class ScreenTab extends Tab {
         stillBusy = false;
     }
 
-    /** Video would not start here: use pictures for now (the saved choice is left alone). */
-    private void fallBack(String why) {
+    /**
+     * Video would not start here: use pictures for now (the saved choice is left alone). Round 43: when the reason can pass ({@code soft})
+     * and video is the saved choice, video is tried again by itself after 20 s, 40 s, 80 s and then every 2 minutes (VideoRetry).
+     */
+    private void fallBack(String why, boolean soft) {
         fellBack = true;
+        softFall = soft;
         lastError = why;
         mode = 1;
         paintChips();
         applyMode();
-        setStatus("Video didn't start (" + why + "). Using pictures for now.");
+        act.ui.removeCallbacks(tryVideoAgain);
+        if (soft && prefs.mode() == 0) {
+            act.ui.postDelayed(tryVideoAgain, retry.nextReturn());
+            setStatus("Video interrupted (" + why + "). Pictures for now; trying video again shortly.");
+        } else {
+            setStatus("Video didn't start (" + why + "). Using pictures for now.");
+        }
     }
+
+    /** Round 43: back to video from a fall to pictures that can pass, when nothing has changed meanwhile. */
+    private final Runnable tryVideoAgain = new Runnable() {
+        @Override
+        public void run() {
+            if (!fellBack || !softFall || mode != 1 || prefs.mode() != 0 || appShown) {
+                return;
+            }
+            if (!shown || !phoneOn) {
+                act.ui.postDelayed(this, retry.nextReturn()); // later: not now, and not while the tab is away or the phone is off
+                return;
+            }
+            retry.returning();
+            mode = 0;
+            paintChips();
+            applyMode();
+        }
+    };
 
     // ------------------------------------------------------------ the sharp still picture
 
