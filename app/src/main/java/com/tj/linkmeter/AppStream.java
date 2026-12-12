@@ -858,7 +858,7 @@ final class AppStream {
         if (since < pause) {
             // it just failed: no new try (and no new message) for every tap. Round 40 (Mica A4): but what is held now gets its try when
             // the pause is over, not only when the user touches again (by then it would be too old and dropped)
-            if (!held.isEmpty()) {
+            if (held.hasFresh(android.os.SystemClock.elapsedRealtime())) {
                 act.ui.removeCallbacks(ctlRetry);
                 act.ui.postDelayed(ctlRetry, pause - since + 50);
             }
@@ -895,8 +895,8 @@ final class AppStream {
                     if (ctlFails == 1) {
                         Toast.makeText(act, "Touch is not available: " + fe, Toast.LENGTH_LONG).show(); // once per outage, not every 5 s
                     }
-                    if (!held.isEmpty()) {
-                        // Round 41 (Gemini B3, Mica B3): the failure itself schedules the next try for what is held (it used to wait for the
+                    if (held.hasFresh(android.os.SystemClock.elapsedRealtime())) {
+                        // Round 41 (Gemini B3, Mica B3; pre-release R4: only while a held line can still be sent): the failure itself schedules the next try for what is held (it used to wait for the
                         // next touch), and the first pause is 1 s, inside HeldLines' 2.5 s, so a tap from the blip can still land
                         act.ui.removeCallbacks(ctlRetry);
                         act.ui.postDelayed(ctlRetry, ctlPause() + 50);

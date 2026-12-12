@@ -400,3 +400,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-12T20:11:26Z round 40: fixes from the three v0.2.279 reviews and the pre-release review (docs/ROUND40_FINDINGS.md, docs/PRERELEASE_REVIEW_v0.2.285.md)
 - 2026-12-12T20:14:44Z note: round 40 released as v0.2.285
 - 2026-12-12T20:55:39Z Round 41: verify and fix the v0.2.285 reviews (Novig guards, switch confirmation with Probe line, newest-wins holes, touch-line retry, Home guards, keyboard rotation, one app list, settle wait, density read). Verdict table in docs/ROUND41_FINDINGS.md
+- 2026-12-12T21:12:36Z Round 41 pre-release review fixes: R1 gone checks on the Novig path, R2 motion/keyboard restore never clear without a whole read, R3b panel check kept, R4 retry only while a held line is fresh, R5 word lists checked apart, R6 refusals before the switch count, unconfirmed switch not the next before. Review in docs/PRERELEASE_REVIEW_v0.2.289.md

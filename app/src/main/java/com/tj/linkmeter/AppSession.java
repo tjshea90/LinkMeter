@@ -458,7 +458,13 @@ final class AppSession {
     private static String keyboardBack(Context c, SharedPreferences p) throws IOException {
         String me = myKeyboard(c);
         String orig = p.getString("origIme", "");
-        String cur = Priv.run("settings get secure default_input_method", 8).out.trim();
+        Priv.Result read = Priv.run("settings get secure default_input_method", 8);
+        String cur = read.out.trim();
+        if (read.timedOut || !isImeId(cur)) {
+            // round 41 (pre-release R2): a read that timed out or said nothing usable is not "the user chose another keyboard": nothing is
+            // disabled, the journal stays, and the retries put it back later (Priv.run does not throw for a slow shell)
+            return "keyboard NOT back: could not read the phone's keyboard (" + cur + ")";
+        }
         if (cur.equals(me)) {
             if (!isImeId(orig)) {
                 return "keyboard NOT back: the phone's own keyboard is not known (choose it in the phone's settings)";
@@ -558,7 +564,15 @@ final class AppSession {
 
     /** Puts the animation scales back as MotionPlan says (a scale the user changed meanwhile is left). Round 40: one read and one write call. */
     private static String motionBack(SharedPreferences p) throws IOException {
-        java.util.Map<String, String> now = PhoneReadings.parse(Priv.run(MotionPlan.readCommand(), 8).out);
+        Priv.Result read = Priv.run(MotionPlan.readCommand(), 8);
+        java.util.Map<String, String> now = PhoneReadings.parse(read.out);
+        for (String k : MotionPlan.KEYS) {
+            if (read.timedOut || now.get(k) == null || now.get(k).trim().isEmpty()) {
+                // round 41 (pre-release R2): a cut-off or empty read made every step look "changed by the user" and cleared the journal with
+                // the scales still at 0: now nothing is cleared and the retries try again
+                return "animations NOT back: could not read them";
+            }
+        }
         StringBuilder cmd = new StringBuilder();
         for (String k : MotionPlan.KEYS) {
             String one = MotionPlan.restoreCommand(k, p.getString("origMotion_" + k, "null"), now.get(k), p.getString("wroteMotion_" + k, "0"));

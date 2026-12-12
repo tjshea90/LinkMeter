@@ -902,9 +902,15 @@ final class Screen {
                 // keyboard and animations were put back. They are put back NOW, before it opens (the location only when this app does not
                 // ask for it: then it stays on, and its own end puts it back).
                 AppDark.restore(c); // round 40 (pre-release R4): the black screen and a switched-off panel go first, not 5 s later
+                if (!AppDark.holding(c).isEmpty()) {
+                    HotspotJournal.note("before an app on the phone's own screen: " + AppDark.holding(c) + " (could not be undone yet)"); // round 41 R3c
+                }
                 String back = AppSession.restoreBeforeRealScreen(c, loc);
                 if (!back.isEmpty()) {
                     HotspotJournal.note("before an app on the phone's own screen: " + back);
+                }
+                if (gone.get()) {
+                    return; // round 41 (pre-release R1): a newer request owns the phone now; this one must not reset its session count
                 }
                 String left = AppSession.holding(c, !loc);
                 if (!left.isEmpty()) {
@@ -916,6 +922,9 @@ final class Screen {
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                     }
+                    if (gone.get()) {
+                        return; // round 41 (pre-release R1): ended during the wait: the second restore would reset a newer request's count
+                    }
                     String again = AppSession.restoreBeforeRealScreen(c, loc);
                     left = AppSession.holding(c, !loc);
                     if (!left.isEmpty()) {
@@ -926,7 +935,7 @@ final class Screen {
                     }
                 }
             }
-            if (dens || loc || fs > 0 || kb || mo > 0) {
+            if ((dens || loc || fs > 0 || kb || mo > 0) && !gone.get()) { // round 41 (pre-release R1): an ended request begins nothing
                 SESSION_BEGUN.set(Boolean.TRUE);
                 AppSession.begin(c, dens ? (int) Math.max(120, Math.min(640, r.qLong("dpi", 320))) : 0, loc, fs, kb, mo);
                 SESSION_GEN.set(AppSession.beganGeneration()); // pre-release R3: a reset after this begin makes this end count for nothing
@@ -1588,6 +1597,10 @@ final class Screen {
      * only while a display is being shown. The tablet never sends apps that stay on the phone's own screen (RealScreenRules) here.
      */
     private static String launchHere(Context c, String pkg, String tabletWords) {
+        String refused = launchRefusal(c, pkg, tabletWords);
+        if (refused != null) {
+            return refused; // round 41 (pre-release R6b): a refused request does not count as a newer switch
+        }
         int mine = LAUNCH_SEQ.incrementAndGet();
         synchronized (LAUNCH_LOCK) { // round 40 (pre-release R6): two quick switches run in the order they came, never at once
             if (mine != LAUNCH_SEQ.get()) {
@@ -1607,27 +1620,43 @@ final class Screen {
     /** The last switch's confirmation for the Probe (round 41, Mica B1.1/B8): the outcome, how long, how many looks, what was seen. */
     private static volatile String lastSwitch = "no switch since LinkMeter started";
 
-    private static String launchHereLocked(Context c, String pkg, String tabletWords, int mine) {
-        int d = APP_DISPLAY.get();
-        if (d == 0) {
+    /** Why this switch is not done at all, as the JSON answer; null when it may go ahead. */
+    private static String launchRefusal(Context c, String pkg, String tabletWords) {
+        if (APP_DISPLAY.get() == 0) {
             return "{\"err\":\"No app is being shown on the tablet now.\"}";
         }
         if (!mayClose(c, pkg)) {
             return "{\"err\":\"That is not an app LinkMeter opens on the tablet.\"}";
         }
         // round 40 (L5): the phone checks too, not only the tablet: Novig never goes on a display of its own. Round 41 (Mica B4.4): with the
-        // app's label and the tablet's own list of words (an older tablet sends none: the default list still counts)
-        String words = RealScreenRules.DEFAULT_WORDS + (tabletWords == null || tabletWords.isEmpty() ? "" : ", " + tabletWords);
-        if (RealScreenRules.stays(pkg, appLabel(c, pkg), words)) {
+        // app's label and the tablet's own list of words (an older tablet sends none: the default list still counts); each list is read on
+        // its own (pre-release R5: joined, a long tablet list was cut at RealScreenRules' length limit)
+        String label = appLabel(c, pkg);
+        if (RealScreenRules.stays(pkg, label, RealScreenRules.DEFAULT_WORDS)
+                || (tabletWords != null && !tabletWords.isEmpty() && RealScreenRules.stays(pkg, label, tabletWords))) {
             return "{\"err\":\"That app stays on the phone's own screen.\"}";
         }
+        return null;
+    }
+
+    private static String launchHereLocked(Context c, String pkg, String tabletWords, int mine) {
+        String refused = launchRefusal(c, pkg, tabletWords); // again, now that this switch has its turn (the display may have ended)
+        if (refused != null) {
+            return refused;
+        }
+        int d = APP_DISPLAY.get();
+        if (d == 0) {
+            return "{\"err\":\"No app is being shown on the tablet now.\"}"; // never display 0, the phone's own screen
+        }
         String before = APP_SHOWN.get();
+        boolean[] seen = new boolean[1];
         String err = launchOnDisplay(c, pkg, d);
         if (err == null) {
-            err = confirmOnDisplay(pkg, d, before, mine);
+            err = confirmOnDisplay(pkg, d, before, mine, seen);
         }
         if (err == null && APP_DISPLAY.get() == d) {
-            APP_SHOWN.set(pkg);
+            // round 41 (pre-release R6a): only a switch seen on the display is the "before" of the next one; one taken as done is not known
+            APP_SHOWN.set(seen[0] ? pkg : "");
         }
         return err == null ? "{\"ok\":true}" : "{\"err\":" + org.json.JSONObject.quote(err) + "}";
     }
@@ -1648,7 +1677,7 @@ final class Screen {
      * 2 s while it is still coming up. Null when it is on the display (or the phone's output says nothing clear, as before round 40), else
      * the reason in words, and the tablet then keeps showing the app it had.
      */
-    private static String confirmOnDisplay(String pkg, int d, String before, int mine) {
+    private static String confirmOnDisplay(String pkg, int d, String before, int mine, boolean[] seen) {
         // Round 41 (Mica B1, Gemini B1/S1): the first look comes at once (most switches are there by then), not after a fixed 250 ms; an app
         // that opened a screen of another package counts as there (DisplayTop.HANDED_OFF); the app from before still shown gets up to 4 s
         // (a cold start in Battery Saver), "on the phone's own screen" is believed after 1 s; and every outcome goes to the Probe and the
@@ -1697,6 +1726,7 @@ final class Screen {
             lastSwitch = lastSwitch.substring(0, 700);
         }
         HotspotJournal.note("switch: " + lastSwitch);
+        seen[0] = verdict == DisplayTop.CONFIRMED;
         if (verdict == DisplayTop.FAIL_ELSEWHERE) {
             return "That app opened on the phone's own screen (it was already open there). Close it on the phone, then try again.";
         }

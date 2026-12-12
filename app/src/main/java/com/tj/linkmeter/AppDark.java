@@ -210,6 +210,10 @@ final class AppDark {
             BlackoutActivity.closeNow();
             panelOnLocked(c);
         }
+        if (prefs(c).getBoolean("panelOff", false)) {
+            appCtx = c.getApplicationContext();
+            H.post(PANEL_CHECK); // round 41 (pre-release R3b): the panel did not come on (Shizuku busy): its check stays, as before round 41
+        }
     }
 
     /** From a Wake request (the Control tab, a tablet button): a panel this app switched off must not stay off. */

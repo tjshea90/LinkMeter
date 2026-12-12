@@ -59,7 +59,10 @@ public final class HeldLinesTest {
         check(h.isEmpty(), "empty lines are not held");
         check(HeldLines.isTouch("d 1 2") && HeldLines.isTouch("u 3 4") && !HeldLines.isTouch("k 4") && !HeldLines.isTouch("dx"), "touch lines");
         h.add("d 1 1", 10);
+        check(h.hasFresh(10) && h.hasFresh(10 + HeldLines.MAX_AGE_MS), "a line is fresh for its whole life");
+        check(!h.hasFresh(11 + HeldLines.MAX_AGE_MS), "then no longer: no retry is scheduled for it (round 41)");
         h.clear();
+        check(!h.hasFresh(10), "nothing held: nothing fresh");
         check(h.isEmpty(), "clear");
         System.out.println(checks + " checks, " + failed + " failed");
         if (failed > 0) {

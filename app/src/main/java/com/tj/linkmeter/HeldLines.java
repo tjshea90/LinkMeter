@@ -36,6 +36,16 @@ public final class HeldLines {
         return lines.isEmpty();
     }
 
+    /** Whether any held line is still young enough to be sent (round 41: a retry for lines that would all be dropped is not worth a try). */
+    public synchronized boolean hasFresh(long now) {
+        for (Long t : times) {
+            if (now - t <= MAX_AGE_MS && t <= now) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public synchronized void clear() {
         lines.clear();
         times.clear();

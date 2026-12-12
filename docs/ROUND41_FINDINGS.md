@@ -20,6 +20,7 @@ Order of work, as asked: the Novig untouched-phone rule first, then function and
 | G B5.1: `restoreNow()` does not retry a failed restore | **Real** | `restoreNow` returned `restore(...)` with no `retryLater`, unlike every other restore path. | Retries like the others. |
 | G B5.2: Kalshi → Novig with the location kept on starts a 15 s retry thread for nothing | **Real** | `restoreBeforeRealScreen(c, true)` always called `retryLater`; `holding()` counts the location, which this app keeps on on purpose. | `holding(c, withLocation)`; the retry starts only when something other than the kept location is still changed. |
 | M B7: a failed or cut-off one-shell read makes density restore RESET a density the user had set | **Real** | `readAll()` returned output even when timed out; `densityLocked` took "no Override density line" as "the user had no override" and journalled `origDensity=reset`. | `readAll` drops a timed-out read. Density believes a read only when it names the physical density (`PhoneReadings.densityReadWhole`, tested); otherwise it reads again, and with no whole answer the density is not changed at all. |
+| M B7 "same pattern in motionBack" | **Real** (first judged "not a bug"; the pre-release review showed otherwise) | `Priv.run` does not throw for a slow or empty answer, so motionBack and keyboardBack took an empty read as "the user changed it", cleared their journal and reported "back". | Both now refuse to clear anything without a whole read (pre-release R2). |
 | G S3: text size and density each sleep (0.8 s + 1.2 s) | **Real** | `fontLocked` slept 800 ms, `densityLocked` 1200 ms, one after the other, inside `begin`. | Both writes (and the keyboard, location and animation steps) go first; one wait, as long as the longest (1.2 s), before the app's display is made. Saves up to 0.8 s on a cold Run app start. |
 | G B1: `confirmOnDisplay` falsely fails slow cold starts | **Partly** | The review's mechanism (old app stays RESUMED on the display through B's whole cold start) does not match Android: the old activity pauses first, the display then shows nothing resumed, which round 40 already took as "done" (UNKNOWN). But a false "did not come up" IS possible when the old app's pause is slow, and certainly when the new app shows another package's screen first (M B1.3: trampolines, sign-in hubs, Chrome custom tabs). | `DisplayTop.where(.., before)`: another package than the old app on the display = HANDED_OFF = success. The old app still shown now gets up to 4 s (was about 2 s) before "not there". Tested in `DisplayTopTest`. |
 | G S1, M B1.1-B1.2: fixed 250 ms first wait, up to 5 dumps, no Probe line, the A15's dump shape unknown | **Real** | `Thread.sleep(i == 0 ? 250 : 400)`; a journal line only on failure. | First look after 100 ms, then 150/200/250…700 ms (`DisplayTop.delayBefore`). Every switch writes one line to the journal and the Probe ("Run app switch: … there / not there / taken as done, after N ms, K looks; seen 0: …; 7: …"), and when the dump had no line it could read, the raw dump itself, so one switch on the A15 settles the Android 17 format question. "On the phone's own screen" is believed after 1 s (a task being moved shows there for a moment). |
@@ -39,7 +40,6 @@ Order of work, as asked: the Novig untouched-phone rule first, then function and
 |---|---|---|
 | G B1's mechanism (old app stays resumed through a cold start) | **Wrong as written** | Android pauses the old activity before resuming the new one; the display then shows nothing resumed, which was already "done". The real false-failure cases are handled above. |
 | M B2 two tablets ping-pong | **Not in scope** | One tablet is the product; a second client is not supported. |
-| M B7 "same pattern in motionBack" | **Not a bug** (the review says so too) | motionBack keeps its journal on a failed read (fails safe). |
 
 ## Deferred, with the reason
 
@@ -65,3 +65,7 @@ Order of work, as asked: the Novig untouched-phone rule first, then function and
 4. **Touch blip**: turn Wi-Fi off/on for a second during Run app, tap once: the tap should land within about a second.
 5. **Home right after start**: tap Home within 1-2 s of "Starting…": a short "touch line is coming back" message, not a restart.
 6. **Turn the tablet with the keyboard up**: typing should keep working.
+7. **Cold Run app start with everything on** (text size, density, keyboard, animations): Probe "Run app settings:" should show all four
+   set (pre-release R7).
+8. The touch-line retry helps when the phone's helper refuses quickly (restarting); a phone that does not answer at all still loses a
+   tap older than 2.5 s (pre-release R4b).
