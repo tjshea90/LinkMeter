@@ -27,3 +27,4 @@ Local type check: /tmp/lmc/compile.sh (javac vs Robolectric android-all-14 jar i
 - 11c9beb NO_RELEASE = CI run 291 FAILED (uncaught NameNotFoundException in Screen.appIcon; review R1). Local check now -XDshould-stop.ifError=FLOW.
 - Review (one fresh Agent): 1 High, 1 Medium, 14 Low -> docs/PRERELEASE_REVIEW_v0.2.293.md; fixed R1-R5,R7-R9,R11-R13,R16(220 ms kept); accepted R6,R10,R14,R15.
 - Next: NO_RELEASE save (run 292) must be green, then closing release (run 293), check, note:, report to Tj.
+- RELEASED v0.2.293 (run 293, main 9e62a6d); note commit pushed. Report to Tj next.
