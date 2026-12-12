@@ -6,3 +6,14 @@ Plan: verify each claim in code -> docs/ROUND43_FINDINGS.md verdicts; implement 
 correctness/efficiency fixes; tests; assembleRelease; ONE pre-release reviewer -> docs/PRERELEASE_REVIEW_v0.2.N.md; release.
 ## Status
 - inputs copied. Nothing coded yet.
+- 23:07Z Tj added (via main chat): Run app pop-up tablet keyboard still covers the text field in some apps (Claude Duet), field at the very bottom. Fix in this release (RemoteField.pan / AppStream keyboard).
+- Decided so far: C3 accepted as `&hold=1` (keepIndex>0) -> phone SCREEN_DIM lease for mirror stream (profile keep=2 min, probe 15 s timeout -> passive watching ends with "screen off").
+- My S6 (skip sharp still for built-in) REJECTED: the still is 720-1080 wide, sharper than the 592-wide video; keep it, only suppress while reconnecting (Mica S4).
+
+## 2026-12-12 late
+- a1e42ec CI failed: AppStream reopenOnField lambda read blank finals; fixed as method ref in 42a7662 (CI green, run 49040660858).
+- Added VideoWifi (tablet low-latency Wi-Fi lock, counted, per VideoStream loop).
+- Mica C4 fixed in AppSession fontLocked/motionLocked (reread, change nothing if unreadable).
+- docs/ROUND43_FINDINGS.md written; HANDOFF RESUME HERE updated.
+- Item 4 (Screen tab smoothness): cause = phone 90 Hz panel -> 60 cap keeps 2 of 3 (11/22 ms cadence). Fix would set phone refresh to 60 while sharing = phone setting: ask Tj, not built.
+- NEXT: pre-release review (one Agent) -> docs/PRERELEASE_REVIEW_v0.2.N.md -> fix High/Medium -> plain checkpoint release.
