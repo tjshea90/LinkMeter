@@ -94,7 +94,7 @@ final update. Its guardrails were checked against this round:
 - **Quality presets, HEVC default, KEY_FRAME_RATE, intra refresh, 600x1024 exact size** (GemRev F6, F9, F10, MicaRev F4): the
   owner's earlier A/B decisions stand (`docs/AUDIT_REVIEW_*.md`); no new evidence.
 - **Changing the phone's screen size or density for Novig** (to fill the tablet): Novig would see a different screen. That is Tj's
-  decision; not done.
+  decision; not done. **Tj decided 2026-12-12: keep it as is (no resize).**
 - **The phone's LinkMeter keyboard for Novig**: changing the phone's keyboard while Novig runs changes what it can see; not done.
 - **Animations off for Novig**: animation scales at 0 are a phone setting apps can read (and some fraud checks look at); the
   phone-screen path keeps its rule "no phone setting changed".

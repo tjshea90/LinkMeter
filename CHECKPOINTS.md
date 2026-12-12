@@ -390,3 +390,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-12T19:09:33Z round 39 step C: Run app switches apps on the same phone display (POST /screen/launch, nothing force-stopped, recents), Home/Recents/Volume buttons, edge swipe lets right-edge taps through, touches held while the touch line reconnects, Novig turns the tablet upright, animations mode off/all/apps fast with read-back, X-Caps so a new tablet works with an older phone
 - 2026-12-12T19:13:09Z round 39: Run app phone hub (switch apps on the same phone display, Home/Recents/Volume, edge swipe that lets edge taps through, no lost taps on reconnect, phone animations off with apps fast), bottom fields stay above the tablet keyboard, Enter = new line in screen share, sent texts never count as new, Novig turns the tablet upright
 - 2026-12-12T19:17:26Z note: round 39 released as v0.2.279
+- 2026-12-12T19:20:00Z note: Tj chose no phone screen resize for Novig
