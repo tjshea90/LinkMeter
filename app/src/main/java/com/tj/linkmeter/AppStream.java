@@ -1150,7 +1150,9 @@ final class AppStream {
      * or where the tap that opened it was) with the field still wanting a keyboard now opens the tablet's keyboard after a moment, when
      * the phone has not asked by then.
      */
-    private final Runnable reopenOnField = () -> {
+    private final Runnable reopenOnField = this::reopenIfOnField; // a method, not a lambda body: the finals it reads are set by then
+
+    private void reopenIfOnField() {
         if (!open || !fieldWanted || keyboardUp() || drawerShowing() || !prefs.appAutoKeyboard() || vid == null || lastTapY < 0) {
             return;
         }
@@ -1166,7 +1168,7 @@ final class AppStream {
         if (onField) {
             openKeyboard(false);
         }
-    };
+    }
 
     private void phoneLine(String line) {
         int[] show = RemoteField.parseShow(line);
