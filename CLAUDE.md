@@ -1,7 +1,6 @@
 # LinkMeter
 
-**STOPPED WORK (2026-12-12): the Run app GUI round (round 42) was stopped partway by Tj. Read `docs/HANDOFF_GUI_ROUND.md` FIRST:
-it is a complete, standalone handoff (branch `claude/linkmeter-round42`, what is done, what is next, the rules).**
+(Round 42, the Run app GUI round, has a standalone handoff for a session with no context: `docs/HANDOFF_GUI_ROUND.md`.)
 
 Read `HANDOFF.md` first: it says what is done, what is not, and how to resume. It is kept SHORT on purpose (it is read at every
 start): `docs/HANDOFF_ARCHIVE.md` (old plan, full track texts, dated history) and `docs/APP_REFERENCE.md` (reference) are read only

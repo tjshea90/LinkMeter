@@ -1,8 +1,8 @@
 # LinkMeter GUI round (round 42): handoff for a new session with no context
 
 **UPDATE (later on 2026-12-12): Tj took the stop back ("If it didn't already stop, let it continue"), so the round went on. The
-building in section 7 is now DONE (see `docs/ROUND42_FINDINGS.md`); what is left is steps 7 and 8 there: the separate pre-release
-review, fixing what it finds, the release and the report. Check `git log` on the branch for the newest state.**
+whole round is now DONE: built (`docs/ROUND42_FINDINGS.md`), reviewed and fixed (`docs/PRERELEASE_REVIEW_v0.2.293.md`) and released by
+the closing save (expected v0.2.293; check the `note:` commit). Sections 2 and 7 below describe the state at the stop and are history.**
 
 Written 2026-12-12 when Tj said: "Stop the job now and save progress and a handoff to github with full instructions and the
 report files and instructions for a new claude session with no context". The round was STOPPED partway through building.
