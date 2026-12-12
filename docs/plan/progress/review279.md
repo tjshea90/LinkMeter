@@ -11,3 +11,11 @@ Findings so far (code-confirmed unless said):
 - L HeldLines: silent socket loss not covered (send() only holds when ctl dead).
 - L launchHere no phone-side RealScreenRules check.
 Next: TypingMirror, SmsStore/ThreadListRules diff, RemoteField, ScreenPrefs/AdvancedPanel, then whole-app perf pass.
+## 19:5x more findings
+- H1 extended: video sock soTimeout(0) (Screen.java:839) + no newest-wins: an old app stream lingers after a Wi-Fi blip (still screen = no writes) -> two encoders; its finally zeroes appDisplay later.
+- M Screen tab Enter: TypingView single-line IME_ACTION_NONE -> performEditorAction commits \n -> NEW_LINE -> Shift+Enter: search boxes/URL bars may no longer submit (bar Enter still works).
+- M AppSession.recover no Shizuku wait (AppDark.recover waits 5 min; RemoteProfile waits) -> density/font/animations stay after reboot.
+- M begin(): ~7 shell calls for motion per (re)connect; batch.
+- L VideoStream KEY_OPERATING_RATE MAX pins decoder clocks (battery option).
+- L panel 10 buttons fill 600px sideways; ScreenPrefs orphan javadoc; RECENT.closed unused; Home during ctl reconnect = full restart.
+Next: write docs/REVIEW_v0.2.279.md.
