@@ -125,7 +125,7 @@ final class Screen {
                     apps(c, out);
                     break;
                 case "/screen/launch": // round 39: open another app on the display already shown on the tablet (no new display, no restart)
-                    Http.json(out, 200, launchHere(c, r.q("app").replaceAll("[^0-9A-Za-z._]", "")));
+                    Http.json(out, 200, launchHere(c, r.q("app").replaceAll("[^0-9A-Za-z._]", ""), r.q("rw")));
                     break;
                 case "/screen/appclose": // the tablet's "Close app": stop the app that was shown there
                     Http.json(out, 200, closeApp(c, r.q("app").replaceAll("[^0-9A-Za-z._]", "")));
@@ -890,7 +890,9 @@ final class Screen {
             boolean loc = "1".equals(r.q("loc"));
             int fs = appMode ? (int) Math.max(0, Math.min(300, r.qLong("fs", 0))) : 0;
             // ?kb=1 (round 38): the phone's keyboard is the tablet's (RemoteKeyboard) while the app is shown, put back by AppSession.end too
-            boolean kb = "1".equals(r.q("kb"));
+            // round 41 (Mica B4.1): only for an app on a display of its own, as dens/fs/mo: the phone never trusts the tablet to leave an app
+            // on its own screen alone (no tablet sends kb with launch=, this is the phone's own check)
+            boolean kb = appMode && "1".equals(r.q("kb"));
             // ?mo=1 (round 39): the phone's animations off while the app is shown on its own display; never for the phone's own screen
             // round 39: mo=1 all animations 0, mo=2 the same but app animations at 0.1 (an older tablet sends neither: nothing changes)
             int mo = appMode ? ("2".equals(r.q("mo")) ? 2 : ("1".equals(r.q("mo")) ? 1 : 0)) : 0;
@@ -903,6 +905,25 @@ final class Screen {
                 String back = AppSession.restoreBeforeRealScreen(c, loc);
                 if (!back.isEmpty()) {
                     HotspotJournal.note("before an app on the phone's own screen: " + back);
+                }
+                String left = AppSession.holding(c, !loc);
+                if (!left.isEmpty()) {
+                    // Round 41 (Mica B4.3): something could not be put back (Shizuku busy or restarting). One more try a moment later; if it is
+                    // still changed the app is NOT opened: it would run on a phone whose settings are still LinkMeter's, and the retries that
+                    // follow would change them under it. The tablet says why; the retries go on in the background, so the next try works.
+                    try {
+                        Thread.sleep(1500);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    String again = AppSession.restoreBeforeRealScreen(c, loc);
+                    left = AppSession.holding(c, !loc);
+                    if (!left.isEmpty()) {
+                        HotspotJournal.note("app on the phone's own screen NOT opened: still changed: " + left + (again.isEmpty() ? "" : " (" + again + ")"));
+                        Http.err(out, 409, launch + " was not opened: the phone's settings from the app before could not be put back yet ("
+                                + left + "). LinkMeter keeps trying; try again in a moment." + (again.isEmpty() ? "" : " " + again));
+                        return;
+                    }
                 }
             }
             if (dens || loc || fs > 0 || kb || mo > 0) {
@@ -993,8 +1014,9 @@ final class Screen {
             if (built != null && appMode) {
                 // the new display is empty: open the app on it, then wait for the first picture (an app that starts cold takes a few seconds;
                 // the tablet gives up on a silent phone after 15 s)
-                String launchErr = launchOnDisplay(c, app, built.displayId);
-                if (launchErr == null && !built.awaitFirst(12000, why)) {
+                // round 41 (Mica B2): a request ended meanwhile opens nothing on its display, and stops waiting for a picture at once
+                String launchErr = gone.get() ? "ended by a newer request" : launchOnDisplay(c, app, built.displayId);
+                if (launchErr == null && !built.awaitFirst(12000, why, gone)) {
                     launchErr = "The app was opened on the other display but it showed nothing: " + why;
                 }
                 if (launchErr != null && hevcUsed && !gone.get()) { // never a second display for a request that was ended (R1)
@@ -1008,8 +1030,8 @@ final class Screen {
                         return;
                     }
                     launchErr = built == null ? "The phone could not show that app on a display of its own: " + why
-                            : launchOnDisplay(c, app, built.displayId);
-                    if (built != null && launchErr == null && !built.awaitFirst(12000, why)) {
+                            : gone.get() ? "ended by a newer request" : launchOnDisplay(c, app, built.displayId);
+                    if (built != null && launchErr == null && !built.awaitFirst(12000, why, gone)) {
                         launchErr = "The app was opened on the other display but it showed nothing: " + why;
                     }
                 }
@@ -1085,6 +1107,7 @@ final class Screen {
             cur.set(built.proc);
             if (appMode) {
                 APP_DISPLAY.set(built.displayId); // round 40 (H1): only an app video sets it; the phone's own screen never touches it
+                APP_SHOWN.set(app); // round 41: what the next switch on this display starts from
             }
             startDark(c, r, appMode); // black screen and/or panel off, undone by AppDark.stop in serve()
             try {
@@ -1178,7 +1201,6 @@ final class Screen {
     /** Failures of the built-in engine in a row (the wait before the next try grows with them). */
     private static volatile int builtInFails;
 
-    /** Stops an app that was opened for the tablet. Only an app with a launcher icon, never LinkMeter itself or Shizuku. */
     /** An app LinkMeter may stop: one with a launcher icon, never LinkMeter itself, Shizuku or the system. */
     static boolean mayClose(Context c, String pkg) {
         return !(pkg == null || pkg.isEmpty() || pkg.equals(c.getPackageName()) || pkg.equals("moe.shizuku.privileged.api") || pkg.equals("android")
@@ -1393,7 +1415,6 @@ final class Screen {
         }
     }
 
-    /** Set when AppSession.begin ran for the video request this thread serves; read by serve() when that request ends. */
     /** The AppSession generation this request's session began in (round 40, R3). */
     private static final ThreadLocal<Integer> SESSION_GEN = new ThreadLocal<Integer>() {
         @Override
@@ -1402,6 +1423,7 @@ final class Screen {
         }
     };
 
+    /** Set when AppSession.begin ran for the video request this thread serves; read by serve() when that request ends. */
     private static final ThreadLocal<Boolean> SESSION_BEGUN = new ThreadLocal<Boolean>() {
         @Override
         protected Boolean initialValue() {
@@ -1423,7 +1445,8 @@ final class Screen {
      */
     private static void startDark(Context c, Http.Req r, boolean appMode) {
         boolean dark = appMode && "1".equals(r.q("dark"));
-        boolean panel = "1".equals(r.q("panel"));
+        // round 41 (Mica B4.1): never for an app that stays on the phone's own screen (?launch=, Novig): the phone checks, whatever the tablet sends
+        boolean panel = "1".equals(r.q("panel")) && (appMode || r.q("launch").isEmpty());
         if ((dark || panel) && !DARK_STARTED.get()) {
             DARK_STARTED.set(Boolean.TRUE);
             AppDark.start(c, dark, panel);
@@ -1440,10 +1463,15 @@ final class Screen {
     private static volatile int injectFailures;
     private static volatile String injectLastErr = "";
 
-    static String videoLog() {
+    static String videoLog(Context c) {
         String touch = "\nTouch helper: " + (injectFailures == 0 ? "no touch or key refused since LinkMeter started"
                 : injectFailures + " touches/keys refused or failed, the last: " + injectLastErr)
-                + "\nRun app keyboard: " + RemoteKeyboard.report();
+                + "\nRun app keyboard: " + RemoteKeyboard.report()
+                // round 41 (Mica B1.1, B10): which way the last switch went (and this phone's dump shape when it was not understood), and
+                // what the phone's settings are doing for the app shown (text size, density, keyboard, animations)
+                + "\nRun app switch: " + lastSwitch
+                + "\nRun app settings: " + (AppSession.status().isEmpty() ? "nothing changed since LinkMeter started" : AppSession.status())
+                + (AppSession.holding(c).isEmpty() ? "" : " (still held: " + AppSession.holding(c) + ")");
         BitrateGovernor g = lastGov;
         if (g == null) {
             return "no built-in video since LinkMeter started" + touch;
@@ -1559,15 +1587,27 @@ final class Screen {
      * open behind it (no force-stop), so going back to it finds it as it was. Only an app LinkMeter may open and close (mayClose), and
      * only while a display is being shown. The tablet never sends apps that stay on the phone's own screen (RealScreenRules) here.
      */
-    private static String launchHere(Context c, String pkg) {
+    private static String launchHere(Context c, String pkg, String tabletWords) {
+        int mine = LAUNCH_SEQ.incrementAndGet();
         synchronized (LAUNCH_LOCK) { // round 40 (pre-release R6): two quick switches run in the order they came, never at once
-            return launchHereLocked(c, pkg);
+            if (mine != LAUNCH_SEQ.get()) {
+                // round 41 (Mica B8): a newer switch came while this one waited for its turn: only the newest is opened (the tablet shows
+                // no words for an older switch's answer, and it records only switches that opened)
+                return "{\"err\":\"A newer switch replaced this one.\"}";
+            }
+            return launchHereLocked(c, pkg, tabletWords, mine);
         }
     }
 
     private static final Object LAUNCH_LOCK = new Object();
+    /** Counts the switches asked for (round 41): a waiting one that is no longer the newest is not opened. */
+    private static final AtomicInteger LAUNCH_SEQ = new AtomicInteger();
+    /** The app last opened on the shown display (its video request's app, then each switch that opened): the "before" of the next switch. */
+    private static final AtomicReference<String> APP_SHOWN = new AtomicReference<>("");
+    /** The last switch's confirmation for the Probe (round 41, Mica B1.1/B8): the outcome, how long, how many looks, what was seen. */
+    private static volatile String lastSwitch = "no switch since LinkMeter started";
 
-    private static String launchHereLocked(Context c, String pkg) {
+    private static String launchHereLocked(Context c, String pkg, String tabletWords, int mine) {
         int d = APP_DISPLAY.get();
         if (d == 0) {
             return "{\"err\":\"No app is being shown on the tablet now.\"}";
@@ -1575,15 +1615,31 @@ final class Screen {
         if (!mayClose(c, pkg)) {
             return "{\"err\":\"That is not an app LinkMeter opens on the tablet.\"}";
         }
-        if (RealScreenRules.stays(pkg, "", RealScreenRules.DEFAULT_WORDS)) {
-            // round 40 (L5): the phone checks too, not only the tablet: Novig never goes on a display of its own
+        // round 40 (L5): the phone checks too, not only the tablet: Novig never goes on a display of its own. Round 41 (Mica B4.4): with the
+        // app's label and the tablet's own list of words (an older tablet sends none: the default list still counts)
+        String words = RealScreenRules.DEFAULT_WORDS + (tabletWords == null || tabletWords.isEmpty() ? "" : ", " + tabletWords);
+        if (RealScreenRules.stays(pkg, appLabel(c, pkg), words)) {
             return "{\"err\":\"That app stays on the phone's own screen.\"}";
         }
+        String before = APP_SHOWN.get();
         String err = launchOnDisplay(c, pkg, d);
         if (err == null) {
-            err = confirmOnDisplay(pkg, d);
+            err = confirmOnDisplay(pkg, d, before, mine);
+        }
+        if (err == null && APP_DISPLAY.get() == d) {
+            APP_SHOWN.set(pkg);
         }
         return err == null ? "{\"ok\":true}" : "{\"err\":" + org.json.JSONObject.quote(err) + "}";
+    }
+
+    /** The app's name as the phone's launcher shows it ("" when not known). */
+    private static String appLabel(Context c, String pkg) {
+        try {
+            android.content.pm.PackageManager pm = c.getPackageManager();
+            return String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)));
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     /**
@@ -1592,34 +1648,62 @@ final class Screen {
      * 2 s while it is still coming up. Null when it is on the display (or the phone's output says nothing clear, as before round 40), else
      * the reason in words, and the tablet then keeps showing the app it had.
      */
-    private static String confirmOnDisplay(String pkg, int d) {
-        int last = DisplayTop.UNKNOWN;
+    private static String confirmOnDisplay(String pkg, int d, String before, int mine) {
+        // Round 41 (Mica B1, Gemini B1/S1): the first look comes at once (most switches are there by then), not after a fixed 250 ms; an app
+        // that opened a screen of another package counts as there (DisplayTop.HANDED_OFF); the app from before still shown gets up to 4 s
+        // (a cold start in Battery Saver), "on the phone's own screen" is believed after 1 s; and every outcome goes to the Probe and the
+        // journal, so one switch on the phone shows which way it went and the shape of this phone's dump.
+        long t0 = SystemClock.elapsedRealtime();
         String out = "";
-        for (int i = 0; i < 5; i++) {
+        int where = DisplayTop.UNKNOWN;
+        int verdict = DisplayTop.AGAIN;
+        int looks = 0;
+        boolean superseded = false;
+        while (verdict == DisplayTop.AGAIN) {
             try {
-                Thread.sleep(i == 0 ? 250 : 400);
+                Thread.sleep(DisplayTop.delayBefore(looks));
                 out = Priv.run(DisplayTop.READ, 8).out;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                return null;
+                verdict = DisplayTop.ASSUMED;
+                break;
             } catch (IOException e) {
-                return null; // cannot tell: taken as done, as before
+                verdict = DisplayTop.ASSUMED; // cannot tell: taken as done, as before
+                break;
             }
-            last = DisplayTop.where(out, pkg, d);
-            if (last == DisplayTop.HERE || APP_DISPLAY.get() != d || DisplayTop.resumed(out).isEmpty()) {
-                return null; // there; or the display is gone (its own request says so); or an output this phone does not give: as before
+            looks++;
+            if (APP_DISPLAY.get() != d) {
+                verdict = DisplayTop.ASSUMED; // the display is gone: its own request says so
+                break;
             }
-            // UNKNOWN with output: nothing resumed yet on the display (the app is still starting): look again
+            if (mine != LAUNCH_SEQ.get()) {
+                // a newer switch waits: this one was started, its answer no longer decides what is shown (the newer one's does)
+                superseded = true;
+                verdict = DisplayTop.ASSUMED;
+                break;
+            }
+            where = DisplayTop.where(out, pkg, d, before);
+            verdict = DisplayTop.decide(where, !DisplayTop.resumed(out).isEmpty(), SystemClock.elapsedRealtime() - t0);
         }
-        if (last == DisplayTop.UNKNOWN) {
-            return null; // still starting after 2 s (a slow app): taken as done, the picture shows it when it comes
+        long ms = SystemClock.elapsedRealtime() - t0;
+        String seen = DisplayTop.brief(out);
+        String outcome = verdict == DisplayTop.CONFIRMED ? (where == DisplayTop.HANDED_OFF ? "there (it opened another app's screen)" : "there")
+                : verdict == DisplayTop.FAIL_ELSEWHERE ? "on another display" : verdict == DisplayTop.FAIL_NOT_THERE ? "not there"
+                : superseded ? "not checked (a newer switch came)" : seen.equals("none") ? "taken as done: this phone's dump shape is not known"
+                : "taken as done: nothing shown yet";
+        lastSwitch = pkg + " on display " + d + ": " + outcome + " after " + ms + " ms, " + looks + " looks; seen " + seen
+                + (seen.equals("none") ? "; dump: " + out.trim().replaceAll("\\s+", " ").replaceAll("[^\\x20-\\x7e]", " ") : "");
+        if (lastSwitch.length() > 700) {
+            lastSwitch = lastSwitch.substring(0, 700);
         }
-        if (last == DisplayTop.ELSEWHERE) {
-            HotspotJournal.note("switch: " + pkg + " came up on display " + DisplayTop.otherDisplay(out, pkg, d) + ", not on the tablet's " + d);
+        HotspotJournal.note("switch: " + lastSwitch);
+        if (verdict == DisplayTop.FAIL_ELSEWHERE) {
             return "That app opened on the phone's own screen (it was already open there). Close it on the phone, then try again.";
         }
-        HotspotJournal.note("switch: " + pkg + " is not showing on display " + d + " after 2 s");
-        return "That app did not come up on the tablet (it may have closed at once, or it does not run on a second screen).";
+        if (verdict == DisplayTop.FAIL_NOT_THERE) {
+            return "That app did not come up on the tablet (it may have closed at once, or it does not run on a second screen).";
+        }
+        return null;
     }
 
     /** Opens the app on that display. Returns null when it did, else the reason in words. */

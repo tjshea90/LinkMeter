@@ -27,6 +27,12 @@ final class DisplayTop {
     static final int ELSEWHERE = 2;
     static final int NOT_THERE = 3;
     static final int UNKNOWN = 0;
+    /**
+     * Round 41 (Mica B1.3): this display shows another app resumed that is NOT the one shown before the switch: the app opened a screen of
+     * another package as it started (a sign-in or browser tab, a permission question, a splash of another package). The switch did
+     * happen; the round 40 rule called this NOT_THERE and the tablet kept the old app while the new one was showing.
+     */
+    static final int HANDED_OFF = 4;
 
     private static final Pattern DISPLAY = Pattern.compile("Display #(\\d+)");
     /** "ActivityRecord{1a2b u0 com.example.app/.Main t12}": the package before the slash. */
@@ -75,6 +81,15 @@ final class DisplayTop {
      * phone's own screen, most likely); NOT_THERE when this display shows another app resumed and pkg is nowhere; UNKNOWN otherwise.
      */
     static int where(String out, String pkg, int displayId) {
+        return where(out, pkg, displayId, null);
+    }
+
+    /**
+     * As above, knowing which app was shown on that display before the switch (null: not known). When the display shows neither pkg nor
+     * that app, but something else, the answer is HANDED_OFF instead of NOT_THERE (round 41). With before known, NOT_THERE means the
+     * display still (or again) shows the app from before: pkg has not come up yet, or it closed at once.
+     */
+    static int where(String out, String pkg, int displayId, String before) {
         Map<Integer, Set<String>> m = resumed(out);
         Set<String> here = m.get(displayId);
         if (here != null && here.contains(pkg)) {
@@ -86,9 +101,69 @@ final class DisplayTop {
             }
         }
         if (here != null && !here.isEmpty()) {
+            if (before != null && !before.isEmpty() && !here.contains(before)) {
+                return HANDED_OFF;
+            }
             return NOT_THERE;
         }
         return UNKNOWN;
+    }
+
+    /** The resumed packages per display in a few words for the Probe ("0: a.b; 7: c.d"), or "none" (round 41, Mica B1.1). */
+    static String brief(String out) {
+        Map<Integer, Set<String>> m = resumed(out);
+        if (m.isEmpty()) {
+            return "none";
+        }
+        StringBuilder b = new StringBuilder();
+        for (Map.Entry<Integer, Set<String>> e : new java.util.TreeMap<>(m).entrySet()) {
+            b.append(b.length() > 0 ? "; " : "").append(e.getKey()).append(": ").append(String.join(",", new java.util.TreeSet<>(e.getValue())));
+        }
+        return b.toString();
+    }
+
+    // ---- round 41: when to look again and when to answer (Mica B1, Gemini B1/S1). Pure, tested in tools/test/DisplayTopTest.java.
+
+    /** The answers of {@link #decide}. */
+    static final int AGAIN = -1;
+    static final int CONFIRMED = 10;
+    /** Not seen, but nothing says it failed (an output this phone does not give, or nothing resumed yet after the wait): taken as done. */
+    static final int ASSUMED = 11;
+    static final int FAIL_ELSEWHERE = 12;
+    static final int FAIL_NOT_THERE = 13;
+
+    /** Nothing resumed on the display yet (still starting): looked at this long, then taken as done, as in round 40. */
+    static final long UNKNOWN_LIMIT_MS = 2000;
+    /** The app from before is still (or again) the one shown: a cold start on a phone in Battery Saver may take this long. */
+    static final long NOT_THERE_LIMIT_MS = 4000;
+    /** The app is resumed on another display: Android moves an existing task within a moment, so this is believed after this long. */
+    static final long ELSEWHERE_LIMIT_MS = 1000;
+
+    /** The wait before look number i (0 = the first, right after am start returned). The first look comes after 100 ms (round 40 waited 250 ms). */
+    static long delayBefore(int i) {
+        final long[] d = {100, 150, 200, 250, 300, 400, 500, 600, 700};
+        return d[Math.min(i, d.length - 1)];
+    }
+
+    /**
+     * What to do after one look. where is {@link #where(String, String, int, String)}'s answer, known whether the output had any resumed
+     * line at all, elapsedMs the time since am start returned.
+     */
+    static int decide(int where, boolean known, long elapsedMs) {
+        if (!known) {
+            return ASSUMED; // a dump shape this phone does not give: as before round 40 (the Probe shows the shape)
+        }
+        switch (where) {
+            case HERE:
+            case HANDED_OFF:
+                return CONFIRMED;
+            case ELSEWHERE:
+                return elapsedMs >= ELSEWHERE_LIMIT_MS ? FAIL_ELSEWHERE : AGAIN;
+            case NOT_THERE:
+                return elapsedMs >= NOT_THERE_LIMIT_MS ? FAIL_NOT_THERE : AGAIN;
+            default:
+                return elapsedMs >= UNKNOWN_LIMIT_MS ? ASSUMED : AGAIN;
+        }
     }
 
     /** The phone's display that shows pkg resumed, other than displayId; -1 when none. For the words to the user. */

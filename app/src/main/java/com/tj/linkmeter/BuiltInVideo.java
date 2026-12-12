@@ -153,12 +153,28 @@ final class BuiltInVideo {
 
     /** Waits for the first picture. Returns false and says why in {@code why} when none comes. */
     boolean awaitFirst(long ms, StringBuilder why) {
+        return awaitFirst(ms, why, null);
+    }
+
+    /**
+     * As above; gone (may be null) ends the wait at once when it is set (round 41, Mica B2: a newer app request that ended this one no longer
+     * depends on the helper's death breaking the read, and waits at most a tenth of a second for it instead of up to 12 s).
+     */
+    boolean awaitFirst(long ms, StringBuilder why, java.util.concurrent.atomic.AtomicBoolean gone) {
         final byte[][] pic = new byte[1][];
         Thread t = new Thread(() -> pic[0] = readPacket(in), "linkmeter-stream-first");
         t.setDaemon(true);
         t.start();
+        long until = android.os.SystemClock.elapsedRealtime() + ms;
         try {
-            t.join(ms);
+            long left;
+            while (t.isAlive() && (left = until - android.os.SystemClock.elapsedRealtime()) > 0) {
+                if (gone != null && gone.get()) {
+                    why.append("ended by a newer request");
+                    return false;
+                }
+                t.join(Math.min(100, left));
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

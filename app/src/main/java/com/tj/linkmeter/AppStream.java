@@ -203,59 +203,16 @@ final class AppStream {
             }
             final List<String> names = new ArrayList<>();
             final List<String> pkgs = new ArrayList<>();
-            JSONArray arr = json.optJSONArray("apps");
-            for (int i = 0; arr != null && i < arr.length(); i++) {
-                JSONObject o = arr.optJSONObject(i);
-                if (o != null) {
-                    names.add(o.optString("n"));
-                    pkgs.add(o.optString("p"));
-                }
-            }
+            AppList.fill(names, pkgs, RECENT.others(""), json.optJSONArray("apps"), null); // round 41 (Gemini F1): the recent ones first here too
             showPicker(act, names, pkgs);
         });
     }
 
     private static void showPicker(final MainActivity act, final List<String> names, final List<String> pkgs) {
-        LinearLayout box = new LinearLayout(act);
-        box.setOrientation(LinearLayout.VERTICAL);
-        final EditText filter = new EditText(act);
-        filter.setHint("Search the phone's apps");
-        filter.setSingleLine(true);
-        box.addView(filter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        final ListView list = new ListView(act);
-        final List<Integer> shown = new ArrayList<>();
-        final ArrayAdapter<String> ad = new ArrayAdapter<>(act, android.R.layout.simple_list_item_1, new ArrayList<String>());
-        list.setAdapter(ad);
-        box.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(act, 360)));
-        final String realWords = new ScreenPrefs(act).realScreenWords();
-        final Runnable refill = () -> {
-            String f = filter.getText().toString().trim().toLowerCase(Locale.US);
-            ad.clear();
-            shown.clear();
-            for (int i = 0; i < names.size(); i++) {
-                if (f.isEmpty() || names.get(i).toLowerCase(Locale.US).contains(f) || pkgs.get(i).toLowerCase(Locale.US).contains(f)) {
-                    // an app that stays on the phone's own screen says so (Options > Apps that stay on the phone's own screen)
-                    ad.add(names.get(i) + (RealScreenRules.stays(pkgs.get(i), names.get(i), realWords) ? "   (on the phone's own screen)" : ""));
-                    shown.add(i);
-                }
-            }
-            ad.notifyDataSetChanged();
-        };
-        filter.addTextChangedListener(new android.text.TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int a, int b, int c) {
-            }
-
-            @Override
-            public void onTextChanged(CharSequence s, int a, int b, int c) {
-                refill.run();
-            }
-
-            @Override
-            public void afterTextChanged(android.text.Editable s) {
-            }
-        });
-        refill.run();
+        final AppList al = new AppList(act, names, pkgs, new ScreenPrefs(act).realScreenWords());
+        final ListView list = al.list;
+        final List<Integer> shown = al.shown;
+        final LinearLayout box = al.box;
         final AlertDialog d = new AlertDialog.Builder(act).setTitle("Open on the phone, show here")
                 .setView(box).setNegativeButton("Cancel", null).create();
         final boolean[] chosen = new boolean[1];
@@ -263,7 +220,7 @@ final class AppStream {
             int i = shown.get(pos);
             chosen[0] = true;
             d.dismiss();
-            new AppStream(act, pkgs.get(i), names.get(i)).show();
+            new AppStream(act, pkgs.get(i), AppList.label(names.get(i))).show();
         });
         // Cancel, the back key or a touch outside: no app will be shown, so a phone that was woken for the choice goes back to sleep now
         d.setOnDismissListener(x -> {
@@ -272,6 +229,99 @@ final class AppStream {
             }
         });
         d.show();
+    }
+
+    /**
+     * Round 41 (Gemini C1/S2/F1): the one searchable list of the phone's apps, for the first pick and for Home (it was written twice, and the
+     * first pick still lower-cased every name and package on every key). What the search matches and the phone-screen mark are worked out
+     * once per list; the recent apps come first, marked with a turn arrow.
+     */
+    private static final class AppList {
+        static final String MARK = "\u21BA ";
+        final LinearLayout box;
+        final ListView list;
+        final List<Integer> shown = new ArrayList<>();
+
+        /** The recent apps (not current) first, then every app of the phone's list once. */
+        static void fill(List<String> names, List<String> pkgs, List<String[]> recent, JSONArray arr, String current) {
+            final java.util.HashSet<String> listed = new java.util.HashSet<>();
+            final java.util.HashSet<String> onPhone = new java.util.HashSet<>();
+            for (int i = 0; arr != null && i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o != null) {
+                    onPhone.add(o.optString("p"));
+                }
+            }
+            if (current != null) {
+                listed.add(current);
+            }
+            for (String[] r : recent) {
+                if (onPhone.contains(r[0]) && listed.add(r[0])) { // a recent app no longer on the phone's list is left out
+                    names.add(MARK + r[1]);
+                    pkgs.add(r[0]);
+                }
+            }
+            for (int i = 0; arr != null && i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o != null && listed.add(o.optString("p"))) { // round 40 (Gemini B4): a recent app is listed once, at the top
+                    names.add(o.optString("n"));
+                    pkgs.add(o.optString("p"));
+                }
+            }
+        }
+
+        /** The app's name without the recent mark. */
+        static String label(String row) {
+            return row.startsWith(MARK) ? row.substring(MARK.length()) : row;
+        }
+
+        AppList(MainActivity act, final List<String> names, final List<String> pkgs, String realWords) {
+            final List<String> keys = new ArrayList<>(names.size());
+            final List<String> rows = new ArrayList<>(names.size());
+            for (int i = 0; i < names.size(); i++) {
+                keys.add((names.get(i) + "\n" + pkgs.get(i)).toLowerCase(Locale.US));
+                // an app that stays on the phone's own screen says so (Options > Apps that stay on the phone's own screen)
+                rows.add(names.get(i) + (RealScreenRules.stays(pkgs.get(i), label(names.get(i)), realWords) ? "   (on the phone's own screen)" : ""));
+            }
+            box = new LinearLayout(act);
+            box.setOrientation(LinearLayout.VERTICAL);
+            final EditText filter = new EditText(act);
+            filter.setHint("Search the phone's apps");
+            filter.setSingleLine(true);
+            box.addView(filter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            list = new ListView(act);
+            final ArrayAdapter<String> ad = new ArrayAdapter<>(act, android.R.layout.simple_list_item_1, new ArrayList<String>());
+            list.setAdapter(ad);
+            box.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(act, 360)));
+            final Runnable refill = () -> {
+                String f = filter.getText().toString().trim().toLowerCase(Locale.US);
+                ad.setNotifyOnChange(false);
+                ad.clear();
+                shown.clear();
+                for (int i = 0; i < names.size(); i++) {
+                    if (f.isEmpty() || keys.get(i).contains(f)) {
+                        ad.add(rows.get(i));
+                        shown.add(i);
+                    }
+                }
+                ad.notifyDataSetChanged();
+            };
+            filter.addTextChangedListener(new android.text.TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int st, int cn, int af) {
+                }
+
+                @Override
+                public void onTextChanged(CharSequence s, int st, int bf, int cn) {
+                    refill.run();
+                }
+
+                @Override
+                public void afterTextChanged(android.text.Editable s) {
+                }
+            });
+            refill.run();
+        }
     }
 
     // ------------------------------------------------------------ the full-screen view
@@ -788,6 +838,14 @@ final class AppStream {
      */
     /** Round 40 (Mica A4): the try after a failed one's pause, for what is held meanwhile. */
     private final Runnable ctlRetry = this::connectCtl;
+    /** Failed tries of the touch line in a row (round 41): the first pause is short, the next ones the old 5 s. UI thread only. */
+    private int ctlFails;
+
+    /** The pause after a failed try (round 41, Gemini B3): 1 s after the first failure of an outage, then 5 s while it stays down. */
+    private long ctlPause() {
+        return ctlFails <= 1 ? 1000 : 5000;
+    }
+
     /** Round 40 (Mica A11): what the touch line said the last time it was up: null before it ever was, then whether the phone switches in place. */
     private Boolean launchCap;
 
@@ -796,12 +854,13 @@ final class AppStream {
             return;
         }
         long since = android.os.SystemClock.elapsedRealtime() - ctlFailedAt;
-        if (since < 5000) {
+        long pause = ctlPause();
+        if (since < pause) {
             // it just failed: no new try (and no new message) for every tap. Round 40 (Mica A4): but what is held now gets its try when
             // the pause is over, not only when the user touches again (by then it would be too old and dropped)
             if (!held.isEmpty()) {
                 act.ui.removeCallbacks(ctlRetry);
-                act.ui.postDelayed(ctlRetry, 5000 - since + 50);
+                act.ui.postDelayed(ctlRetry, pause - since + 50);
             }
             return;
         }
@@ -832,9 +891,19 @@ final class AppStream {
                 if (fc == null) {
                     // round 40 (Mica A4): what was held stays for the next try; HeldLines itself drops what is too old to send
                     ctlFailedAt = android.os.SystemClock.elapsedRealtime();
-                    Toast.makeText(act, "Touch is not available: " + fe, Toast.LENGTH_LONG).show();
+                    ctlFails++;
+                    if (ctlFails == 1) {
+                        Toast.makeText(act, "Touch is not available: " + fe, Toast.LENGTH_LONG).show(); // once per outage, not every 5 s
+                    }
+                    if (!held.isEmpty()) {
+                        // Round 41 (Gemini B3, Mica B3): the failure itself schedules the next try for what is held (it used to wait for the
+                        // next touch), and the first pause is 1 s, inside HeldLines' 2.5 s, so a tap from the blip can still land
+                        act.ui.removeCallbacks(ctlRetry);
+                        act.ui.postDelayed(ctlRetry, ctlPause() + 50);
+                    }
                     return;
                 }
+                ctlFails = 0;
                 CtlChannel old = ctl;
                 ctl = fc;
                 launchCap = fc.can("launch"); // round 40 (Mica A11): a phone that switches apps in place, known from now on
@@ -1021,7 +1090,9 @@ final class AppStream {
         if (px > 0 && stage != null && stage.getHeight() > 0) {
             measuredKb[stage.getWidth() > stage.getHeight() ? 1 : 0] = px;
         }
-        if (wasUp && px == 0) {
+        if (wasUp && px == 0 && measured()) {
+            // round 41 (Gemini B4): only when a source that can see the keyboard says it is gone; a source that was just reset (a turn of the
+            // tablet) says 0 for a moment too, and that must not end typing while the keyboard is still up
             keyboardClosed();
         } else {
             repan();
@@ -1119,7 +1190,9 @@ final class AppStream {
      */
     private void switchPicker(final boolean recentsOnly) {
         final CtlChannel cc = ctl;
-        if (!real && (cc == null || cc.isDead()) && Boolean.TRUE.equals(launchCap)) {
+        // round 41 (Gemini B6): also while the first connect is still under way (launchCap not known yet): the old way would force-stop an
+        // app that a moment later could have been switched in place
+        if (!real && (cc == null || cc.isDead()) && (Boolean.TRUE.equals(launchCap) || (launchCap == null && ctlTrying))) {
             // round 40 (Mica A11, L4 of docs/REVIEW_v0.2.279.md): the touch line is only coming back. This phone switches apps in place, so
             // the old way (close this app and start again) would stop a healthy app: wait for the line instead
             Toast.makeText(act, "The touch line is coming back. Try again in a moment.", Toast.LENGTH_SHORT).show();
@@ -1148,7 +1221,12 @@ final class AppStream {
                     .setNeutralButton("All apps", (d, w) -> switchPicker(false)).setNegativeButton("Cancel", null).show();
             return;
         }
+        if (homeAsking || (homeDlg != null && homeDlg.isShowing())) {
+            return; // round 41 (Gemini B7): a second tap on Home while the list is coming or open does not open a second list
+        }
+        homeAsking = true;
         Call.runOverHotspot(act, "GET", "/screen/apps", 10000, (ok, text, json) -> {
+            homeAsking = false;
             if (!open) {
                 return;
             }
@@ -1158,78 +1236,27 @@ final class AppStream {
             }
             final List<String> names = new ArrayList<>();
             final List<String> pkgs = new ArrayList<>();
-            final java.util.HashSet<String> listed = new java.util.HashSet<>();
-            listed.add(pkg);
-            for (String[] r : RECENT.others(pkg)) { // the recent ones first
-                names.add("\u21BA " + r[1]);
-                pkgs.add(r[0]);
-                listed.add(r[0]);
-            }
-            JSONArray arr = json.optJSONArray("apps");
-            for (int i = 0; arr != null && i < arr.length(); i++) {
-                JSONObject o = arr.optJSONObject(i);
-                if (o != null && listed.add(o.optString("p"))) { // round 40 (Gemini B4): a recent app is listed once, at the top
-                    names.add(o.optString("n"));
-                    pkgs.add(o.optString("p"));
-                }
-            }
-            final String realWords = prefs.realScreenWords();
-            // round 40 (Mica A8): what the search box matches, and the phone-screen mark, worked out once per list, not on every key
-            final List<String> keys = new ArrayList<>(names.size());
-            final List<String> rows = new ArrayList<>(names.size());
-            for (int i = 0; i < names.size(); i++) {
-                keys.add((names.get(i) + "\n" + pkgs.get(i)).toLowerCase(Locale.US));
-                rows.add(names.get(i) + (RealScreenRules.stays(pkgs.get(i), names.get(i), realWords) ? "   (on the phone's own screen)" : ""));
-            }
-            LinearLayout box = new LinearLayout(act);
-            box.setOrientation(LinearLayout.VERTICAL);
-            final EditText filter = new EditText(act);
-            filter.setHint("Search the phone's apps");
-            filter.setSingleLine(true);
-            box.addView(filter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            final ListView list = new ListView(act);
-            final List<Integer> shown = new ArrayList<>();
-            final ArrayAdapter<String> ad = new ArrayAdapter<>(act, android.R.layout.simple_list_item_1, new ArrayList<String>());
-            list.setAdapter(ad);
-            box.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(act, 360)));
-            final Runnable refill = () -> {
-                String f = filter.getText().toString().trim().toLowerCase(Locale.US);
-                ad.clear();
-                shown.clear();
-                for (int i = 0; i < names.size(); i++) {
-                    if (f.isEmpty() || keys.get(i).contains(f)) {
-                        ad.add(rows.get(i));
-                        shown.add(i);
-                    }
-                }
-                ad.notifyDataSetChanged();
-            };
-            filter.addTextChangedListener(new android.text.TextWatcher() {
-                @Override
-                public void beforeTextChanged(CharSequence s, int st, int cn, int af) {
-                }
-
-                @Override
-                public void onTextChanged(CharSequence s, int st, int bf, int cn) {
-                    refill.run();
-                }
-
-                @Override
-                public void afterTextChanged(android.text.Editable s) {
-                }
-            });
-            refill.run();
+            AppList.fill(names, pkgs, RECENT.others(pkg), json.optJSONArray("apps"), pkg);
+            // round 41 (Gemini C1): the same searchable list as the first pick (round 40 Mica A8: keys and marks worked out once per list)
+            final AppList al = new AppList(act, names, pkgs, prefs.realScreenWords());
+            final ListView list = al.list;
+            final List<Integer> shown = al.shown;
+            final LinearLayout box = al.box;
             final AlertDialog d = new AlertDialog.Builder(act).setTitle("Open on the tablet").setView(box)
                     .setNegativeButton("Cancel", null).create();
+            homeDlg = d;
             list.setOnItemClickListener((parent, v, pos, id) -> {
                 int i = shown.get(pos);
                 d.dismiss();
-                String n = names.get(i);
-                switchTo(pkgs.get(i), n.startsWith("\u21BA ") ? n.substring(2) : n);
+                switchTo(pkgs.get(i), AppList.label(names.get(i)));
             });
             d.show();
         });
     }
+
+    /** Round 41 (Gemini B7): the phone's list is being fetched for Home, and the Home list shown (if any). UI thread only. */
+    private boolean homeAsking;
+    private AlertDialog homeDlg;
 
     /** Counts the switches asked for (Home, Recents), so an older answer arriving after a newer request is dropped. UI thread only. */
     private int switchGen;
@@ -1253,7 +1280,7 @@ final class AppStream {
         }
         say("Opening " + newLabel + "…");
         final int gen = ++switchGen; // round 40 (Mica A1): two quick switches: only the newest one's answer counts
-        Call.runOverHotspot(act, "POST", "/screen/launch?app=" + newPkg, 20000, (ok, text, json) -> {
+        Call.runOverHotspot(act, "POST", "/screen/launch?app=" + newPkg + "&rw=" + Http.enc(prefs.realScreenWords()), 20000, (ok, text, json) -> {
             if (!open) {
                 return;
             }

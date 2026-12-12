@@ -64,4 +64,14 @@ final class PhoneReadings {
         }
         return b.toString().replaceAll("[^\\x20-\\x7e]", " ").replaceAll("\\s+", " ").trim();
     }
+
+    /**
+     * Round 41 (Mica B7): wm density's answer is whole when it names the physical density, which it always does, with or without an
+     * override. A cut-off or failed read does not, and then its missing "Override density" must not be taken for "no override".
+     */
+    static boolean densityReadWhole(String said) {
+        return said != null && PHYSICAL.matcher(said).find();
+    }
+
+    private static final java.util.regex.Pattern PHYSICAL = java.util.regex.Pattern.compile("Physical density:\\s*\\d+");
 }

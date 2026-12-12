@@ -149,8 +149,22 @@ final class AppDark {
         }
     };
 
+    /** A video that asked for the black screen or the panel off is still running (round 41). */
+    private static boolean active() {
+        synchronized (LOCK) {
+            return users > 0;
+        }
+    }
+
     private static void apply(Context c, boolean blackout, boolean panel) {
         synchronized (WORK) {
+            // Round 41 (Gemini B2, Mica B4.2): this thread may get WORK only after its video already ended (a quick Close, or a switch to an app
+            // that stays on the phone's own screen: restore() then ran first). Nothing is switched for a video that is over: the black screen
+            // or a dark panel would land on top of Novig, and the panel would stay off for the whole grace time.
+            if (!active()) {
+                status = "not applied: the app was left before it took effect";
+                return;
+            }
             StringBuilder s = new StringBuilder();
             if (blackout) {
                 try {
@@ -165,14 +179,33 @@ final class AppDark {
                 if (s.length() > 0) {
                     s.append("; ");
                 }
-                s.append(panelOffLocked(c));
+                if (active()) {
+                    s.append(panelOffLocked(c));
+                } else {
+                    s.append("panel left on: the app was left meanwhile");
+                }
+            }
+            if (!active()) {
+                // the video ended while the black screen or the panel was being switched (round 41): undone at once, not after the grace time
+                BlackoutActivity.closeNow();
+                panelOnLocked(c);
+                s.append("; undone: the app was left meanwhile");
             }
             status = s.toString();
         }
     }
 
-    /** Puts everything back: closes the black screen and switches the panel on if it was switched off here. */
+    /**
+     * Puts everything back: closes the black screen and switches the panel on if it was switched off here. Round 41 (Gemini B2, Mica B4.2):
+     * the delayed steps of an ended video are cancelled too (they would only repeat this, later, on top of the app that follows).
+     */
     static void restore(Context c) {
+        synchronized (LOCK) {
+            if (users == 0) {
+                H.removeCallbacks(RESTORE);
+                H.removeCallbacks(PANEL_CHECK);
+            }
+        }
         synchronized (WORK) {
             BlackoutActivity.closeNow();
             panelOnLocked(c);

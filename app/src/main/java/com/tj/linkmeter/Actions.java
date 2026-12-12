@@ -1049,7 +1049,7 @@ final class Actions {
         // the order the phone really carried out the tablet's Wakes and Sleeps in (Run app's Cancel must end with a Sleep), and any wait or skip
         sb.append("$ the last Wakes and Sleeps, oldest first\n").append(Screen.powerLog()).append("\n\n");
         // blurry video that stays: the bitrate the last built-in video ended at and how low it went (run the Probe right after it blurs)
-        sb.append("$ the last built-in video's bitrate\n").append(Screen.videoLog()).append("\n\n");
+        sb.append("$ the last built-in video's bitrate\n").append(Screen.videoLog(c)).append("\n\n");
         for (String cmd : cmds) {
             sb.append("$ ").append(cmd).append('\n');
             sb.append(Priv.run(cmd, 20).out).append("\n\n");

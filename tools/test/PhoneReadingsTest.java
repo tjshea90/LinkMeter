@@ -36,6 +36,13 @@ public final class PhoneReadingsTest {
         for (String k : MotionPlan.KEYS) {
             check(PhoneReadings.READ_ALL.contains("echo \"" + k + "=$(settings get global " + k + ")\""), "the one call reads " + k);
         }
+        // round 41 (Mica B7): a read that does not name the physical density is not whole, so a missing override line means nothing
+        check(PhoneReadings.densityReadWhole("Physical density: 450\nOverride density: 380\n"), "a read with an override is whole");
+        check(PhoneReadings.densityReadWhole("Physical density: 450\n"), "a read without an override is whole");
+        check(!PhoneReadings.densityReadWhole(""), "an empty read is not whole");
+        check(!PhoneReadings.densityReadWhole(null), "no read is not whole");
+        check(!PhoneReadings.densityReadWhole("Error: could not connect\n"), "an error is not whole");
+        check(!PhoneReadings.densityReadWhole("font_scale=1.0\nime=x\n"), "a read cut off before wm density is not whole");
         System.out.println(checks + " checks, " + failed + " failed");
         if (failed > 0) {
             System.exit(1);

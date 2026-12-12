@@ -45,6 +45,11 @@ final class AppSession {
 
     /** "" when the phone's settings are as the user left them, else which ones this app changed for an app shown on the tablet. */
     static String holding(Context c) {
+        return holding(c, true);
+    }
+
+    /** As {@link #holding(Context)}; withLocation false leaves the location out (an app that asks for the location itself keeps it on). */
+    static String holding(Context c, boolean withLocation) {
         SharedPreferences p = prefs(c);
         StringBuilder sb = new StringBuilder();
         if (p.getBoolean("fontOn", false)) {
@@ -53,7 +58,7 @@ final class AppSession {
         if (p.getBoolean("densityOn", false)) {
             sb.append(sb.length() > 0 ? ", " : "").append("screen density changed");
         }
-        if (p.getBoolean("locSet", false)) {
+        if (withLocation && p.getBoolean("locSet", false)) {
             sb.append(sb.length() > 0 ? ", " : "").append("location switched");
         }
         if (p.getBoolean("imeOn", false)) {
@@ -107,6 +112,7 @@ final class AppSession {
         HotspotJournal.note("app session begin (text size " + fontPct + ", density " + dpi + ", location " + loc + ", keyboard " + kb
                 + ", animations " + motion + ")");
         synchronized (WORK) {
+            int[] settle = new int[1]; // round 41 (Gemini S3): the longest re-layout wait any step asked for, waited for ONCE at the end
             try {
                 // Round 40 (M5 / S1 / A3): ONE shell call reads everything the steps below need (text size, density, keyboard, the three
                 // animation scales); each step then writes only what is not already as wanted. A reconnect, where all is set already, now
@@ -115,10 +121,10 @@ final class AppSession {
                 java.util.Map<String, String> now = raw == null ? null : PhoneReadings.parse(raw);
                 s.append(raw == null ? "readings failed" : PhoneReadings.summary(raw));
                 if (fontPct > 0) {
-                    s.append("; ").append(fontLocked(c, fontPct, now == null ? null : now.get("font_scale")));
+                    s.append("; ").append(fontLocked(c, fontPct, now == null ? null : now.get("font_scale"), settle));
                 }
                 if (dpi > 0) {
-                    s.append("; ").append(densityLocked(c, dpi, raw));
+                    s.append("; ").append(densityLocked(c, dpi, raw, settle));
                 }
                 if (loc) {
                     if (s.length() > 0) {
@@ -134,6 +140,16 @@ final class AppSession {
                 }
             } catch (RuntimeException e) {
                 s.append("failed: ").append(e);
+            }
+            if (settle[0] > 0) {
+                // Round 41 (Gemini S3): the text size and the density each re-lay-out the phone's screens; they used to be waited for one
+                // after the other (0.8 s, then 1.2 s). Both writes (and the keyboard, location and animation steps) now go first and the
+                // app's display is made after ONE wait, as long as the longest of them.
+                try {
+                    Thread.sleep(settle[0]);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
             }
         }
         status = s.toString();
@@ -289,7 +305,11 @@ final class AppSession {
             return "";
         }
         String said = restore(appCtx, !keepLocation);
-        retryLater(appCtx); // R2: anything not put back is tried again (an app asking for the location holds a session: no retry runs then)
+        // R2: anything not put back is tried again. Round 41 (Gemini B5): the location an app keeps on is not "not put back": no retry
+        // thread for it alone (it used to sleep 15 s for nothing on every switch to Novig with the location on)
+        if (!holding(appCtx, !keepLocation).isEmpty()) {
+            recover(appCtx, true);
+        }
         return said;
     }
 
@@ -307,7 +327,9 @@ final class AppSession {
         if (holding(c).isEmpty()) {
             return "";
         }
-        return restore(appCtx, true);
+        String said = restore(appCtx, true);
+        retryLater(appCtx); // round 41 (Gemini B5, pre-release R2 of v0.2.285): a restore that failed here is tried again too
+        return said;
     }
 
     /** One step of restore: its words, or why it failed (round 40, Mica A3.3: one step that throws no longer skips the steps after it). */
@@ -459,14 +481,15 @@ final class AppSession {
     private static String readAll() {
         try {
             Priv.Result r = Priv.run(PhoneReadings.READ_ALL, 10);
-            return r.out == null ? null : r.out;
+            // round 41 (Mica B7): a read cut off by its time limit is not believed (each step then reads for itself)
+            return r.out == null || r.timedOut ? null : r.out;
         } catch (IOException e) {
             return null;
         }
     }
 
     /** The system text size (Settings > font size) for as long as an app is shown: some apps size their text by it and clip it when it is large. */
-    private static String fontLocked(Context c, int pct, String read) {
+    private static String fontLocked(Context c, int pct, String read, int[] settle) {
         SharedPreferences p = prefs(c);
         try {
             String v = read != null ? read.trim() : Priv.run("settings get system font_scale 2>&1", 8).out.trim(); // round 40: begin's one read
@@ -481,13 +504,10 @@ final class AppSession {
             if (!r.ok()) {
                 return "text size not changed: " + r.out.trim();
             }
-            Thread.sleep(800);
+            settle[0] = Math.max(settle[0], 800); // waited for by begin, once (round 41)
             return "text size " + scale;
         } catch (IOException e) {
             return "text size not changed: " + e.getMessage();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return "text size: interrupted";
         }
     }
 
@@ -572,10 +592,19 @@ final class AppSession {
         }
     }
 
-    private static String densityLocked(Context c, int dpi, String read) {
+    private static String densityLocked(Context c, int dpi, String read, int[] settle) {
         SharedPreferences p = prefs(c);
         try {
-            String said = read != null ? read : Priv.run("wm density 2>&1", 8).out; // round 40: begin's one read ("Override density: N")
+            String said = PhoneReadings.densityReadWhole(read) ? read : null; // round 40: begin's one read ("Override density: N")
+            if (said == null) {
+                // round 41 (Mica B7): begin's read failed or was cut off. Its lack of an "Override density" line meant "the user had none",
+                // and restore later RESET a density the user had set. Read again; with no whole answer the density is not touched at all.
+                Priv.Result own = Priv.run("wm density 2>&1", 8);
+                if (own.timedOut || !PhoneReadings.densityReadWhole(own.out)) {
+                    return "density not changed: the phone's density could not be read (" + own.out.trim() + ")";
+                }
+                said = own.out;
+            }
             Matcher m = OVERRIDE.matcher(said);
             boolean has = m.find();
             if (!p.getBoolean("densityOn", false)) {
@@ -588,13 +617,10 @@ final class AppSession {
             if (!r.ok()) {
                 return "density not changed: " + r.out.trim();
             }
-            Thread.sleep(1200); // the phone re-lays-out its screens; the app's display is made after that
+            settle[0] = Math.max(settle[0], 1200); // the phone re-lays-out its screens; begin waits once, then the app's display is made
             return "density " + dpi;
         } catch (IOException e) {
             return "density not changed: " + e.getMessage();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return "density: interrupted";
         }
     }
 
