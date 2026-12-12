@@ -12,6 +12,19 @@ Rules for this project:
   allowance and cut the work off). One session does the work itself, in small steps. Do not start a Workflow or spawn
   agents unless the user asks for it in that session. How one session carries out what is left:
   `docs/plan/2026-11-10/README.md`.
+- REVIEW BEFORE EVERY RELEASE (the user's decision, 2026-12-12: "Yes, add review step", after round 39 shipped a
+  serious reconnect bug and five medium ones that a review caught only afterwards). Before the closing plain
+  `tools/checkpoint.sh` of any task that changes the app, a SEPARATE review that did not write the code reads the FULL
+  diff since the last release. This is the one approved exception to "no subagents" above: the writing session starts
+  exactly ONE fresh-context reviewer (the Agent tool), or the user runs a separate session, that gets only the diff, the
+  repo and the task's sources (the reports or the user's ask), never the writer's reasoning. It looks especially for:
+  timing and reconnect races (two requests alive at once, an old one ending late, a socket that never times out, a shared
+  static one request resets under another), interactions between features (a new feature on an old path), restore and
+  crash paths (cut-off, phone restart, Shizuku not ready yet, one step that throws and skips the rest), and old/new
+  phone-tablet version mixes (X-Caps). Its findings go to `docs/PRERELEASE_REVIEW_v0.2.N.md` (N = the release it guards)
+  with what was done about each. Every High or Medium finding is fixed and re-checked (tests, build, and the reviewer's
+  point read again against the fix) BEFORE the release; a finding left open needs a written reason in that file. Until
+  that file exists, save only with `NO_RELEASE=1` or `WIP=1`.
 - Three kinds of save, cheapest first; use them OFTEN, usage can run out in the middle of anything:
   - `tools/progress.sh <name> <notes-file>`: your notes only (what is done, what you are in the middle of, what is
     next). Seconds; nothing is built; commits only `docs/plan/progress/<name>.md`. About every 15 minutes while a step is
