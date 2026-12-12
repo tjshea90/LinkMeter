@@ -1,7 +1,7 @@
-# Pre-release review of round 41, guarding v0.2.289 (`git diff v0.2.285..HEAD`, branch `claude/linkmeter-round41`)
+# Pre-release review of round 41, guarding v0.2.290 (`git diff v0.2.285..HEAD`, branch `claude/linkmeter-round41`)
 
-The number is the CI run that publishes the release (run 287 built the round's code without a release, run 288 builds these fixes, run
-289 is the closing release); if it differs, the `note:` commit after the closing save says which.
+The number is the CI run that publishes the release (run 287 built the round's code without a release, run 288 failed to compile the fixes (a
+parameter named like a local in confirmOnDisplay), run 289 built them green, run 290 is the closing release); if it differs, the `note:` commit after the closing save says which.
 
 Reviewer: ONE separate, fresh-context session that did not write the code (CLAUDE.md "REVIEW BEFORE EVERY RELEASE"). It got the diff since
 v0.2.285, both outside reviews (`docs/review-inputs/v0.2.285/`), `docs/ROUND41_FINDINGS.md` and the repo, and was told to check every
@@ -32,4 +32,4 @@ The reviewer also agreed, from the code, with every other row of ROUND41_FINDING
 not confirmable here (inferred); the new 4 s window makes it not matter.
 
 After the fixes: `bash tools/test.sh` 30 cases, 0 failed (HeldLinesTest has the new `hasFresh` checks); the fixes were read again against
-each finding; GitHub compiles them in run 288 before the release.
+each finding; GitHub compiled them in run 289 (green) before the release.
