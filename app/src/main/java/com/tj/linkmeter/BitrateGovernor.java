@@ -88,6 +88,20 @@ final class BitrateGovernor {
         return true;
     }
 
+    /**
+     * A keyframe was asked for for another reason at this moment (SettleKeyframe: the screen settled after change; round 37). If the rate
+     * is back at (nearly) the choice, that keyframe is the clean picture an owed one wanted: nothing more is owed, and the next one waits
+     * {@link #KEYFRAME_GAP_MS} like after one of its own. At a cut rate it changes nothing (the owed one still comes when the rate does).
+     */
+    void keyframeAskedElsewhere(long nowMs) {
+        if (targetBps * 10 < capBps * 9) {
+            return;
+        }
+        keyframeOwed = false;
+        degraded = false;
+        lastKeyMs = nowMs;
+    }
+
     /** What happened to the bitrate in this run, for the Probe: the choice, now, the lowest it went, how often it changed, keyframes asked for. */
     String summary() {
         return (capBps / 1000) + " kbit/s chosen, " + (targetBps / 1000) + " now, lowest " + (lowestBps / 1000) + ", "

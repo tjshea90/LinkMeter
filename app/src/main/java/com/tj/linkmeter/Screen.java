@@ -944,7 +944,7 @@ final class Screen {
             appDisplay = appMode ? built.displayId : 0;
             startDark(c, r, appMode); // black screen and/or panel off, undone by AppDark.stop in serve()
             try {
-                pumpBuiltIn(c, appMode, built, out, r.sock, br, fps, smart, gone);
+                pumpBuiltIn(c, appMode, built, out, r.sock, br, fps, smart, hevcUsed, gone);
             } finally {
                 Awake.workDone(built);
                 appDisplay = 0;
@@ -1182,6 +1182,8 @@ final class Screen {
     /** The bitrate governor of the last built-in video run, for the Probe: blur that stays shows here as a low "now" or a "lowest" far under the choice. */
     private static volatile BitrateGovernor lastGov;
     private static volatile boolean lastGovSmart;
+    /** The clean-picture rule of the last built-in video run, for the Probe: how often the screen settled and a keyframe was asked for. */
+    private static volatile SettleKeyframe lastSettle;
 
     /** Touches and keys the helper could not inject since LinkMeter started, and the last reason (see injectorReady). */
     private static volatile int injectFailures;
@@ -1194,22 +1196,31 @@ final class Screen {
         if (g == null) {
             return "no built-in video since LinkMeter started" + touch;
         }
-        return (lastGovSmart ? "Smart bitrate on: " : "Smart bitrate OFF (the rate stays at the choice): ") + g.summary() + touch;
+        SettleKeyframe s = lastSettle;
+        return (lastGovSmart ? "Smart bitrate on: " : "Smart bitrate OFF (the rate stays at the choice): ") + g.summary()
+                + (s != null ? "\nClean pictures: " + s.summary() : "") + touch;
     }
 
     /**
      * Hands the built-in engine's pictures to the tablet. The engine already makes exactly one picture per packet, so nothing
-     * is cut or guessed here. While it runs, the time each picture takes to leave decides the bitrate (BitrateGovernor).
+     * is cut or guessed here. While it runs, the time each picture takes to leave decides the bitrate (BitrateGovernor), and a screen
+     * that settles after real change gets one clean picture (SettleKeyframe, round 37: the phone's encoder does not sharpen what stopped
+     * moving, so without it a scroll's blocks stayed until the encoder's own keyframe 20 s later). The clean picture is about the
+     * picture, not the link: it runs with Smart bitrate off too.
      */
-    private static void pumpBuiltIn(Context c, boolean holdCpu, BuiltInVideo b, OutputStream out, java.net.Socket sock, long capBps, int fps, boolean smart, AtomicBoolean gone) throws IOException {
+    private static void pumpBuiltIn(Context c, boolean holdCpu, BuiltInVideo b, OutputStream out, java.net.Socket sock, long capBps, int fps, boolean smart,
+            boolean hevc, AtomicBoolean gone) throws IOException {
         // a frame cap under 15 fps makes moving pictures 0.1 s apart too: no "the screen stopped" from the gap then (BitrateGovernor.STILL_MIN_MS)
         BitrateGovernor gov = new BitrateGovernor(capBps, fps == 0 || fps >= 15);
+        SettleKeyframe settle = new SettleKeyframe(capBps, fps);
         lastGov = gov;
         lastGovSmart = smart;
+        lastSettle = settle;
         long heldAt = 0;
         byte[] buf = b.first;
         out.write(buf, 0, buf.length);
         out.flush();
+        settle.onPicture(SystemClock.elapsedRealtime(), buf.length - 4, SettleKeyframe.startsWithHeader(buf, 4, buf.length - 4, hevc));
         try {
             // Little room in the send queue: a link that cannot keep up must slow the encoder (through BitrateGovernor), not hide
             // seconds of old pictures in a big queue.
@@ -1243,14 +1254,25 @@ final class Screen {
             out.flush();
             long t1 = SystemClock.elapsedRealtime();
             wroteAt = t1;
+            boolean ask = false;
             if (smart) {
                 long nb = gov.onPicture(t1, len, t1 - t0, waited);
                 if (nb > 0) {
-                    b.setBitrate(nb);
+                    b.setBitrate(nb); // sent before any keyframe below: the clean picture is made at the new rate
                 }
                 if (gov.takeKeyframe(t1)) {
-                    b.keyframe(); // the rate is back after a low time: draw the screen clean once (see BitrateGovernor.takeKeyframe)
+                    ask = true; // the rate is back after a low time: draw the screen clean once (see BitrateGovernor.takeKeyframe)
+                    settle.askedElsewhere(t1);
                 }
+            }
+            if (settle.onPicture(t1, len, SettleKeyframe.startsWithHeader(buf, 4, len, hevc))) {
+                ask = true; // the screen settled after real change: draw it clean once (see SettleKeyframe)
+                if (smart) {
+                    gov.keyframeAskedElsewhere(t1);
+                }
+            }
+            if (ask) {
+                b.keyframe();
             }
         }
     }
