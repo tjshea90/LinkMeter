@@ -1677,7 +1677,7 @@ final class Screen {
      * 2 s while it is still coming up. Null when it is on the display (or the phone's output says nothing clear, as before round 40), else
      * the reason in words, and the tablet then keeps showing the app it had.
      */
-    private static String confirmOnDisplay(String pkg, int d, String before, int mine, boolean[] seen) {
+    private static String confirmOnDisplay(String pkg, int d, String before, int mine, boolean[] onIt) {
         // Round 41 (Mica B1, Gemini B1/S1): the first look comes at once (most switches are there by then), not after a fixed 250 ms; an app
         // that opened a screen of another package counts as there (DisplayTop.HANDED_OFF); the app from before still shown gets up to 4 s
         // (a cold start in Battery Saver), "on the phone's own screen" is believed after 1 s; and every outcome goes to the Probe and the
@@ -1726,7 +1726,7 @@ final class Screen {
             lastSwitch = lastSwitch.substring(0, 700);
         }
         HotspotJournal.note("switch: " + lastSwitch);
-        seen[0] = verdict == DisplayTop.CONFIRMED;
+        onIt[0] = verdict == DisplayTop.CONFIRMED;
         if (verdict == DisplayTop.FAIL_ELSEWHERE) {
             return "That app opened on the phone's own screen (it was already open there). Close it on the phone, then try again.";
         }
