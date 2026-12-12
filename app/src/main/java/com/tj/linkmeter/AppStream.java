@@ -4,12 +4,14 @@ import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Color;
+import android.os.Build;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.SurfaceHolder;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.ArrayAdapter;
@@ -60,6 +62,13 @@ final class AppStream {
     private boolean typingOn;
     /** Round 38: how tall the tablet's keyboard is now (KeyboardWatch), and whether it was up at the last look. */
     private KeyboardWatch kbWatch;
+    /** Round 39: the keyboard height from each source (KeyboardWatch; the window's own insets on Android 10), and whether the insets work. */
+    private int watchKb, insetKb;
+    private boolean insetsWork;
+    /** The window's bottom inset with no keyboard (-1 until seen) and the tallest the picture area has been (to see a window that shrank). */
+    private int restingInset = -1, stageFullH;
+    /** A keyboard height this tablet measured before, upright [0] and sideways [1]: the first pan of the next app need not guess. */
+    private static final int[] measuredKb = new int[2];
     private int kbHeight;
     /** The phone's app asked for the keyboard and has not let it go (RemoteKeyboard's "ime s" / "ime h"). */
     private boolean fieldWanted;
@@ -258,7 +267,9 @@ final class AppStream {
 
     private void show() {
         final Context c = act;
-        dlg = new Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen) {
+        // Round 39: no longer the _Fullscreen theme. Its window flag FLAG_FULLSCREEN makes Android 10 ignore "resize for the keyboard",
+        // so the window never learned how tall the tablet's keyboard is (the status bar is still hidden, by immersive()).
+        dlg = new Dialog(act, android.R.style.Theme_Black_NoTitleBar) {
             @Override
             public void onWindowFocusChanged(boolean hasFocus) {
                 super.onWindowFocusChanged(hasFocus);
@@ -283,7 +294,7 @@ final class AppStream {
 
             @Override
             public void key(int keyCode) {
-                send("k " + keyCode);
+                send(TypingMirror.keyLine(keyCode)); // a line break is "k 66 s" (round 39): the phone's keyboard still decides by the field
             }
 
             @Override
@@ -385,7 +396,18 @@ final class AppStream {
         Window w = dlg.getWindow();
         if (w != null) {
             w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
+            // Round 39, the bottom-field fix. The round-38 KeyboardWatch is a small window riding on this one; on Android 10 (the
+            // tablet) such a window is given this window's own visible area, which with ADJUST_NOTHING never loses the keyboard, so the
+            // watch saw nothing, the picture moved by a guess of 2/5 of the screen and a field at the very bottom stayed under a taller
+            // keyboard. Now, below Android 11, this window says "resize" and reads the keyboard from its own insets; the layout flags of
+            // immersive() keep its frame full size, and the insets are used up at the top so nothing inside is padded or squeezed: the
+            // picture never jumps, it only moves up by repan(). From Android 11 the keyboard comes as its own inset type with no resize.
+            w.setSoftInputMode(Build.VERSION.SDK_INT < 30 ? WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                    : WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
+            w.getDecorView().setOnApplyWindowInsetsListener((v, ins) -> {
+                insetsChanged(ins);
+                return ins.consumeSystemWindowInsets().consumeStableInsets();
+            });
             immersive();
         }
         dlg.setOnKeyListener((d, code, e) -> {
@@ -438,7 +460,15 @@ final class AppStream {
                 stopVideo();
             }
         });
-        stage.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> maybeStart());
+        stage.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            maybeStart();
+            if (b - t != ob - ot || r - l != or - ol) {
+                if (r - l != or - ol) {
+                    stageFullH = 0; // turned: the tallest height starts again
+                }
+                act.ui.post(this::repan);
+            }
+        });
         open = true;
         closeOwed = false; // an app is shown again: the Screen tab stays paused, and this app's own end tells it
         if (onOpenHook != null) {
@@ -819,8 +849,13 @@ final class AppStream {
         }
     }
 
+    /** Whether this tablet's keyboard height is really measured (KeyboardWatch or, round 39, the window's insets). */
+    private boolean measured() {
+        return insetsWork || (kbWatch != null && kbWatch.works());
+    }
+
     private boolean keyboardUp() {
-        if (kbWatch != null && kbWatch.works()) {
+        if (measured()) {
             return kbHeight > 0;
         }
         return typingOn;
@@ -849,7 +884,7 @@ final class AppStream {
             if (!open || !typingOn || typing == null) {
                 return;
             }
-            if (kbWatch != null && kbWatch.works() && kbHeight > 0) {
+            if (measured() && kbHeight > 0) {
                 return; // it is up
             }
             InputMethodManager imm = (InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -889,8 +924,46 @@ final class AppStream {
 
     /** KeyboardWatch: the keyboard's height changed. */
     private void keyboardHeight(int px) {
+        watchKb = px;
+        keyboardNow();
+    }
+
+    /**
+     * Round 39: the window's insets changed. Below Android 11 the bottom inset of this resizing window holds the keyboard; from 11 the
+     * keyboard is its own inset type. Called on the main thread.
+     */
+    private void insetsChanged(WindowInsets ins) {
+        int h;
+        int minPx = Ui.dp(act, 80);
+        if (Build.VERSION.SDK_INT >= 30) {
+            h = ins.getInsets(WindowInsets.Type.ime()).bottom;
+            if (h < minPx) {
+                h = 0;
+            }
+        } else {
+            int bottom = ins.getSystemWindowInsetBottom();
+            if (restingInset < 0 || bottom < restingInset) {
+                restingInset = bottom; // the smallest seen is the inset with no keyboard
+            }
+            h = RemoteField.fromInsets(bottom, restingInset, minPx);
+        }
+        if (h > 0) {
+            insetsWork = true;
+        }
+        if (h != insetKb) {
+            insetKb = h;
+            keyboardNow();
+        }
+    }
+
+    /** Either source changed: the taller one is the keyboard (a source that cannot see it says 0). */
+    private void keyboardNow() {
+        int px = Math.max(watchKb, insetKb);
         boolean wasUp = kbHeight > 0;
         kbHeight = px;
+        if (px > 0 && stage != null && stage.getHeight() > 0) {
+            measuredKb[stage.getWidth() > stage.getHeight() ? 1 : 0] = px;
+        }
         if (wasUp && px == 0) {
             keyboardClosed();
         } else {
@@ -945,8 +1018,16 @@ final class AppStream {
         }
         int pan = 0;
         int kb = kbHeight;
-        if (kb == 0 && typingOn && (kbWatch == null || !kbWatch.works())) {
-            kb = stage.getHeight() * 2 / 5; // the watch has never seen a keyboard on this tablet: a fair guess beats a hidden field
+        int sw = stage.getWidth(), sh = stage.getHeight();
+        stageFullH = Math.max(stageFullH, sh);
+        boolean shrunk = stageFullH - sh >= Ui.dp(act, 80);
+        if (kb == 0 && typingOn && !measured()) {
+            // nothing has measured the keyboard on this tablet yet: a height it measured before in the same way up, else a guess
+            // that is taller when held sideways (round 39: 2/5 everywhere left a bottom field under a sideways keyboard)
+            kb = RemoteField.guessKeyboard(sw, sh, measuredKb[sw > sh ? 1 : 0]);
+        }
+        if (shrunk) {
+            kb = 0; // the window itself shrank above the keyboard (a tablet that ignores the layout flags): the picture is already clear
         }
         if (kb > 0 && (typingOn || fieldWanted)) {
             int focusBottom = -1;

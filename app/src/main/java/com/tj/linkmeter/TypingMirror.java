@@ -20,6 +20,41 @@ final class TypingMirror {
     static final int DEL = 67;
     static final int FORWARD_DEL = 112;
     static final int ENTER = 66;
+    /**
+     * Round 39: a line break typed on the tablet's keyboard. Not a key code of Android's: it goes to the phone as "k 66 s" (Enter with Shift
+     * held), which chat apps and web pages take as a new line, where a plain Enter sends the message. Tj: "the enter key on the tablet is
+     * supposed to skip to the next line but instead it enters the text when I'm using screen share". The Enter button of the Screen tab's
+     * bar stays a plain Enter, so a message can still be sent from the tablet.
+     */
+    static final int NEW_LINE = -66;
+
+    /** The control line for a key from {@link Sink#key}: "k 66 s" for {@link #NEW_LINE}, else "k " and the code. */
+    static String keyLine(int keyCode) {
+        return keyCode == NEW_LINE ? "k 66 s" : "k " + keyCode;
+    }
+
+    /** The plain key code (Enter for {@link #NEW_LINE}), for the older one-key-per-request path. */
+    static int plainKey(int keyCode) {
+        return keyCode == NEW_LINE ? ENTER : keyCode;
+    }
+
+    /** The key code of a control line "k N" or "k N s", or -1 when it is not one. */
+    static int keyOf(String line) {
+        if (line == null || !line.startsWith("k ")) {
+            return -1;
+        }
+        String rest = line.endsWith(" s") ? line.substring(2, line.length() - 2) : line.substring(2);
+        try {
+            return Integer.parseInt(rest);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    /** Whether a control line "k N s" asks for the key with Shift held (only Enter does: a new line). */
+    static boolean shifted(String line) {
+        return line != null && line.startsWith("k ") && line.endsWith(" s");
+    }
 
     /** Where the changes go: typed text (never holding a line break), and key presses (key codes as above). */
     interface Sink {
@@ -63,7 +98,7 @@ final class TypingMirror {
         sent = now;
     }
 
-    /** Types {@code now} from {@code from} on: text, with each line break as the Enter key. */
+    /** Types {@code now} from {@code from} on: text, with each line break as a new line ({@link #NEW_LINE}, round 39; was Enter). */
     private void typeRest(String now, int from) {
         int start = from;
         for (int i = from; i < now.length(); i++) {
@@ -71,7 +106,7 @@ final class TypingMirror {
                 if (i > start) {
                     sink.text(now.substring(start, i));
                 }
-                sink.key(ENTER);
+                sink.key(NEW_LINE);
                 start = i + 1;
             }
         }

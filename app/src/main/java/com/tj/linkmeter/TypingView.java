@@ -136,6 +136,10 @@ final class TypingView extends View {
         if (code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
             code = KeyEvent.KEYCODE_ENTER;
         }
+        if (code == KeyEvent.KEYCODE_ENTER && !e.isCtrlPressed()) {
+            l.key(TypingMirror.NEW_LINE); // round 39: the tablet's Enter starts a new line on the phone (Ctrl+Enter stays Enter)
+            return true;
+        }
         if (isEditingKey(code)) {
             l.key(code);
             return true;

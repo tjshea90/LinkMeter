@@ -179,14 +179,39 @@ final class RemoteField {
 
     /**
      * How far the picture moves up (pixels, 0 or more) so that the bottom of the place being typed in, plus a margin, is just above the
-     * keyboard: never more than the keyboard is tall, nothing when it is above the keyboard already or there is no keyboard.
+     * keyboard: nothing when it is above the keyboard already or there is no keyboard. Round 39: at most the keyboard plus the margin
+     * (it was the keyboard alone), so a field at the very bottom of the phone's screen (a chat app's message box) ends with its margin
+     * clear of the keyboard instead of flush against it.
      */
     static int pan(int focusBottom, int stageHeight, int keyboardHeight, int margin) {
         if (keyboardHeight <= 0 || stageHeight <= 0) {
             return 0;
         }
         int need = focusBottom + margin - (stageHeight - keyboardHeight);
-        return Math.max(0, Math.min(keyboardHeight, need));
+        return Math.max(0, Math.min(keyboardHeight + Math.max(0, margin), need));
+    }
+
+    /**
+     * Round 39: the keyboard's height from the bottom inset Android gives a window that resizes for the keyboard (Android 10): the inset
+     * now less the inset with no keyboard (a hidden bar can still leave a few pixels), when that is more than a bar could be.
+     */
+    static int fromInsets(int bottomInset, int restingInset, int minPx) {
+        return keyboard(bottomInset, Math.max(0, restingInset), minPx);
+    }
+
+    /**
+     * Round 39: the keyboard height to use before the tablet has measured one. The old guess (two fifths of the screen) was too small on a
+     * tablet held sideways, where the keyboard takes about half of a 600-pixel-high screen: a field at the bottom stayed under it. Held
+     * sideways: 11/20 of the height; upright: 2/5; a height measured earlier on this tablet in the same way up wins.
+     */
+    static int guessKeyboard(int stageWidth, int stageHeight, int measuredBefore) {
+        if (stageHeight <= 0) {
+            return 0;
+        }
+        if (measuredBefore > 0 && measuredBefore < stageHeight) {
+            return measuredBefore;
+        }
+        return stageWidth > stageHeight ? stageHeight * 11 / 20 : stageHeight * 2 / 5;
     }
 
     /** A place in the phone display's pixels as a place in the picture on the tablet (top of the picture, its height, the display's height). */

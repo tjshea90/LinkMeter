@@ -410,6 +410,16 @@ public final class ShellMain {
                     injDisplay = Integer.parseInt(p[1]); // the display later events go to (0 = the phone's own screen)
                 } else if (p[0].equals("k")) {
                     int code = Integer.parseInt(p[1]);
+                    if (p.length > 2 && p[2].equals("s")) {
+                        // round 39: "k 66 s" is a new line typed on the tablet: Enter with Shift held, as a hardware keyboard sends it, so a
+                        // chat app or a web page adds a line instead of sending (a plain Enter sends in most of them)
+                        int shift = KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON;
+                        inj.invoke(im, key(now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, shift), 0);
+                        inj.invoke(im, key(now, KeyEvent.ACTION_DOWN, code, shift), 0);
+                        inj.invoke(im, key(now, KeyEvent.ACTION_UP, code, shift), 0);
+                        inj.invoke(im, key(now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0), 0);
+                        continue;
+                    }
                     inj.invoke(im, key(now, KeyEvent.ACTION_DOWN, code), 0);
                     inj.invoke(im, key(now, KeyEvent.ACTION_UP, code), 0);
                 } else if (p[0].equals("t")) {
@@ -484,7 +494,11 @@ public final class ShellMain {
     }
 
     private static KeyEvent key(long now, int action, int code) {
-        KeyEvent e = new KeyEvent(now, now, action, code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0,
+        return key(now, action, code, 0);
+    }
+
+    private static KeyEvent key(long now, int action, int code, int meta) {
+        KeyEvent e = new KeyEvent(now, now, action, code, 0, meta, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0,
                 InputDevice.SOURCE_KEYBOARD);
         stamp(e);
         return e;

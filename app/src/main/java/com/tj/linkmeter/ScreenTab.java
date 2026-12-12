@@ -1381,9 +1381,9 @@ final class ScreenTab extends Tab {
     private void sendKey(int code) {
         CtlChannel c = ctl;
         if (c != null && !c.isDead()) {
-            c.send("k " + code);
+            c.send(TypingMirror.keyLine(code)); // a line break typed on the keyboard is "k 66 s": Shift+Enter, a new line (round 39)
         } else {
-            post("/screen/key?code=" + code);
+            post("/screen/key?code=" + TypingMirror.plainKey(code));
             connectCtl();
         }
     }

@@ -569,7 +569,7 @@ final class Screen {
      * tells it on this connection when the app wants the keyboard, lets it go, and where the cursor is; an older tablet never asks).
      */
     private static final Pattern CTL = Pattern.compile(
-            "^(?:[dmu] \\d{1,5} \\d{1,5}|k \\d{1,3}|p|i 1|t [0-9a-f]{4,800})$");
+            "^(?:[dmu] \\d{1,5} \\d{1,5}|k \\d{1,3}|k 66 s|p|i 1|t [0-9a-f]{4,800})$"); // "k 66 s": a new line (Shift+Enter, round 39)
 
     private static synchronized boolean injectorReady(Context c) {
         try {
@@ -706,7 +706,7 @@ final class Screen {
                     }
                     continue;
                 }
-                if (ch == 'k' && !allowedKey(Integer.parseInt(line.substring(2)))) {
+                if (ch == 'k' && !allowedKey(TypingMirror.keyOf(line))) {
                     continue;
                 }
                 if (ch == 't') {
@@ -728,8 +728,8 @@ final class Screen {
                     RemoteKeyboard.text(TypingFilter.hexText(line.substring(2)));
                     continue;
                 }
-                if (appCtl && ch == 'k' && RemoteKeyboard.canType() && RemoteKeyboard.ownsKey(Integer.parseInt(line.substring(2)))) {
-                    RemoteKeyboard.key(Integer.parseInt(line.substring(2)));
+                if (appCtl && ch == 'k' && RemoteKeyboard.canType() && RemoteKeyboard.ownsKey(TypingMirror.keyOf(line))) {
+                    RemoteKeyboard.key(TypingMirror.keyOf(line)); // Enter, also a typed new line: the field decides (new line or its action)
                     continue;
                 }
                 if (appCtl && target == 0) {

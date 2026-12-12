@@ -114,8 +114,12 @@ public final class RemoteFieldTest {
         check(RemoteField.pan(500, 1200, 500, 40) == 0, "field above the keyboard: no move");
         check(RemoteField.pan(700, 1200, 500, 40) == 40, "field at the keyboard's top: margin");
         check(RemoteField.pan(1000, 1200, 500, 40) == 340, "field under the keyboard: up just enough");
-        check(RemoteField.pan(1190, 1200, 500, 40) == 500, "never more than the keyboard");
-        check(RemoteField.pan(5000, 1200, 500, 40) == 500, "a wild cursor: never more than the keyboard");
+        check(RemoteField.pan(1190, 1200, 500, 40) == 530, "a field at the very bottom: its margin clears the keyboard");
+        check(RemoteField.pan(1200, 1200, 500, 40) == 540, "a field flush with the bottom edge: keyboard plus margin");
+        check(RemoteField.pan(5000, 1200, 500, 40) == 540, "a wild cursor: never more than the keyboard plus the margin");
+        // the round-39 case: tablet held sideways (1024 x 600), keyboard 300 px, message box at the very bottom (tap at 580, +24)
+        check(604 - RemoteField.pan(604, 600, 300, 16) <= 600 - 300, "sideways tablet: message box above the keyboard");
+        check(604 - (600 * 2 / 5) > 600 - 300, "(the round-38 cap with the 2/5 guess left it under the keyboard)");
         check(RemoteField.pan(-300, 1200, 500, 40) == 0, "above the picture: no move");
         check(RemoteField.pan(500, 0, 500, 40) == 0, "no stage yet: no move");
         // after the move the field's bottom + margin is at or above the keyboard's top (or the move is the whole keyboard)
@@ -123,12 +127,26 @@ public final class RemoteFieldTest {
             for (int kb = 100; kb < stage; kb += 150) {
                 for (int f = 0; f <= stage; f += 37) {
                     int p = RemoteField.pan(f, stage, kb, 24);
-                    check(p >= 0 && p <= kb, "pan in range");
-                    check(p == kb || f - p + 24 <= stage - kb, "field clear of keyboard s=" + stage + " k=" + kb + " f=" + f);
+                    check(p >= 0 && p <= kb + 24, "pan in range");
+                    check(f - p + 24 <= stage - kb, "field clear of keyboard s=" + stage + " k=" + kb + " f=" + f);
                     check(f + 24 > stage - kb || p == 0, "no needless move s=" + stage + " k=" + kb + " f=" + f);
                 }
             }
         }
+
+        // ---- keyboard from insets (Android 10 window that resizes)
+        check(RemoteField.fromInsets(0, 0, 80) == 0, "no inset: no keyboard");
+        check(RemoteField.fromInsets(48, 48, 80) == 0, "the resting inset is not a keyboard");
+        check(RemoteField.fromInsets(348, 48, 80) == 300, "keyboard 300 over a 48 bar");
+        check(RemoteField.fromInsets(60, 0, 80) == 0, "a bar peeking in is not a keyboard");
+        check(RemoteField.fromInsets(300, -5, 80) == 300, "a bad resting value counts as 0");
+
+        // ---- the guess before any measure
+        check(RemoteField.guessKeyboard(1024, 600, 0) == 330, "sideways: 11/20");
+        check(RemoteField.guessKeyboard(600, 1024, 0) == 409, "upright: 2/5");
+        check(RemoteField.guessKeyboard(1024, 600, 280) == 280, "measured before wins");
+        check(RemoteField.guessKeyboard(1024, 600, 700) == 330, "a measure taller than the screen is ignored");
+        check(RemoteField.guessKeyboard(1024, 0, 0) == 0, "no stage: 0");
 
         // ---- toView
         check(RemoteField.toView(0, 50, 1000, 2000) == 50, "top of the display");

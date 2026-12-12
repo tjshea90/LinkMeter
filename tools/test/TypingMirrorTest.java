@@ -59,7 +59,7 @@ public final class TypingMirrorTest {
                 if (text.length() > 0) {
                     text.setLength(text.offsetByCodePoints(text.length(), -1)); // one Backspace removes a whole character
                 }
-            } else if (code == TypingMirror.ENTER) {
+            } else if (code == TypingMirror.NEW_LINE) {
                 ops.add("ENTER");
                 text.append('\n');
             } else {
@@ -263,7 +263,7 @@ public final class TypingMirrorTest {
             TypingMirror m = new TypingMirror(p);
             m.sync("ab");
             m.sync("ab\ncd");
-            eq("[t:ab, ENTER, t:cd]", p.ops, "a line break inside the text is the Enter key between two parts");
+            eq("[t:ab, ENTER, t:cd]", p.ops, "a line break inside the text is a new line (Shift+Enter) between two parts");
             eq("ab\ncd", p.text, "and the phone has two lines");
             p.clearOps();
             m.sync("ab\nc");
@@ -274,7 +274,17 @@ public final class TypingMirrorTest {
             Phone q = new Phone("");
             TypingMirror n = new TypingMirror(q);
             n.sync("\n");
-            eq("[ENTER]", q.ops, "a line break alone is one Enter");
+            eq("[ENTER]", q.ops, "a line break alone is one new line");
+        // round 39: the control lines of a new line and of a plain key
+        eq("k 66 s", TypingMirror.keyLine(TypingMirror.NEW_LINE), "a typed new line goes as Shift+Enter");
+        eq("k 66", TypingMirror.keyLine(66), "the bar's Enter stays a plain Enter");
+        eq("k 67", TypingMirror.keyLine(67), "Backspace as before");
+        eq(true, TypingMirror.plainKey(TypingMirror.NEW_LINE) == 66 && TypingMirror.plainKey(4) == 4, "the old one-key path gets Enter");
+        eq(true, TypingMirror.keyOf("k 66 s") == 66 && TypingMirror.shifted("k 66 s"), "phone reads a new line");
+        eq(true, TypingMirror.keyOf("k 66") == 66 && !TypingMirror.shifted("k 66"), "phone reads a plain Enter");
+        eq(true, TypingMirror.keyOf("k x") == -1 && TypingMirror.keyOf("t 0041") == -1 && TypingMirror.keyOf(null) == -1, "not a key line: -1");
+        eq(true, java.util.regex.Pattern.matches("k \\d{1,3}|k 66 s", "k 66 s") && !java.util.regex.Pattern.matches("k \\d{1,3}|k 66 s", "k 4 s"),
+                "only Enter takes Shift");
             n.sync("a\n\nb");
             eq("a\n\nb", q.text, "several line breaks in a row");
         }
