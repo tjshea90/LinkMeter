@@ -499,6 +499,14 @@ final class AppSession {
         SharedPreferences p = prefs(c);
         try {
             String v = read != null ? read.trim() : Priv.run("settings get system font_scale 2>&1", 8).out.trim(); // round 40: begin's one read
+            if (!v.matches("[0-9.]+") && !"null".equals(v) && read != null) {
+                v = Priv.run("settings get system font_scale 2>&1", 8).out.trim(); // round 43 (Mica C4): begin's read came back empty, ask once more
+            }
+            if (!p.getBoolean("fontOn", false) && !v.matches("[0-9.]+") && !"null".equals(v)) {
+                // round 43 (Mica C4): an empty or garbled answer used to be written down as "null" (never set), and the restore then deleted
+                // the user's own text size. Not knowing the phone's value now means not changing it.
+                return "text size not changed: could not read it (" + v + ")";
+            }
             if (!p.getBoolean("fontOn", false)) {
                 p.edit().putString("origFont", v.matches("[0-9.]+") ? v : "null").putBoolean("fontOn", true).commit(); // written down first
             }
@@ -525,12 +533,32 @@ final class AppSession {
      * their read-back go in one call. A scale left at either of this class's values by an earlier mode still counts as ours when it is
      * put back (MotionPlan.restoreCommand), so a mode change cut off half way can no longer leave a scale behind.
      */
+    /** Round 43 (Mica C4): every scale reads as a number or as "null" (never set), so what is written down is the phone's own value. */
+    private static boolean readable(java.util.Map<String, String> now) {
+        for (String k : MotionPlan.KEYS) {
+            String v = now == null ? null : now.get(k);
+            v = v == null ? "" : v.trim();
+            if (!v.matches("[0-9]+(\\.[0-9]+)?") && !"null".equals(v)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static String motionLocked(Context c, boolean fast, java.util.Map<String, String> read) {
         SharedPreferences p = prefs(c);
         try {
             java.util.Map<String, String> now = read;
             if (now == null || !now.keySet().containsAll(java.util.Arrays.asList(MotionPlan.KEYS))) {
                 now = PhoneReadings.parse(Priv.run(MotionPlan.readCommand(), 8).out);
+            }
+            if (!p.getBoolean("motionOn", false) && !readable(now)) {
+                // round 43 (Mica C4): an empty or garbled value used to be written down as "null" (never set), and the restore then
+                // deleted the user's own scale. Ask once more; not knowing the phone's values means not changing them.
+                now = PhoneReadings.parse(Priv.run(MotionPlan.readCommand(), 8).out);
+                if (!readable(now)) {
+                    return "animations not changed: could not read them";
+                }
             }
             SharedPreferences.Editor e = p.edit();
             if (!p.getBoolean("motionOn", false)) {
