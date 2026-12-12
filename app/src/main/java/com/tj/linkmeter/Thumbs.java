@@ -28,6 +28,21 @@ final class Thumbs {
         Bitmap load(String key, String path, FileKind kind, int px) throws Exception;
     }
 
+    /** Fetches a picture's bytes from the other device (round 42: the phone's app icons); null when it has none. */
+    interface Fetch {
+        byte[] get(String path, int px) throws IOException;
+    }
+
+    /**
+     * Round 42: thrown by a loader when the picture could not be fetched this time (the link was down, the phone was busy). Unlike a
+     * file that has no thumbnail, it is not remembered as missing: the next time the picture is shown it is asked for again.
+     */
+    static final class TryLater extends Exception {
+        TryLater(Throwable cause) {
+            super(cause);
+        }
+    }
+
     private static Thumbs instance;
 
     static synchronized Thumbs get(Context c) {
@@ -126,6 +141,8 @@ final class Thumbs {
             Bitmap made = null;
             try {
                 made = loader.load(key, path, kind, px);
+            } catch (TryLater later) {
+                return; // not this time: asked for again when it is shown again
             } catch (Exception ignored) {
                 // no thumbnail for this one
             }
@@ -157,8 +174,17 @@ final class Thumbs {
 
     /** A loader for the other device: asks it for a small JPEG, keeping a copy on disk. */
     Loader remote(final RemoteStore rs) {
+        return bytes(rs::thumbnail, ".jpg", false);
+    }
+
+    /**
+     * A loader for pictures fetched from the other device as bytes (a JPEG or PNG), keeping a copy on disk named after the key.
+     * retryFailed: a failed fetch (IOException) is tried again the next time the picture is shown instead of being remembered as
+     * missing (round 42, app icons: a dropped link must not leave the drawer with letters for the rest of the day).
+     */
+    Loader bytes(final Fetch fetch, final String ext, final boolean retryFailed) {
         return (key, path, kind, px) -> {
-            File f = new File(diskDir, sha1(key) + ".jpg");
+            File f = new File(diskDir, sha1(key) + ext);
             if (f.isFile() && f.length() > 0) {
                 Bitmap b = BitmapFactory.decodeFile(f.getPath());
                 if (b != null) {
@@ -166,7 +192,15 @@ final class Thumbs {
                     return b;
                 }
             }
-            byte[] jpg = rs.thumbnail(path, px);
+            byte[] jpg;
+            try {
+                jpg = fetch.get(path, px);
+            } catch (IOException e) {
+                if (retryFailed) {
+                    throw new TryLater(e);
+                }
+                throw e;
+            }
             if (jpg == null || jpg.length == 0) {
                 return null;
             }

@@ -19,6 +19,8 @@ final class Icons {
         PLUS, SEARCH, TRASH, PIN, LOCATION, ARCHIVE, SEND, MORE, CHECK, MUTE,
         // the Run app's Sound button (round 40): a speaker with its waves when the app's sound plays, crossed out when it does not
         SOUND_ON, SOUND_OFF,
+        // the Run app's Last app button (round 42): two arrows going opposite ways, back to the app shown before
+        FLIP,
         // a conversation's "jump to the newest message" button, and the smiling face of the reactions
         CHEVRON_DOWN, SMILE,
         // the Calls screens: the handset, the hang-up, the dial pad, recents, a person, the headset and the arrows of the call list
@@ -161,6 +163,12 @@ final class Icons {
                 break;
             case RECENTS:
                 p.rrect(cx - 0.5f * r, cy - 0.5f * r, cx + 0.5f * r, cy + 0.5f * r, 0.14f * r);
+                break;
+            case FLIP:
+                p.line(cx - 0.6f * r, cy - 0.3f * r, cx + 0.6f * r, cy - 0.3f * r);
+                p.poly(pts(cx, cy, r, 0.3f, -0.6f, 0.6f, -0.3f, 0.3f, 0f), false, false);
+                p.line(cx + 0.6f * r, cy + 0.3f * r, cx - 0.6f * r, cy + 0.3f * r);
+                p.poly(pts(cx, cy, r, -0.3f, 0f, -0.6f, 0.3f, -0.3f, 0.6f), false, false);
                 break;
             case VOL_UP:
                 speaker(p, cx, cy, r);

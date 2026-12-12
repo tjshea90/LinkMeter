@@ -153,7 +153,15 @@ final class BarButton extends View implements PressFeedback.OwnLook {
         if (!label.isEmpty()) {
             text.setColor(color);
             text.setFakeBoldText(badge > 0 && !active);
+            // round 42 (L9): a label wider than the button is drawn smaller instead of running over the panel's edge
+            float size = text.getTextSize();
+            float tw = text.measureText(label);
+            float room = w - 4 * dp;
+            if (tw > room && room > 0) {
+                text.setTextSize(Math.max(6.5f * dp, size * room / tw));
+            }
             canvas.drawText(label, cx, h - 5 * dp, text);
+            text.setTextSize(size);
         }
         if (badge > 0) {
             String s = badge > 99 ? "99+" : String.valueOf(badge);

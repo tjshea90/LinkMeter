@@ -14,18 +14,13 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.ArrayAdapter;
-import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
@@ -92,6 +87,11 @@ final class AppStream {
     private int[] caret;
     private int showTries;
     private FrameLayout panel;
+    /** Round 42: the side panel's buttons (one column, two when the tablet is held sideways) and the drawer of the phone's apps. */
+    private BarColumn bar;
+    private AppDrawer drawer;
+    /** The phone's last app list (round 42): the drawer opens at once with it and then takes the fresh one. UI thread only. */
+    private static JSONObject lastApps;
     /** Close and Apps end the app on the phone too; a pause or a lost link only ends the picture. */
     private boolean closeOnPhone;
     /** The "Apps" button: this app ends but the next one is being picked, so the phone this app woke is NOT put to sleep between the two. */
@@ -201,28 +201,50 @@ final class AppStream {
                         .setPositiveButton("OK", null).show();
                 return;
             }
-            final List<String> names = new ArrayList<>();
-            final List<String> pkgs = new ArrayList<>();
-            AppList.fill(names, pkgs, RECENT.others(""), json.optJSONArray("apps"), null); // round 41 (Gemini F1): the recent ones first here too
-            showPicker(act, names, pkgs);
+            lastApps = json;
+            showPicker(act, json);
         });
     }
 
-    private static void showPicker(final MainActivity act, final List<String> names, final List<String> pkgs) {
-        final AppList al = new AppList(act, names, pkgs, new ScreenPrefs(act).realScreenWords());
-        final ListView list = al.list;
-        final List<Integer> shown = al.shown;
-        final LinearLayout box = al.box;
-        final AlertDialog d = new AlertDialog.Builder(act).setTitle("Open on the phone, show here")
-                .setView(box).setNegativeButton("Cancel", null).create();
+    /**
+     * Round 42 (the icon grid, G2): the first pick is the app drawer, full screen: icons, search, and the apps opened from the tablet before
+     * (back to one with a tap, closed on the phone with its x). It replaced round 41's searchable text list (AppList), which is gone.
+     */
+    private static void showPicker(final MainActivity act, final JSONObject json) {
+        final Dialog d = new Dialog(act, android.R.style.Theme_Black_NoTitleBar);
         final boolean[] chosen = new boolean[1];
-        list.setOnItemClickListener((parent, v, pos, id) -> {
-            int i = shown.get(pos);
-            chosen[0] = true;
-            d.dismiss();
-            new AppStream(act, pkgs.get(i), AppList.label(names.get(i))).show();
+        final String words = new ScreenPrefs(act).realScreenWords();
+        final AppDrawer[] dr = new AppDrawer[1];
+        dr[0] = new AppDrawer(act, new AppDrawer.Host() {
+            @Override
+            public void open(DrawerModel.App a) {
+                chosen[0] = true;
+                d.dismiss();
+                new AppStream(act, a.pkg, a.label).show();
+            }
+
+            @Override
+            public void closeOnPhone(List<DrawerModel.App> apps) {
+                closeApps(act, apps, () -> {
+                    if (d.isShowing() && lastApps != null) {
+                        dr[0].update(AppDrawer.model(lastApps, null, RECENT.others(""), words), lastApps.optInt("ic") == 1);
+                    }
+                });
+            }
+
+            @Override
+            public void dismissed() {
+                d.dismiss();
+            }
         });
-        // Cancel, the back key or a touch outside: no app will be shown, so a phone that was woken for the choice goes back to sleep now
+        d.setContentView(dr[0]);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
+        }
+        dr[0].set("Open on the phone, show here", AppDrawer.model(json, null, RECENT.others(""), words), json.optInt("ic") == 1, true);
+        dr[0].reveal();
+        // Close, the back key: no app will be shown, so a phone that was woken for the choice goes back to sleep now
         d.setOnDismissListener(x -> {
             if (!chosen[0]) {
                 pickEnded(act);
@@ -232,95 +254,32 @@ final class AppStream {
     }
 
     /**
-     * Round 41 (Gemini C1/S2/F1): the one searchable list of the phone's apps, for the first pick and for Home (it was written twice, and the
-     * first pick still lower-cased every name and package on every key). What the search matches and the phone-screen mark are worked out
-     * once per list; the recent apps come first, marked with a turn arrow.
+     * Round 42 (L7 of docs/REVIEW_v0.2.279.md, Mica A9/B5): closes apps opened from the tablet on the phone (the drawer's x and Close all),
+     * one request each; after the last answer, then runs. A refusal or a failure is said, never dropped silently.
      */
-    private static final class AppList {
-        static final String MARK = "\u21BA ";
-        final LinearLayout box;
-        final ListView list;
-        final List<Integer> shown = new ArrayList<>();
-
-        /** The recent apps (not current) first, then every app of the phone's list once. */
-        static void fill(List<String> names, List<String> pkgs, List<String[]> recent, JSONArray arr, String current) {
-            final java.util.HashSet<String> listed = new java.util.HashSet<>();
-            final java.util.HashSet<String> onPhone = new java.util.HashSet<>();
-            for (int i = 0; arr != null && i < arr.length(); i++) {
-                JSONObject o = arr.optJSONObject(i);
-                if (o != null) {
-                    onPhone.add(o.optString("p"));
-                }
-            }
-            if (current != null) {
-                listed.add(current);
-            }
-            for (String[] r : recent) {
-                if (onPhone.contains(r[0]) && listed.add(r[0])) { // a recent app no longer on the phone's list is left out
-                    names.add(MARK + r[1]);
-                    pkgs.add(r[0]);
-                }
-            }
-            for (int i = 0; arr != null && i < arr.length(); i++) {
-                JSONObject o = arr.optJSONObject(i);
-                if (o != null && listed.add(o.optString("p"))) { // round 40 (Gemini B4): a recent app is listed once, at the top
-                    names.add(o.optString("n"));
-                    pkgs.add(o.optString("p"));
-                }
-            }
+    private static void closeApps(final MainActivity act, final List<DrawerModel.App> apps, final Runnable then) {
+        if (apps.isEmpty()) {
+            then.run();
+            return;
         }
-
-        /** The app's name without the recent mark. */
-        static String label(String row) {
-            return row.startsWith(MARK) ? row.substring(MARK.length()) : row;
-        }
-
-        AppList(MainActivity act, final List<String> names, final List<String> pkgs, String realWords) {
-            final List<String> keys = new ArrayList<>(names.size());
-            final List<String> rows = new ArrayList<>(names.size());
-            for (int i = 0; i < names.size(); i++) {
-                keys.add((names.get(i) + "\n" + pkgs.get(i)).toLowerCase(Locale.US));
-                // an app that stays on the phone's own screen says so (Options > Apps that stay on the phone's own screen)
-                rows.add(names.get(i) + (RealScreenRules.stays(pkgs.get(i), label(names.get(i)), realWords) ? "   (on the phone's own screen)" : ""));
-            }
-            box = new LinearLayout(act);
-            box.setOrientation(LinearLayout.VERTICAL);
-            final EditText filter = new EditText(act);
-            filter.setHint("Search the phone's apps");
-            filter.setSingleLine(true);
-            box.addView(filter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            list = new ListView(act);
-            final ArrayAdapter<String> ad = new ArrayAdapter<>(act, android.R.layout.simple_list_item_1, new ArrayList<String>());
-            list.setAdapter(ad);
-            box.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(act, 360)));
-            final Runnable refill = () -> {
-                String f = filter.getText().toString().trim().toLowerCase(Locale.US);
-                ad.setNotifyOnChange(false);
-                ad.clear();
-                shown.clear();
-                for (int i = 0; i < names.size(); i++) {
-                    if (f.isEmpty() || keys.get(i).contains(f)) {
-                        ad.add(rows.get(i));
-                        shown.add(i);
+        final int[] left = {apps.size()};
+        final int[] done = {0};
+        for (final DrawerModel.App a : apps) {
+            Call.runOverHotspot(act, "POST", "/screen/appclose?app=" + Http.enc(a.pkg), 15000, (ok, text, json) -> {
+                if (ok && json != null && json.optBoolean("ok")) {
+                    RECENT.closed(a.pkg);
+                    done[0]++;
+                } else {
+                    String why = json != null ? json.optString("err", text) : text;
+                    Toast.makeText(act, "Could not close " + a.label + ": " + why, Toast.LENGTH_LONG).show();
+                }
+                if (--left[0] == 0) {
+                    if (done[0] > 0) {
+                        Toast.makeText(act, done[0] == 1 ? "Closed on the phone." : done[0] + " apps closed on the phone.", Toast.LENGTH_SHORT).show();
                     }
-                }
-                ad.notifyDataSetChanged();
-            };
-            filter.addTextChangedListener(new android.text.TextWatcher() {
-                @Override
-                public void beforeTextChanged(CharSequence s, int st, int cn, int af) {
-                }
-
-                @Override
-                public void onTextChanged(CharSequence s, int st, int bf, int cn) {
-                    refill.run();
-                }
-
-                @Override
-                public void afterTextChanged(android.text.Editable s) {
+                    then.run();
                 }
             });
-            refill.run();
         }
     }
 
@@ -374,7 +333,7 @@ final class AppStream {
         // slides away again by itself after a few seconds.
         final int item = Ui.dp(c, 56);
         final int panelW = Ui.dp(c, 64);
-        BarColumn bar = new BarColumn(c, item);
+        bar = new BarColumn(c, item);
         bar.addView(new BarButton(c, Icons.Kind.CLOSE, "Close app", v -> {
             closeOnPhone = true;
             dlg.dismiss();
@@ -385,7 +344,8 @@ final class AppStream {
         }));
         // Round 39 (M5 and Muse's Phase 1 panel): Home opens the phone's apps without leaving this screen, Recents lists the apps shown
         // lately; for an app on the phone's own screen they are the phone's own Home and Recents keys, as in the Screen tab.
-        bar.addView(new BarButton(c, Icons.Kind.HOME, "Home", v -> {
+        // round 42 (A10 of the v0.2.279 Mica audit): on the phone's own screen these are the phone's own keys, and say so
+        bar.addView(new BarButton(c, Icons.Kind.HOME, real ? "Phone home" : "Home", v -> {
             if (real) {
                 send("k 3");
                 pokePanel();
@@ -394,7 +354,7 @@ final class AppStream {
                 switchPicker(false);
             }
         }));
-        bar.addView(new BarButton(c, Icons.Kind.RECENTS, "Recents", v -> {
+        bar.addView(new BarButton(c, Icons.Kind.RECENTS, real ? "Phone recents" : "Recents", v -> {
             if (real) {
                 send("k 187");
                 pokePanel();
@@ -403,6 +363,10 @@ final class AppStream {
                 switchPicker(true);
             }
         }));
+        if (!real) {
+            // round 42 (G3 of the v0.2.279 Gemini review, Mica A9/B5): back to the app shown before, in one tap (as a phone's "flip")
+            bar.addView(new BarButton(c, Icons.Kind.FLIP, "Last app", v -> lastApp()));
+        }
         bar.addView(new BarButton(c, Icons.Kind.KEYBOARD, "Type", v -> {
             hidePanel();
             toggleTyping();
@@ -423,16 +387,16 @@ final class AppStream {
         });
         soundBtn.setActive(!soundMuted);
         bar.addView(soundBtn);
-        bar.addView(new BarButton(c, Icons.Kind.VOL_UP, "Volume up", v -> {
+        bar.addView(new BarButton(c, Icons.Kind.VOL_UP, "Vol +", v -> {
             send("k 24");
             pokePanel();
         }));
-        bar.addView(new BarButton(c, Icons.Kind.VOL_DOWN, "Volume down", v -> {
+        bar.addView(new BarButton(c, Icons.Kind.VOL_DOWN, "Vol \u2212", v -> {
             send("k 25");
             pokePanel();
         }));
         if (!real) { // an app on the phone's own screen has the phone's screen on already
-            bar.addView(new BarButton(c, Icons.Kind.POWER, "Phone screen on", v -> {
+            bar.addView(new BarButton(c, Icons.Kind.POWER, "Phone on", v -> {
                 phoneScreenOn();
                 pokePanel();
             }));
@@ -453,15 +417,39 @@ final class AppStream {
         View handle = new View(c);
         android.graphics.drawable.GradientDrawable hg = new android.graphics.drawable.GradientDrawable();
         hg.setCornerRadius(Ui.dp(c, 2));
-        hg.setColor(0x44FFFFFF);
+        hg.setColor(0x77FFFFFF); // round 42 (Mica A5/B10): easier to see
         handle.setBackground(hg);
         // Round 39 (M6): no strip on the edge any more. The root holds a touch that starts at the right edge for a moment: a swipe left
         // brings the panel out, anything else (a tap on a button at the very right, a long press, a scroll) goes on to the app.
         FrameLayout root = new EdgeRoot(c);
         root.setBackgroundColor(Color.BLACK);
         root.addView(stage, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        root.addView(handle, new FrameLayout.LayoutParams(Ui.dp(c, 4), Ui.dp(c, 56), Gravity.END | Gravity.CENTER_VERTICAL));
+        root.addView(handle, new FrameLayout.LayoutParams(Ui.dp(c, 5), Ui.dp(c, 72), Gravity.END | Gravity.CENTER_VERTICAL));
         root.addView(panel, new FrameLayout.LayoutParams(panelW, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
+        // round 42 (G2): Home and Recents open the drawer of the phone's apps INSIDE this window (a dialog took the window's focus, and
+        // after 30 s without it the Run app paused itself). It covers the app and the panel while it is open.
+        drawer = new AppDrawer(c, new AppDrawer.Host() {
+            @Override
+            public void open(DrawerModel.App a) {
+                switchTo(a.pkg, a.label);
+            }
+
+            @Override
+            public void closeOnPhone(List<DrawerModel.App> apps) {
+                closeApps(act, apps, () -> {
+                    if (open && drawer != null && drawer.showing() && lastApps != null) {
+                        drawer.update(AppDrawer.model(lastApps, pkg, RECENT.others(""), prefs.realScreenWords()), lastApps.optInt("ic") == 1);
+                    }
+                });
+            }
+
+            @Override
+            public void dismissed() {
+                // back to the app as it was
+            }
+        });
+        drawer.setVisibility(View.GONE);
+        root.addView(drawer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         dlg.setContentView(root);
 
         Window w = dlg.getWindow();
@@ -484,7 +472,9 @@ final class AppStream {
         dlg.setOnKeyListener((d, code, e) -> {
             if (code == KeyEvent.KEYCODE_BACK) {
                 if (e.getAction() == KeyEvent.ACTION_UP) {
-                    if (keyboardUp()) {
+                    if (drawerShowing()) {
+                        drawer.hide(); // round 42: Back closes the drawer of apps first, back to the app as it was
+                    } else if (keyboardUp()) {
                         closeKeyboard();
                     } else {
                         send("k 4"); // the tablet's Back is the app's Back; the Close button leaves
@@ -1087,6 +1077,9 @@ final class AppStream {
         int px = Math.max(watchKb, insetKb);
         boolean wasUp = kbHeight > 0;
         kbHeight = px;
+        if (drawer != null) {
+            drawer.keyboard(px); // round 42: the drawer's last row stays above the keyboard
+        }
         if (px > 0 && stage != null && stage.getHeight() > 0) {
             measuredKb[stage.getWidth() > stage.getHeight() ? 1 : 0] = px;
         }
@@ -1113,7 +1106,7 @@ final class AppStream {
             act.ui.removeCallbacks(hideLater);
             caret = null;
             boolean changed = typing.setField(show[0], show[1]);
-            if (prefs.appAutoKeyboard()) {
+            if (prefs.appAutoKeyboard() && !drawerShowing()) { // round 42: never over the drawer of apps (its search box has the keyboard)
                 if (!typingOn || changed || !keyboardUp()) {
                     openKeyboard(changed);
                 }
@@ -1207,56 +1200,89 @@ final class AppStream {
             restartWithPicker();
             return;
         }
-        if (recentsOnly) {
-            final List<String[]> rec = RECENT.others(pkg);
-            if (rec.isEmpty()) {
-                Toast.makeText(act, "No other app was shown yet. Home lists them all.", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            String[] rows = new String[rec.size()];
-            for (int i = 0; i < rec.size(); i++) {
-                rows[i] = rec.get(i)[1];
-            }
-            new AlertDialog.Builder(act).setTitle("Recent apps").setItems(rows, (d, which) -> switchTo(rec.get(which)[0], rec.get(which)[1]))
-                    .setNeutralButton("All apps", (d, w) -> switchPicker(false)).setNegativeButton("Cancel", null).show();
+        openDrawer(recentsOnly);
+    }
+
+    /** Round 42: whether the drawer of apps is open in this window. */
+    private boolean drawerShowing() {
+        return drawer != null && drawer.showing();
+    }
+
+    /**
+     * Round 42 (G2, the icon grid): Home and Recents open the drawer of the phone's apps inside this window, at once with the last list the
+     * phone sent, then with the fresh one. The apps opened from the tablet are its top row.
+     */
+    private void openDrawer(boolean recentsOnly) {
+        if (drawer == null || !open) {
             return;
         }
-        if (homeAsking || (homeDlg != null && homeDlg.isShowing())) {
-            return; // round 41 (Gemini B7): a second tap on Home while the list is coming or open does not open a second list
+        if (keyboardUp()) {
+            closeKeyboard(); // the phone's typing field: its keyboard closes, the drawer's search box has its own
+        }
+        hidePanel();
+        String words = prefs.realScreenWords();
+        String heading = recentsOnly ? "Recent apps" : "Open on the tablet";
+        if (lastApps != null) {
+            drawer.set(heading, AppDrawer.model(lastApps, pkg, RECENT.others(""), words), lastApps.optInt("ic") == 1, true);
+        } else {
+            drawer.set(heading, null, false, true);
+        }
+        drawer.reveal();
+        if (homeAsking) {
+            return; // round 41 (Gemini B7): one request for the list at a time
         }
         homeAsking = true;
         Call.runOverHotspot(act, "GET", "/screen/apps", 10000, (ok, text, json) -> {
             homeAsking = false;
-            if (!open) {
+            if (!open || drawer == null) {
                 return;
             }
             if (!ok || json == null || !json.has("apps")) {
-                Toast.makeText(act, "The phone did not send its list of apps: " + text, Toast.LENGTH_LONG).show();
+                if (drawer.showing()) {
+                    Toast.makeText(act, "The phone did not send its list of apps: " + text, Toast.LENGTH_LONG).show();
+                    if (drawer.model() == null) {
+                        drawer.hide(); // nothing to show: back to the app (said, never left blank)
+                    }
+                }
                 return;
             }
-            final List<String> names = new ArrayList<>();
-            final List<String> pkgs = new ArrayList<>();
-            AppList.fill(names, pkgs, RECENT.others(pkg), json.optJSONArray("apps"), pkg);
-            // round 41 (Gemini C1): the same searchable list as the first pick (round 40 Mica A8: keys and marks worked out once per list)
-            final AppList al = new AppList(act, names, pkgs, prefs.realScreenWords());
-            final ListView list = al.list;
-            final List<Integer> shown = al.shown;
-            final LinearLayout box = al.box;
-            final AlertDialog d = new AlertDialog.Builder(act).setTitle("Open on the tablet").setView(box)
-                    .setNegativeButton("Cancel", null).create();
-            homeDlg = d;
-            list.setOnItemClickListener((parent, v, pos, id) -> {
-                int i = shown.get(pos);
-                d.dismiss();
-                switchTo(pkgs.get(i), AppList.label(names.get(i)));
-            });
-            d.show();
+            lastApps = json;
+            if (drawer.showing()) {
+                drawer.update(AppDrawer.model(json, pkg, RECENT.others(""), prefs.realScreenWords()), json.optInt("ic") == 1);
+            }
         });
     }
 
-    /** Round 41 (Gemini B7): the phone's list is being fetched for Home, and the Home list shown (if any). UI thread only. */
+    /**
+     * Round 42 (G3 of the v0.2.279 Gemini review, Mica A9/B5): the panel's Last app button, back to the app shown before this one, in place
+     * (the same switch as Home's). RecentApps.previous had been written for it in round 39 and never used.
+     */
+    private void lastApp() {
+        final String[] prev = RECENT.previous(pkg);
+        if (prev == null) {
+            Toast.makeText(act, "No other app was shown yet. Home lists them all.", Toast.LENGTH_SHORT).show();
+            pokePanel();
+            return;
+        }
+        final CtlChannel cc = ctl;
+        if ((cc == null || cc.isDead()) && (Boolean.TRUE.equals(launchCap) || (launchCap == null && ctlTrying))) {
+            Toast.makeText(act, "The touch line is coming back. Try again in a moment.", Toast.LENGTH_SHORT).show();
+            connectCtl();
+            pokePanel();
+            return;
+        }
+        if (cc == null || cc.isDead() || !cc.can("launch")) {
+            // an older phone cannot open an app on the display shown now: Home still gets there (by closing this app and starting again)
+            Toast.makeText(act, "Last app needs an up-to-date LinkMeter on the phone. Home still works.", Toast.LENGTH_LONG).show();
+            pokePanel();
+            return;
+        }
+        hidePanel();
+        switchTo(prev[0], prev[1]);
+    }
+
+    /** Round 41 (Gemini B7): the phone's list is being fetched for the drawer. UI thread only. */
     private boolean homeAsking;
-    private AlertDialog homeDlg;
 
     /** Counts the switches asked for (Home, Recents), so an older answer arriving after a newer request is dropped. UI thread only. */
     private int switchGen;
@@ -1336,7 +1362,9 @@ final class AppStream {
                 drop();
                 mode = 0;
                 boolean panelOut = panel != null && panel.getVisibility() == View.VISIBLE;
-                if (!panelOut && EdgeSwipe.atEdge(e.getX(), getWidth(), edgePx)) {
+                // round 42 (Mica A5/B10): only the middle of the edge is held (a tap on an app's top or bottom corner goes straight on),
+                // and never while the drawer of apps is open
+                if (!panelOut && !drawerShowing() && EdgeSwipe.atEdge(e.getX(), e.getY(), getWidth(), getHeight(), edgePx)) {
                     mode = 1;
                     downX = e.getX();
                     downY = e.getY();
@@ -1421,10 +1449,37 @@ final class AppStream {
         if (panel == null) {
             return;
         }
+        fitPanel();
         panel.setVisibility(View.VISIBLE);
-        panel.setTranslationX(panel.getWidth() > 0 ? panel.getWidth() : Ui.dp(act, 64));
+        panel.setTranslationX(panel.getLayoutParams().width > 0 ? panel.getLayoutParams().width : Ui.dp(act, 64));
         panel.animate().translationX(0).setDuration(140).start();
         pokePanel();
+    }
+
+    /**
+     * Round 42 (L9 of docs/REVIEW_v0.2.279.md, Mica B10): the panel's buttons in one column when they fit the height at full size, in two
+     * when the tablet is held sideways (they were squeezed to about 60 px each, with labels running over), the panel as wide as its columns.
+     */
+    private void fitPanel() {
+        if (panel == null || bar == null) {
+            return;
+        }
+        View root = (View) panel.getParent();
+        int h = root == null ? 0 : root.getHeight();
+        int n = 0;
+        for (int i = 0; i < bar.getChildCount(); i++) {
+            if (bar.getChildAt(i).getVisibility() != View.GONE) {
+                n++;
+            }
+        }
+        int cols = PanelFit.columns(n, Ui.dp(act, 56), h, 2);
+        bar.setColumns(cols);
+        int want = cols * Ui.dp(act, 64);
+        ViewGroup.LayoutParams lp = panel.getLayoutParams();
+        if (lp != null && lp.width != want) {
+            lp.width = want;
+            panel.setLayoutParams(lp);
+        }
     }
 
     /** Keeps the panel out for a few more seconds after a press. */
@@ -1438,7 +1493,8 @@ final class AppStream {
         if (panel == null || panel.getVisibility() != View.VISIBLE) {
             return;
         }
-        panel.animate().translationX(panel.getWidth()).setDuration(140).withEndAction(() -> panel.setVisibility(View.GONE)).start();
+        panel.animate().translationX(Math.max(panel.getWidth(), panel.getLayoutParams().width)).setDuration(140)
+                .withEndAction(() -> panel.setVisibility(View.GONE)).start();
     }
 
     /** Tells what the phone did with "black screen" and "panel off" (they work only on some phones, so say it when one does not). */

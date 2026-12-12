@@ -124,6 +124,9 @@ final class Screen {
                 case "/screen/apps":
                     apps(c, out);
                     break;
+                case "/screen/appicon": // round 42: one app's icon as a PNG for the tablet's app drawer (?p=package&px=24..192)
+                    appIcon(c, out, r.q("p").replaceAll("[^0-9A-Za-z._]", ""), r.q("px"));
+                    break;
                 case "/screen/launch": // round 39: open another app on the display already shown on the tablet (no new display, no restart)
                     Http.json(out, 200, launchHere(c, r.q("app").replaceAll("[^0-9A-Za-z._]", ""), r.q("rw")));
                     break;
@@ -1231,7 +1234,7 @@ final class Screen {
         }
     }
 
-    /** The apps that have a launcher icon on this phone, for the tablet's app picker: {"apps":[{"n":label,"p":package}, ...]}. */
+    /** The apps that have a launcher icon on this phone, for the tablet's app picker: {"apps":[{"n":label,"p":package,"u":updated}, ...],"ic":1}. */
     private static void apps(Context c, OutputStream out) throws IOException {
         android.content.pm.PackageManager pm = c.getPackageManager();
         android.content.Intent li = new android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER);
@@ -1250,6 +1253,9 @@ final class Screen {
             }
         }
         java.util.TreeMap<String, String> byLabel = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        // round 42: when each app was last updated ("u"), so the tablet's icon cache knows when an icon changed; "ic":1 says this phone
+        // answers /screen/appicon (an older phone has no icons: the tablet's drawer then shows letters)
+        java.util.HashMap<String, Long> updated = new java.util.HashMap<>();
         for (android.content.pm.ResolveInfo ri : found) {
             String pkg = ri.activityInfo.packageName;
             if (pkg.equals(c.getPackageName())) {
@@ -1257,6 +1263,15 @@ final class Screen {
             }
             String label = String.valueOf(ri.loadLabel(pm));
             byLabel.put(label + "\u0000" + pkg, pkg);
+            if (!updated.containsKey(pkg)) {
+                long u = 0;
+                try {
+                    u = pm.getPackageInfo(pkg, 0).lastUpdateTime;
+                } catch (Exception e) {
+                    u = 0; // removed meanwhile: no time, the icon is still asked for by its package
+                }
+                updated.put(pkg, u);
+            }
         }
         org.json.JSONArray arr = new org.json.JSONArray();
         try {
@@ -1264,9 +1279,13 @@ final class Screen {
                 org.json.JSONObject o = new org.json.JSONObject();
                 o.put("n", e.getKey().substring(0, e.getKey().indexOf('\u0000')));
                 o.put("p", e.getValue());
+                Long u = updated.get(e.getValue());
+                if (u != null && u > 0) {
+                    o.put("u", u.longValue());
+                }
                 arr.put(o);
             }
-            String json = new org.json.JSONObject().put("apps", arr).toString();
+            String json = new org.json.JSONObject().put("apps", arr).put("ic", 1).toString();
             synchronized (APPS_LOCK) {
                 appsJson = json;
                 appsKey = key;
@@ -1277,6 +1296,61 @@ final class Screen {
             Http.err(out, 500, "Could not list the apps: " + e.getMessage());
         }
     }
+
+    /**
+     * Round 42: one app's icon for the tablet's app drawer, drawn at the size the tablet shows it (px x px, 24 to 192) and sent as a PNG.
+     * The last few are kept (about 1.5 MB at most) so scrolling the drawer back and forth costs the phone nothing; the tablet keeps its
+     * own copies on disk, so a phone answers each icon about once per app update.
+     */
+    private static void appIcon(Context c, OutputStream out, String pkg, String pxText) throws IOException {
+        int px;
+        try {
+            px = Integer.parseInt(pxText);
+        } catch (NumberFormatException e) {
+            px = 96;
+        }
+        px = Math.max(24, Math.min(192, px));
+        if (pkg.isEmpty()) {
+            Http.err(out, 400, "Which app?");
+            return;
+        }
+        android.content.pm.PackageManager pm = c.getPackageManager();
+        long u;
+        try {
+            u = pm.getPackageInfo(pkg, 0).lastUpdateTime;
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            Http.err(out, 404, "That app is not on the phone.");
+            return;
+        }
+        String key = pkg + "|" + px + "|" + u;
+        byte[] png;
+        synchronized (ICONS) {
+            png = ICONS.get(key);
+        }
+        if (png == null) {
+            android.graphics.drawable.Drawable d = pm.getApplicationIcon(pkg);
+            android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas cv = new android.graphics.Canvas(bm);
+            d.setBounds(0, 0, px, px);
+            d.draw(cv);
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(px * px);
+            bm.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bo);
+            bm.recycle();
+            png = bo.toByteArray();
+            synchronized (ICONS) {
+                ICONS.put(key, png);
+            }
+        }
+        Http.send(out, 200, "image/png", png);
+    }
+
+    /** The icons sent lately (round 42), by package, size and update time; at most about 1.5 MB. */
+    private static final android.util.LruCache<String, byte[]> ICONS = new android.util.LruCache<String, byte[]>(1536 * 1024) {
+        @Override
+        protected int sizeOf(String k, byte[] v) {
+            return v.length;
+        }
+    };
 
     /** The last app list sent to the tablet (round 40): its text, which apps it was made from, and when. */
     private static final Object APPS_LOCK = new Object();

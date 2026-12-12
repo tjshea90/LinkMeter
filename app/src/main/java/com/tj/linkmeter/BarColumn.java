@@ -11,10 +11,21 @@ import android.view.ViewGroup;
  */
 final class BarColumn extends ViewGroup {
     private final int maxItem;
+    /** Round 42 (L9): how many columns side by side (1 unless the Run app's panel asks for two when held sideways). */
+    private int cols = 1;
 
     BarColumn(Context c, int maxItemPx) {
         super(c);
         maxItem = maxItemPx;
+    }
+
+    /** Lays the buttons out in this many columns (row by row); 1 is the plain column. */
+    void setColumns(int n) {
+        n = Math.max(1, n);
+        if (n != cols) {
+            cols = n;
+            requestLayout();
+        }
     }
 
     private int visibleCount() {
@@ -32,11 +43,12 @@ final class BarColumn extends ViewGroup {
         int w = MeasureSpec.getSize(wSpec);
         int h = MeasureSpec.getSize(hSpec);
         setMeasuredDimension(w, h);
-        int item = Math.min(maxItem, h / visibleCount());
+        int item = PanelFit.item(visibleCount(), cols, maxItem, h);
+        int cw = w / cols;
         for (int i = 0; i < getChildCount(); i++) {
             View c = getChildAt(i);
             if (c.getVisibility() != View.GONE) {
-                c.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                c.measure(MeasureSpec.makeMeasureSpec(cw, MeasureSpec.EXACTLY),
                         MeasureSpec.makeMeasureSpec(item, MeasureSpec.EXACTLY));
             }
         }
@@ -46,13 +58,18 @@ final class BarColumn extends ViewGroup {
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
         int w = r - l;
         int h = b - t;
-        int item = Math.min(maxItem, h / visibleCount());
-        int y = (h - item * visibleCount()) / 2;
+        int n = visibleCount();
+        int item = PanelFit.item(n, cols, maxItem, h);
+        int cw = w / cols;
+        int y = (h - item * PanelFit.rows(n, cols)) / 2;
+        int k = 0;
         for (int i = 0; i < getChildCount(); i++) {
             View c = getChildAt(i);
             if (c.getVisibility() != View.GONE) {
-                c.layout(0, y, w, y + item);
-                y += item;
+                int col = k % cols;
+                int row = k / cols;
+                c.layout(col * cw, y + row * item, (col + 1) * cw, y + (row + 1) * item);
+                k++;
             }
         }
     }
