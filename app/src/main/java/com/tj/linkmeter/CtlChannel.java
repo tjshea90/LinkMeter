@@ -117,6 +117,11 @@ final class CtlChannel {
         }
     }
 
+    /** Round 39: does the phone's touch line understand this (X-Caps)? "se": Shift+Enter, "k 66 s". An older phone says nothing. */
+    boolean can(String cap) {
+        return TypingMirror.hasCap(st.caps, cap);
+    }
+
     /**
      * Queues one line ("d x y", "m x y", "u x y" or "k code"). Never blocks the caller.
      *
@@ -126,11 +131,6 @@ final class CtlChannel {
      * so the order of presses, moves and lifts never changes and the last place before a lift is always sent. A link that keeps up sees
      * no difference: each move is written before the next one comes.
      */
-    /** Round 39: does the phone's touch line understand this (X-Caps)? "se": Shift+Enter, "k 66 s". An older phone says nothing. */
-    boolean can(String cap) {
-        return TypingMirror.hasCap(st.caps, cap);
-    }
-
     void send(String asked) {
         if (dead) {
             return;

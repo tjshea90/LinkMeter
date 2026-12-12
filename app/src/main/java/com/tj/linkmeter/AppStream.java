@@ -1243,7 +1243,9 @@ final class AppStream {
             // pause) and the chosen app opens on the phone's own screen, exactly as from the list
             keepAwake = true;
             dlg.dismiss();
-            new AppStream(act, newPkg, newLabel).show();
+            // round 40 (L1): the old view's end() runs from its dismiss message; the new view starts after it, so the old end() never
+            // undoes what the new show() set (the close owed, the turn of the tablet)
+            act.ui.post(() -> new AppStream(act, newPkg, newLabel).show());
             return;
         }
         say("Opening " + newLabel + "…");

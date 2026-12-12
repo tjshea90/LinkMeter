@@ -34,11 +34,6 @@ final class ThreadListRules {
     }
 
     /**
-     * @param query       what was typed in the search box ("" = no search)
-     * @param unreadOnly  only the unread ones
-     * @param archived    the archived list instead of the main list
-     */
-    /**
      * How many texts a conversation shows as new (0 = "unread" with no number): the texts that came since it was last opened here,
      * never more than the received messages the phone calls unread when it says how many (sent ones are not new, round 39).
      */
@@ -51,6 +46,11 @@ final class ThreadListRules {
         return n == 0 && t.newIn < 0 && seen <= 0 ? 0 : Math.max(1, Math.min(99, n));
     }
 
+    /**
+     * @param query       what was typed in the search box ("" = no search)
+     * @param unreadOnly  only the unread ones
+     * @param archived    the archived list instead of the main list
+     */
     static List<Item> build(List<Sms.Thread> threads, TextsLocal local, String query, boolean unreadOnly, boolean archived) {
         List<Item> out = new ArrayList<>();
         for (Sms.Thread t : threads) {

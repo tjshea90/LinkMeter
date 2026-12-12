@@ -347,15 +347,6 @@ final class ScreenPrefs {
     }
 
     /**
-     * Run app: the tablet's keyboard opens by itself when a text field in the app wants one, and closes when it no longer does, as in an
-     * app installed on the tablet. While an app is shown the phone's own keyboard is LinkMeter's (it only reports what the field wants and
-     * types what the tablet sends); the phone's usual keyboard is put back when the app is closed. On by default; off = the Type button only.
-     */
-    /**
-     * Round 39: the phone's animations are off while an app is shown on a display of its own (pages and menus arrive in one picture,
-     * sharper on the tablet); put back when the app is closed. Never for an app on the phone's own screen. On by default.
-     */
-    /**
      * Round 39 (M4): an app kept on the phone's own screen (Novig, RealScreenRules) is a tall phone picture; the tablet turns upright
      * while it is shown so that picture is as big as the tablet can make it. Only the tablet turns: nothing on the phone changes.
      */
@@ -385,6 +376,11 @@ final class ScreenPrefs {
         return m == 0 ? "" : "&mo=" + m;
     }
 
+    /**
+     * Run app: the tablet's keyboard opens by itself when a text field in the app wants one, and closes when it no longer does, as in an
+     * app installed on the tablet. While an app is shown the phone's own keyboard is LinkMeter's (it only reports what the field wants and
+     * types what the tablet sends); the phone's usual keyboard is put back when the app is closed. On by default; off = the Type button only.
+     */
     boolean appAutoKeyboard() {
         return Cfg.getBool(c, "appAutoKb", true);
     }
