@@ -38,6 +38,19 @@ final class ThreadListRules {
      * @param unreadOnly  only the unread ones
      * @param archived    the archived list instead of the main list
      */
+    /**
+     * How many texts a conversation shows as new (0 = "unread" with no number): the texts that came since it was last opened here,
+     * never more than the received messages the phone calls unread when it says how many (sent ones are not new, round 39).
+     */
+    static int newCount(Sms.Thread t, boolean unread, int seen) {
+        if (!unread) {
+            return 0;
+        }
+        int sinceSeen = seen > 0 ? t.count - seen : Integer.MAX_VALUE;
+        int n = t.newIn >= 0 ? Math.min(t.newIn, sinceSeen) : (seen > 0 ? sinceSeen : 0);
+        return n == 0 && t.newIn < 0 && seen <= 0 ? 0 : Math.max(1, Math.min(99, n));
+    }
+
     static List<Item> build(List<Sms.Thread> threads, TextsLocal local, String query, boolean unreadOnly, boolean archived) {
         List<Item> out = new ArrayList<>();
         for (Sms.Thread t : threads) {
@@ -51,12 +64,13 @@ final class ThreadListRules {
             if (!matches(t, query)) {
                 continue;
             }
-            boolean unread = t.unread && t.time > local.seenAt(t.key);
+            // round 39: dated by the newest RECEIVED unread message when the phone says (a text sent from here moves the conversation's
+            // own time and count and is not new), else by the conversation's time as before
+            boolean unread = t.unread && (t.lastIn > 0 ? t.lastIn : t.time) > local.seenAt(t.key);
             if (unreadOnly && !unread) {
                 continue;
             }
-            int seen = local.seenCount(t.key);
-            int fresh = unread && seen > 0 ? Math.max(1, Math.min(99, t.count - seen)) : 0;
+            int fresh = newCount(t, unread, local.seenCount(t.key));
             out.add(new Item(t, unread, fresh, local.isPinned(t.key), local.isMuted(t.key)));
         }
         Collections.sort(out, new Comparator<Item>() {

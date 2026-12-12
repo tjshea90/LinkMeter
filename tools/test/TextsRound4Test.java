@@ -327,6 +327,38 @@ public final class TextsRound4Test {
         ts.get(2).time = 8000;
         ts.get(2).count = 10;
         eq(4, ThreadListRules.badge(ts, l), "a deleted conversation with a new text counts again");
+        // round 39: texts SENT from here are not new. Conversation 4 was opened here at 6000 with 5 messages; then two texts were sent
+        // (time 9900, count 7). The phone still calls it unread (an old received text it was not allowed to mark read), but its newest
+        // unread RECEIVED message is from 5500 and there is one: nothing new for the tablet.
+        {
+            TextsLocal l4 = new TextsLocal(new Mem());
+            List<Sms.Thread> t4 = new ArrayList<>();
+            Sms.Thread c4 = thread("4", "on my way", 9900, true, 7);
+            c4.lastIn = 5500;
+            c4.newIn = 1;
+            t4.add(c4);
+            l4.markSeen("4", 6000, 5);
+            eq(0, ThreadListRules.badge(t4, l4), "two texts sent from here after opening it: no number");
+            Sms.Thread old = thread("4", "on my way", 9900, true, 7); // an older phone that does not say: the old rule (the bug)
+            List<Sms.Thread> t4old = new ArrayList<>();
+            t4old.add(old);
+            eq(2, ThreadListRules.badge(t4old, l4), "(an older phone: the sent texts still count, as before)");
+            // a real reply comes at 10000: one new text, though the count says three since the opening
+            c4.time = 10000;
+            c4.count = 8;
+            c4.lastIn = 10000;
+            c4.newIn = 2;
+            eq(2, ThreadListRules.badge(t4, l4), "a reply after the sent texts: the received ones count, at most the unread received ones");
+            // never opened here, phone says three received unread: three
+            TextsLocal l5 = new TextsLocal(new Mem());
+            List<Sms.Thread> t5 = new ArrayList<>();
+            Sms.Thread c5 = thread("5", "hi", 4000, true, 12);
+            c5.lastIn = 4000;
+            c5.newIn = 3;
+            t5.add(c5);
+            eq(3, ThreadListRules.badge(t5, l5), "never opened here: the phone's number of unread received texts");
+            eq(0, ThreadListRules.newCount(c5, false, 0), "not unread: 0");
+        }
         // the same as the list: the sum over the unread, not muted rows of the main list
         Random rnd = new Random(7);
         for (int round = 0; round < 2000; round++) {

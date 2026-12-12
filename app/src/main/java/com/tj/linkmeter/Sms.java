@@ -85,6 +85,13 @@ final class Sms {
         boolean attachment;
         /** The thread id in the phone's database, 0 for one that only the tablet's log knows. */
         long providerId;
+        /**
+         * Round 39, for an unread conversation: when the newest RECEIVED message that is still unread came (ms, 0 = not known) and how
+         * many received messages are unread (-1 = not known, an older phone). Texts sent through LinkMeter moved the conversation's
+         * time and count, and the tablet took them for new texts.
+         */
+        long lastIn;
+        int newIn = -1;
 
         Thread copy() {
             Thread t = new Thread();
@@ -97,6 +104,8 @@ final class Sms {
             t.unread = unread;
             t.attachment = attachment;
             t.providerId = providerId;
+            t.lastIn = lastIn;
+            t.newIn = newIn;
             return t;
         }
     }

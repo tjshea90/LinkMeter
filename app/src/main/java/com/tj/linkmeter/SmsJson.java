@@ -40,7 +40,7 @@ final class SmsJson {
 
     static Map<String, Object> thread(Sms.Thread t) {
         return Json.obj("key", t.key, "name", t.name, "addr", new ArrayList<>(t.addresses), "snip", t.snippet, "time", t.time, "n", t.count,
-                "unread", t.unread, "att", t.attachment, "pid", t.providerId);
+                "unread", t.unread, "att", t.attachment, "pid", t.providerId, "lin", t.lastIn, "nin", t.newIn);
     }
 
     static Sms.Thread threadFrom(Map<String, Object> m) {
@@ -54,6 +54,8 @@ final class SmsJson {
         t.unread = Json.bool(m, "unread", false);
         t.attachment = Json.bool(m, "att", false);
         t.providerId = Json.num(m, "pid", 0);
+        t.lastIn = Json.num(m, "lin", 0);
+        t.newIn = (int) Json.num(m, "nin", -1); // an older phone does not say: -1
         return t;
     }
 

@@ -605,6 +605,7 @@ final class SmsStore {
             if (byKey.isEmpty()) {
                 fromMessages(byKey, ids, max);
             }
+            incomingOnly(byKey, ids);
             fillPreviews(byKey.values());
             idsByKey.putAll(ids); // not cleared: a short look at the newest conversations must not forget the older ones
             List<Sms.Thread> out = new ArrayList<>(byKey.values());
@@ -619,6 +620,78 @@ final class SmsStore {
             cacheDirty = seenDirty;
             cacheAt = now;
             return copies(out, max);
+        }
+    }
+
+    /**
+     * Round 39 (Tj: "when i send out texts in linkmeter, it treats them as though i received texts and lights up with the number of new
+     * texts"). The database's "read" of a conversation is 0 when ANY of its messages is unread, the user's own sent ones included (a
+     * text sent by an app other than the default messaging app can be written unread), and the tablet dated "new" by the conversation's
+     * newest message, which is the sent one. Here, for the conversations the database calls unread, only RECEIVED unread messages
+     * count: none left = not unread; else how many and when the newest came, for the tablet's number. Two queries for all of them
+     * together; when either cannot be read the conversations keep what the database says.
+     */
+    private void incomingOnly(Map<String, Sms.Thread> byKey, Map<String, List<Long>> ids) {
+        Map<Long, String> keyOf = new HashMap<>();
+        for (Sms.Thread t : byKey.values()) {
+            List<Long> l = t.unread ? ids.get(t.key) : null;
+            if (l != null) {
+                for (Long id : l) {
+                    keyOf.put(id, t.key);
+                }
+            }
+        }
+        if (keyOf.isEmpty()) {
+            return;
+        }
+        Map<String, int[]> count = new HashMap<>();
+        Map<String, Long> newest = new HashMap<>();
+        if (!countIncoming(SMS, "type=1", 1L, keyOf, count, newest) || !countIncoming(MMS, "msg_box=1", 1000L, keyOf, count, newest)) {
+            return;
+        }
+        for (Sms.Thread t : byKey.values()) {
+            if (!t.unread || ids.get(t.key) == null) {
+                continue;
+            }
+            int[] n = count.get(t.key);
+            Long at = newest.get(t.key);
+            t.newIn = n == null ? 0 : n[0];
+            t.lastIn = at == null ? 0 : at;
+            if (t.newIn == 0) {
+                t.unread = false; // only the user's own messages are marked unread: nothing new came
+            }
+        }
+    }
+
+    /** Counts the unread received messages of the given database threads, per conversation, and the newest one's time; false if unreadable. */
+    private boolean countIncoming(Uri uri, String received, long toMs, Map<Long, String> keyOf, Map<String, int[]> count,
+            Map<String, Long> newest) {
+        try (Cursor c = query(uri, new String[] {"thread_id", "date"}, "read=0 AND " + received + " AND thread_id IN (" + idList(keyOf.keySet())
+                + ")", null, "date DESC", 2000)) {
+            if (c == null) {
+                return false;
+            }
+            int rows = 0;
+            while (c.moveToNext() && rows++ < 2000) {
+                String key = keyOf.get(lng(c, "thread_id", -1));
+                if (key == null) {
+                    continue;
+                }
+                int[] n = count.get(key);
+                if (n == null) {
+                    n = new int[1];
+                    count.put(key, n);
+                }
+                n[0]++;
+                long at = lng(c, "date", 0) * toMs;
+                Long was = newest.get(key);
+                if (was == null || at > was) {
+                    newest.put(key, at);
+                }
+            }
+            return true;
+        } catch (RuntimeException e) {
+            return false;
         }
     }
 
@@ -893,7 +966,7 @@ final class SmsStore {
         m.time = lng(c, "date", 0);
         int type = (int) lng(c, "type", 1);
         m.mine = type != 1;
-        m.unread = lng(c, "read", 1) == 0;
+        m.unread = !m.mine && lng(c, "read", 1) == 0; // round 39: the user's own message is never new
         m.state = m.mine ? stateOf(type, (int) lng(c, "status", -1)) : Sms.STATE_NONE;
         if (m.state == Sms.STATE_FAILED) {
             m.error = type == 5 ? "the phone could not send it" : "it was not delivered";
@@ -939,7 +1012,7 @@ final class SmsStore {
                 }
                 int box = (int) lng(c, "msg_box", 1);
                 m.mine = box != 1;
-                m.unread = lng(c, "read", 1) == 0;
+                m.unread = !m.mine && lng(c, "read", 1) == 0; // round 39: the user's own message is never new
                 m.state = m.mine ? (box == 4 ? Sms.STATE_SENDING : Sms.STATE_SENT) : Sms.STATE_NONE;
                 byMid.put(mid, m);
                 subjects.put(mid, str(c, "sub"));
@@ -1085,7 +1158,7 @@ final class SmsStore {
                     m.mms = true;
                     m.time = lng(c, "date", 0) * 1000L;
                     m.mine = lng(c, "msg_box", 1) != 1;
-                    m.unread = lng(c, "read", 1) == 0;
+                    m.unread = !m.mine && lng(c, "read", 1) == 0; // round 39: the user's own message is never new
                     m.body = texts.get(mid);
                     out.add(m);
                 }
