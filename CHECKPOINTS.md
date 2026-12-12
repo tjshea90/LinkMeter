@@ -397,3 +397,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-12T19:51:40Z round 40: review findings fixed (H1, M2-M5, Gemini B1-B7 G1, Mica A1-A4 A7-A9 A11, L1 L4 L5, Q1-Q3); build check before the pre-release review
 - 2026-12-12T19:52:39Z WORK IN PROGRESS (not finished, not built): round 40: merged findings table docs/ROUND40_FINDINGS.md; next: pre-release review
 - 2026-12-12T20:06:36Z round 40: pre-release review findings R1-R7 fixed (starting request honours newest-wins, restore retried, session generation, AppDark before Novig, DisplayTop global line, switches in order, rotation baseline)
+- 2026-12-12T20:11:26Z round 40: fixes from the three v0.2.279 reviews and the pre-release review (docs/ROUND40_FINDINGS.md, docs/PRERELEASE_REVIEW_v0.2.285.md)

@@ -1,4 +1,4 @@
-# Pre-release review of round 40 (`git diff v0.2.279..HEAD`, branch `claude/linkmeter-round40`)
+# Pre-release review of round 40, guarding v0.2.285 (the release after de7c247; the number is the CI run's) (`git diff v0.2.279..HEAD`, branch `claude/linkmeter-round40`)
 
 Reviewer: a separate session that did not write the code. Read: CLAUDE.md, the top of HANDOFF.md, the three v0.2.279 reviews,
 docs/ROUND40_FINDINGS.md and the whole diff (27 files). Every point below was read in the code; nothing was run on a device.
@@ -60,4 +60,15 @@ rest are Low.
 
 ## What was done about each finding
 
-(filled in by the developer)
+All seven were checked in the code and fixed before release (commit de7c247 on claude/linkmeter-round40). Nothing is left open.
+
+| ID | What was done |
+|---|---|
+| R1 | `Screen.video`: a `gone` check after waking and unlocking, after `AppSession.begin`, before `showOnScreen`; `own(gone, cur, built)` closes an engine opened after the request was ended (it reads `gone` after setting `cur`, and `endAndWait` sets `gone` before reading `cur`); the H.265 retry only `if (... && !gone.get())`; the new request waits up to 10 s (was 5 s). |
+| R2 | `AppSession.retryLater`: after the delayed restore and after `restoreBeforeRealScreen`, anything still held is retried every 15 s for 5 minutes (first try 15 s later; one loop at a time; stops while a session is open). |
+| R3 | `AppSession` counts its resets (`gen`); `begin` records the count with the user count under the same lock; `end(c, began, gen)` from an older generation counts for nothing. |
+| R4 | `AppDark.restore(c)` before an app on the phone's own screen opens. |
+| R5 | `DisplayTop` skips `topResumedActivity` lines; test added (DisplayTopTest, 11 checks). The A15's real dump shape is still a device check. |
+| R6 | Phone: `/screen/launch` requests run one at a time in arrival order (`LAUNCH_LOCK`). Tablet: the newest switch the phone says it opened sets `pkg`, even if a newer one then failed; only the newest switch's words are shown. |
+| R7 | On a turn, the keyboard watch and the window insets are no longer believed for a 0 (`works = false`, `insetsWork = false`) until a keyboard is seen again. |
+
