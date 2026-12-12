@@ -188,6 +188,20 @@
 
         <!-- Tablet: the same floating phone drawn as an accessibility overlay, for tablets where Android turns "Display over other apps" off
              (Android 10 Go). Only the system may bind it; it asks for no window content and receives no events (res/xml/floating_phone_access.xml). -->
+        <!-- Run app: the phone's keyboard while one of its apps is shown on the tablet (AppSession swaps it in and back). It shows
+             nothing on the phone; it tells the tablet when the app wants the keyboard, and types what the tablet's keyboard types. -->
+        <service
+            android:name=".RemoteKeyboard"
+            android:exported="true"
+            android:label="@string/remote_keyboard_label"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/remote_keyboard" />
+        </service>
         <service
             android:name=".FloatingPhoneAccess"
             android:exported="true"

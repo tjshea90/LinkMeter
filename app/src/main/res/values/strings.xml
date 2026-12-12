@@ -4,4 +4,5 @@
     <string name="floating_phone_access_description">Lets LinkMeter draw its small floating phone window over other apps on this tablet, where Android does not allow \"Display over other apps\". It only draws that window: it does not read the screen, and it receives no events from other apps.</string>
     <string name="activity_title_access_label">LinkMeter Activity Log (page titles and URLs)</string>
     <string name="activity_title_access_description">Lets the Activity Log also record a page\'s title and full address while a supported browser is open, on top of the plain domain it already records. Only reads the browser\'s own address bar and announced page title — never any other app’s screen — and only while you have also turned this on inside the Activity Log card, with your Activity Log password.</string>
+    <string name="remote_keyboard_label">LinkMeter: type on the tablet</string>
 </resources>

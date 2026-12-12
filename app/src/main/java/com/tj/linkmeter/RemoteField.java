@@ -1,0 +1,202 @@
+package com.tj.linkmeter;
+
+/**
+ * No Android in here (tested in tools/test/RemoteFieldTest.java). Run app's keyboard rules, shared by the phone (RemoteKeyboard) and the
+ * tablet (AppStream, TypingView, KeyboardWatch):
+ * - what the phone's field is: the numbers of android.text.InputType and EditorInfo.imeOptions, copied here so they can be tested;
+ * - the lines the phone sends the tablet on the touch connection when the app wants the keyboard ("ime s"), lets it go ("ime h") and
+ *   where its cursor is ("ime c");
+ * - the field the tablet's keyboard is given, so it shows the same keys as on the phone (digits for a number, @ for an e-mail, the
+ *   field's own Search / Send / Next button);
+ * - what Enter does in the phone's field (the field's action, a new line, or a key press);
+ * - how far the tablet's picture moves up so the place being typed in stays above the keyboard.
+ */
+final class RemoteField {
+    private RemoteField() {}
+
+    // android.text.InputType
+    static final int CLASS_MASK = 0x0000000f;
+    static final int VARIATION_MASK = 0x00000ff0;
+    static final int FLAGS_MASK = 0x00fff000;
+    static final int CLASS_TEXT = 1;
+    static final int CLASS_NUMBER = 2;
+    static final int CLASS_PHONE = 3;
+    static final int CLASS_DATETIME = 4;
+    static final int TEXT_PASSWORD = 0x80;
+    static final int TEXT_VISIBLE_PASSWORD = 0x90;
+    static final int TEXT_WEB_PASSWORD = 0xe0;
+    static final int NUMBER_PASSWORD = 0x10;
+    static final int FLAG_MULTI_LINE = 0x20000;
+    static final int FLAG_NO_SUGGESTIONS = 0x80000;
+
+    // android.view.inputmethod.EditorInfo
+    static final int ACTION_MASK = 0xff;
+    static final int ACTION_UNSPECIFIED = 0;
+    static final int ACTION_NONE = 1;
+    static final int FLAG_NO_PERSONALIZED_LEARNING = 0x1000000;
+    static final int FLAG_NO_FULLSCREEN = 0x2000000;
+    static final int FLAG_NO_EXTRACT_UI = 0x10000000;
+    static final int FLAG_NO_ENTER_ACTION = 0x40000000;
+
+    /** What Enter does in the phone's field: a new line, a key press, or else the field's own action (a number above 0). */
+    static final int ENTER_NEWLINE = -1;
+    static final int ENTER_KEY = 0;
+
+    static boolean isPassword(int type) {
+        int cls = type & CLASS_MASK;
+        int v = type & VARIATION_MASK;
+        if (cls == CLASS_TEXT) {
+            return v == TEXT_PASSWORD || v == TEXT_VISIBLE_PASSWORD || v == TEXT_WEB_PASSWORD;
+        }
+        return cls == CLASS_NUMBER && v == NUMBER_PASSWORD;
+    }
+
+    static boolean isMultiLine(int type) {
+        return (type & CLASS_MASK) == CLASS_TEXT && (type & FLAG_MULTI_LINE) != 0;
+    }
+
+    /**
+     * Enter in the phone's field does what the phone's own keyboard's Enter / action button would do there: the field's action (Search,
+     * Send, Go, Next, Done) when it has one and does not ask for a plain Enter, else a new line in a field of several lines, else the
+     * Enter key itself (a field that wants keys, a game, a field with no action).
+     */
+    static int enter(int type, int options) {
+        if (type == 0) {
+            return ENTER_KEY; // "no text": the app reads key presses
+        }
+        int a = options & ACTION_MASK;
+        if ((options & FLAG_NO_ENTER_ACTION) == 0 && a != ACTION_UNSPECIFIED && a != ACTION_NONE) {
+            return a;
+        }
+        return isMultiLine(type) ? ENTER_NEWLINE : ENTER_KEY;
+    }
+
+    /** The plain text field of the Type button: suggestions and glide typing, or exactly the letters that are tapped. */
+    static int plainType(boolean suggestions) {
+        return suggestions ? CLASS_TEXT : CLASS_TEXT | TEXT_VISIBLE_PASSWORD | FLAG_NO_SUGGESTIONS;
+    }
+
+    /**
+     * The tablet field's input type for a phone field of this type (0: not known, the plain field). Numbers, phone numbers and dates keep
+     * their kind (the keyboard shows digits); text keeps its kind (e-mail, web address, name, a field of several lines) unless the user
+     * chose exact letters; a password is always typed as exact letters, without suggestions.
+     */
+    static int tabletType(int remote, boolean suggestions) {
+        int cls = remote & CLASS_MASK;
+        if (remote == 0 || cls == 0) {
+            return plainType(suggestions);
+        }
+        if (cls == CLASS_NUMBER || cls == CLASS_PHONE || cls == CLASS_DATETIME) {
+            return remote & (CLASS_MASK | VARIATION_MASK | FLAGS_MASK);
+        }
+        if (cls != CLASS_TEXT) {
+            return plainType(suggestions);
+        }
+        if (isPassword(remote) || !suggestions) {
+            return plainType(false) | (remote & FLAG_MULTI_LINE);
+        }
+        return remote & (CLASS_MASK | VARIATION_MASK | FLAGS_MASK);
+    }
+
+    /**
+     * The tablet field's options: never full screen, the phone field's action button (none when it is not known), and no learning for a
+     * password, a field that asks for none, or the user's incognito choice.
+     */
+    static int tabletOptions(int remoteType, int remoteOptions, boolean incognito) {
+        int o = FLAG_NO_FULLSCREEN | FLAG_NO_EXTRACT_UI;
+        if (remoteType == 0) {
+            o |= ACTION_NONE;
+        } else {
+            o |= remoteOptions & ACTION_MASK;
+            o |= remoteOptions & FLAG_NO_ENTER_ACTION;
+        }
+        if (incognito || (remoteOptions & FLAG_NO_PERSONALIZED_LEARNING) != 0 || isPassword(remoteType)) {
+            o |= FLAG_NO_PERSONALIZED_LEARNING;
+        }
+        return o;
+    }
+
+    // ------------------------------------------------------------ the lines on the touch connection
+
+    /** The tablet asks for keyboard lines with this (an older phone ignores it). */
+    static final String HELLO = "i 1";
+
+    static String showLine(int type, int options) {
+        return "ime s " + Integer.toHexString(type) + " " + Integer.toHexString(options);
+    }
+
+    static final String HIDE = "ime h";
+
+    static String caretLine(int x, int top, int bottom) {
+        return "ime c " + x + " " + top + " " + bottom;
+    }
+
+    /** {type, options} of an "ime s" line, or null. */
+    static int[] parseShow(String line) {
+        if (line == null || !line.startsWith("ime s ")) {
+            return null;
+        }
+        String[] p = line.split(" ");
+        if (p.length != 4 || p[2].length() > 8 || p[3].length() > 8) {
+            return null;
+        }
+        try {
+            return new int[] {(int) Long.parseLong(p[2], 16), (int) Long.parseLong(p[3], 16)};
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** {x, top, bottom} in the phone display's pixels of an "ime c" line, or null. */
+    static int[] parseCaret(String line) {
+        if (line == null || !line.startsWith("ime c ")) {
+            return null;
+        }
+        String[] p = line.split(" ");
+        if (p.length != 5) {
+            return null;
+        }
+        try {
+            int x = Integer.parseInt(p[2]);
+            int top = Integer.parseInt(p[3]);
+            int bottom = Integer.parseInt(p[4]);
+            if (x < -10000 || x > 10000 || top < -10000 || bottom > 10000 || bottom < top) {
+                return null;
+            }
+            return new int[] {x, top, bottom};
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    // ------------------------------------------------------------ the tablet's picture above the keyboard
+
+    /**
+     * The keyboard's height from the visible part of a window that is as tall as the screen: what is hidden at the bottom, when it is
+     * more than a system bar could be (minPx), else 0.
+     */
+    static int keyboard(int fullBottom, int visibleBottom, int minPx) {
+        int h = fullBottom - visibleBottom;
+        return h >= minPx ? h : 0;
+    }
+
+    /**
+     * How far the picture moves up (pixels, 0 or more) so that the bottom of the place being typed in, plus a margin, is just above the
+     * keyboard: never more than the keyboard is tall, nothing when it is above the keyboard already or there is no keyboard.
+     */
+    static int pan(int focusBottom, int stageHeight, int keyboardHeight, int margin) {
+        if (keyboardHeight <= 0 || stageHeight <= 0) {
+            return 0;
+        }
+        int need = focusBottom + margin - (stageHeight - keyboardHeight);
+        return Math.max(0, Math.min(keyboardHeight, need));
+    }
+
+    /** A place in the phone display's pixels as a place in the picture on the tablet (top of the picture, its height, the display's height). */
+    static int toView(int phoneY, int viewTop, int viewHeight, int phoneHeight) {
+        if (phoneHeight <= 0) {
+            return viewTop + phoneY;
+        }
+        return viewTop + Math.round(phoneY * (float) viewHeight / phoneHeight);
+    }
+}

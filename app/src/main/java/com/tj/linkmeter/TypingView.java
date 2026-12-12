@@ -37,6 +37,10 @@ final class TypingView extends View {
 
         /** A * or # was left out of what was typed: the phone never types them (see TypingFilter). */
         void blocked();
+
+        /** Back was pressed while the keyboard was up: the keyboard is closing (round 38: the owner keeps track of it). */
+        default void keyboardBack() {
+        }
     }
 
     /** The field keeps itself short: above this many characters it gives up the oldest ones (the phone keeps them). */
@@ -46,6 +50,9 @@ final class TypingView extends View {
     private Listener listener;
     private boolean suggestions = true;
     private boolean incognito;
+    /** The phone field's input type and options (round 38, RemoteKeyboard), so the keyboard shows the same keys; 0: not known, the plain field. */
+    private int remoteType;
+    private int remoteOptions;
     private Conn conn;
 
     // What the keyboard asked of this field since the app started, for the diagnostics. Counts only, never what was typed.
@@ -82,6 +89,27 @@ final class TypingView extends View {
     /** Ask the keyboard not to learn from what is typed. Read when the keyboard next opens. */
     void setIncognito(boolean on) {
         incognito = on;
+    }
+
+    /**
+     * The kind of the phone's field (its input type and options; 0, 0: not known). Read when the keyboard next opens or restarts. True
+     * when it changed, so the caller restarts the keyboard to show the new keys.
+     */
+    boolean setField(int type, int options) {
+        if (type == remoteType && options == remoteOptions) {
+            return false;
+        }
+        remoteType = type;
+        remoteOptions = options;
+        return true;
+    }
+
+    @Override
+    public boolean onKeyPreIme(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP && listener != null) {
+            listener.keyboardBack(); // the keyboard eats this Back to close itself; the owner would never hear of it otherwise
+        }
+        return super.onKeyPreIme(keyCode, event);
     }
 
     /** What the keyboard has asked of this field and done to it, in one line (counts and settings only, never what was typed). */
@@ -160,7 +188,12 @@ final class TypingView extends View {
     @Override
     public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
         int options = EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_NONE;
-        if (suggestions) {
+        if (remoteType != 0) {
+            // the phone's field is known (round 38): the same kind of keyboard (digits, e-mail, web address, password without learning) and
+            // the field's own action button (Search, Send, Next); RemoteKeyboard does that action when Enter reaches the phone
+            outAttrs.inputType = RemoteField.tabletType(remoteType, suggestions);
+            options = RemoteField.tabletOptions(remoteType, remoteOptions, incognito);
+        } else if (suggestions) {
             // A plain text field: neither a password field nor "no suggestions", because keyboards (Microsoft SwiftKey, Gboard) switch
             // glide typing off for both. The keyboard learns from what is typed unless the user asked for incognito.
             outAttrs.inputType = InputType.TYPE_CLASS_TEXT;
@@ -181,7 +214,7 @@ final class TypingView extends View {
             outAttrs.setInitialSurroundingText(""); // what a text field says up front, so the keyboard need not ask
         }
         started++;
-        lastField = (suggestions ? "plain text" + (incognito ? ", incognito" : "") : "exact letters (password-like)")
+        lastField = (remoteType != 0 ? "like the phone's field" : suggestions ? "plain text" + (incognito ? ", incognito" : "") : "exact letters (password-like)")
                 + " (input type 0x" + Integer.toHexString(outAttrs.inputType) + ", options 0x" + Integer.toHexString(outAttrs.imeOptions) + ")";
         Conn c = new Conn(this);
         conn = c;

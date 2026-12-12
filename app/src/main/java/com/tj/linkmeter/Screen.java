@@ -565,10 +565,11 @@ final class Screen {
     private static String injectorErr = "";
     /**
      * Lines the tablet may send: d/m/u x y (finger down, move, up), k code (a key), p (still here), and
-     * t followed by hex digits, 4 per character (typed text).
+     * t followed by hex digits, 4 per character (typed text), and "i 1": this tablet wants the keyboard lines (round 38: RemoteKeyboard
+     * tells it on this connection when the app wants the keyboard, lets it go, and where the cursor is; an older tablet never asks).
      */
     private static final Pattern CTL = Pattern.compile(
-            "^(?:[dmu] \\d{1,5} \\d{1,5}|k \\d{1,3}|p|t [0-9a-f]{4,800})$");
+            "^(?:[dmu] \\d{1,5} \\d{1,5}|k \\d{1,3}|p|i 1|t [0-9a-f]{4,800})$");
 
     private static synchronized boolean injectorReady(Context c) {
         try {
@@ -677,6 +678,7 @@ final class Screen {
         // ?app=1: this connection belongs to an app shown on the tablet. Its lines go to the app's display, and are dropped while that
         // display is not there (a touch must never land on the phone's own screen by accident); any other connection never goes to it.
         final boolean appCtl = "1".equals(r.q("app"));
+        KeyboardLines kbLines = null; // set when the tablet asks for the keyboard lines ("i 1")
         boolean down = false; // a finger is held down (no "up" seen yet)
         int lx = 0;
         int ly = 0;
@@ -697,6 +699,13 @@ final class Screen {
                     RemoteProfile.seen(); // the tablet is still there; nothing to inject
                     continue;
                 }
+                if (ch == 'i') {
+                    if (appCtl && kbLines == null) {
+                        kbLines = new KeyboardLines(out);
+                        RemoteKeyboard.listen(kbLines);
+                    }
+                    continue;
+                }
                 if (ch == 'k' && !allowedKey(Integer.parseInt(line.substring(2)))) {
                     continue;
                 }
@@ -710,6 +719,19 @@ final class Screen {
                     }
                 }
                 int target = appCtl ? appDisplay : 0;
+                if (appCtl && target == 0 && !(ch == 't' || ch == 'k') ) {
+                    continue;
+                }
+                // Typing for an app shown on the tablet goes straight into its text field when the tablet's keyboard is the phone's (round 38):
+                // any character, in order with Backspace and the arrows, Enter as the field's own action. Anything else stays a key press.
+                if (appCtl && ch == 't' && RemoteKeyboard.canType()) {
+                    RemoteKeyboard.text(TypingFilter.hexText(line.substring(2)));
+                    continue;
+                }
+                if (appCtl && ch == 'k' && RemoteKeyboard.canType() && RemoteKeyboard.ownsKey(Integer.parseInt(line.substring(2)))) {
+                    RemoteKeyboard.key(Integer.parseInt(line.substring(2)));
+                    continue;
+                }
                 if (appCtl && target == 0) {
                     continue;
                 }
@@ -722,6 +744,10 @@ final class Screen {
                 }
             }
         } finally {
+            if (kbLines != null) {
+                RemoteKeyboard.unlisten(kbLines);
+                kbLines.close();
+            }
             int target = appCtl ? appDisplay : 0;
             if (down && !(appCtl && target == 0)) {
                 // The tablet went away mid-touch: lift the finger so the phone is not left holding a press. Not when the app's display has
@@ -733,6 +759,51 @@ final class Screen {
                 }
             }
             ctlClose();
+        }
+    }
+
+    /**
+     * The keyboard lines for one touch connection (round 38): written on a thread of their own, so RemoteKeyboard (on the phone's main
+     * thread) never waits for the Wi-Fi; a connection that stopped reading is not waited for either (a line that cannot go is dropped).
+     */
+    private static final class KeyboardLines implements RemoteKeyboard.Listener {
+        private final OutputStream out;
+        private final java.util.concurrent.ExecutorService ex = Pools.single(r -> {
+            Thread t = new Thread(r, "linkmeter-kb-lines");
+            t.setDaemon(true);
+            return t;
+        });
+        private final java.util.concurrent.atomic.AtomicInteger queued = new java.util.concurrent.atomic.AtomicInteger();
+
+        KeyboardLines(OutputStream out) {
+            this.out = out;
+        }
+
+        @Override
+        public void line(final String line) {
+            if (queued.get() > 32) {
+                return; // the tablet is not reading: never pile up
+            }
+            queued.incrementAndGet();
+            try {
+                ex.execute(() -> {
+                    queued.decrementAndGet();
+                    try {
+                        synchronized (out) {
+                            out.write((line + "\n").getBytes(StandardCharsets.US_ASCII));
+                            out.flush();
+                        }
+                    } catch (IOException ignored) {
+                        // the connection is going away; its reader loop ends it
+                    }
+                });
+            } catch (java.util.concurrent.RejectedExecutionException closed) {
+                queued.decrementAndGet();
+            }
+        }
+
+        void close() {
+            ex.shutdownNow();
         }
     }
 
@@ -791,9 +862,11 @@ final class Screen {
             boolean dens = appMode && "1".equals(r.q("dens"));
             boolean loc = "1".equals(r.q("loc"));
             int fs = appMode ? (int) Math.max(0, Math.min(300, r.qLong("fs", 0))) : 0;
-            if (dens || loc || fs > 0) {
+            // ?kb=1 (round 38): the phone's keyboard is the tablet's (RemoteKeyboard) while the app is shown, put back by AppSession.end too
+            boolean kb = "1".equals(r.q("kb"));
+            if (dens || loc || fs > 0 || kb) {
                 SESSION_BEGUN.set(Boolean.TRUE);
-                AppSession.begin(c, dens ? (int) Math.max(120, Math.min(640, r.qLong("dpi", 320))) : 0, loc, fs);
+                AppSession.begin(c, dens ? (int) Math.max(120, Math.min(640, r.qLong("dpi", 320))) : 0, loc, fs, kb);
             }
         }
         if (onScreen) {

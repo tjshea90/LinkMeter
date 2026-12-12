@@ -73,6 +73,41 @@ final class CtlChannel {
         return dead;
     }
 
+    /** Gets the lines the phone sends back on this connection (round 38: RemoteKeyboard's "ime ..." lines). */
+    interface Lines {
+        /** One line, on the channel's reader thread. */
+        void line(String line);
+    }
+
+    private volatile boolean listening;
+
+    /**
+     * Asks the phone for the keyboard lines (RemoteField.HELLO; an older phone ignores it and never writes) and reads them on a thread of
+     * its own until the channel closes. Once per channel.
+     */
+    void listen(final Lines l) {
+        if (listening || dead) {
+            return;
+        }
+        listening = true;
+        send(RemoteField.HELLO);
+        Thread t = new Thread(() -> {
+            try {
+                java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(st.in, StandardCharsets.US_ASCII));
+                String line;
+                while (!dead && (line = br.readLine()) != null) {
+                    if (line.length() <= 200) {
+                        l.line(line);
+                    }
+                }
+            } catch (IOException | RuntimeException ignored) {
+                // closed: the owner makes a new channel at the next touch
+            }
+        }, "linkmeter-ctl-lines");
+        t.setDaemon(true);
+        t.start();
+    }
+
     private void write(String line) {
         try {
             out.write((line + "\n").getBytes(StandardCharsets.US_ASCII));

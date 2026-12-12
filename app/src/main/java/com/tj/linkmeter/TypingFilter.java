@@ -89,4 +89,27 @@ final class TypingFilter {
         }
         return out.length() == 2 ? null : out.toString();
     }
+
+    /**
+     * The text of a control line's hex part (4 hex digits per character), without the characters that may not be typed: for the phone's
+     * own keyboard (RemoteKeyboard), which types into the field directly instead of through ShellMain.typeText. "" when not well formed.
+     */
+    static String hexText(String hex) {
+        if (hex == null || hex.length() % 4 != 0) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(hex.length() / 4);
+        for (int i = 0; i < hex.length(); i += 4) {
+            int cp;
+            try {
+                cp = Integer.parseInt(hex.substring(i, i + 4), 16);
+            } catch (NumberFormatException e) {
+                return "";
+            }
+            if (typable((char) cp)) {
+                sb.append((char) cp);
+            }
+        }
+        return sb.toString();
+    }
 }

@@ -17,6 +17,9 @@ import java.util.regex.Pattern;
  *   density (420 dpi). So while an app is shown the phone's own density is set to the SAME value as the app's display (the phone's screen is
  *   dark meanwhile, or shows only what the user chose), and put back after.
  * - the phone's LOCATION (for Kalshi and Novig, or the Location button of the app's side bar): switched on, and back to what it was before.
+ * - the phone's KEYBOARD (Run app's option "Open the tablet's keyboard by itself", ?kb=1, round 38): {@link RemoteKeyboard} while the app
+ *   is shown, so the tablet hears at once when the app wants a keyboard and its typing goes straight into the field; the user's own keyboard
+ *   is put back after. RemoteKeyboard also switches back by itself if it is ever asked to show with no app on the tablet.
  */
 final class AppSession {
     private AppSession() {}
@@ -29,6 +32,8 @@ final class AppSession {
     private static int users;
     private static volatile Context appCtx;
     private static volatile String status = "";
+    /** RemoteKeyboard is the phone's keyboard because of this class (set when the swap was read back, cleared when it was put back). */
+    private static volatile boolean kbOn;
 
     private static SharedPreferences prefs(Context c) {
         return c.getApplicationContext().getSharedPreferences("appsession", Context.MODE_PRIVATE);
@@ -51,11 +56,27 @@ final class AppSession {
         if (p.getBoolean("locSet", false)) {
             sb.append(sb.length() > 0 ? ", " : "").append("location switched");
         }
+        if (p.getBoolean("imeOn", false)) {
+            sb.append(sb.length() > 0 ? ", " : "").append("keyboard switched to the tablet's");
+        }
         return sb.toString();
     }
 
-    /** Before the app's display is made: density (dpi > 0) and location (loc). Blocks for a second or two. Pair with {@link #end}. */
-    static void begin(Context c, int dpi, boolean loc, int fontPct) {
+    /** RemoteKeyboard is the phone's keyboard for an app shown on the tablet now. */
+    static boolean keyboardOn() {
+        return kbOn;
+    }
+
+    /** The user's own keyboard, saved before RemoteKeyboard took its place ("" when none was saved). */
+    static String origKeyboard(Context c) {
+        return prefs(c).getString("origIme", "");
+    }
+
+    /**
+     * Before the app's display is made: density (dpi > 0), location (loc) and the tablet's keyboard (kb). Blocks for a second or two.
+     * Pair with {@link #end}.
+     */
+    static void begin(Context c, int dpi, boolean loc, int fontPct, boolean kb) {
         appCtx = c.getApplicationContext();
         synchronized (LOCK) {
             users++;
@@ -77,6 +98,9 @@ final class AppSession {
                         s.append("; ");
                     }
                     s.append(locationLocked(c, true));
+                }
+                if (kb) {
+                    s.append(s.length() > 0 ? "; " : "").append(keyboardLocked(c));
                 }
             } catch (RuntimeException e) {
                 s.append("failed: ").append(e);
@@ -118,7 +142,8 @@ final class AppSession {
     /** Puts density and location back (from the service start too: the app died while an app was shown). */
     static void recover(Context c) {
         appCtx = c.getApplicationContext();
-        if (prefs(c).getBoolean("densityOn", false) || prefs(c).getBoolean("locSet", false) || prefs(c).getBoolean("fontOn", false)) {
+        if (prefs(c).getBoolean("densityOn", false) || prefs(c).getBoolean("locSet", false) || prefs(c).getBoolean("fontOn", false)
+                || prefs(c).getBoolean("imeOn", false)) {
             new Thread(() -> { restore(c.getApplicationContext()); }, "linkmeter-appsession-recover").start();
         }
     }
@@ -142,6 +167,11 @@ final class AppSession {
     private static String restore(Context c) {
         HotspotJournal.note("app session restore");
         synchronized (WORK) {
+            synchronized (LOCK) {
+                if (users > 0) {
+                    return ""; // an app was asked for again while this restore waited for its turn: it keeps what it needs (restoreNow sets 0 first)
+                }
+            }
             StringBuilder s = new StringBuilder();
             try {
                 SharedPreferences p = prefs(c);
@@ -165,6 +195,9 @@ final class AppSession {
                         s.append(s.length() > 0 ? "; " : "").append("text size NOT back: ").append(r.out.trim());
                     }
                 }
+                if (p.getBoolean("imeOn", false)) {
+                    s.append(s.length() > 0 ? "; " : "").append(keyboardBack(c, p));
+                }
                 if (p.getBoolean("locSet", false)) {
                     int orig = p.getInt("locOrig", -1);
                     if (orig == 0) {
@@ -185,6 +218,71 @@ final class AppSession {
             }
             return s.toString();
         }
+    }
+
+    /** RemoteKeyboard's id as Android writes it in default_input_method ("com.tj.linkmeter/.RemoteKeyboard"). */
+    private static String myKeyboard(Context c) {
+        return new android.content.ComponentName(c, RemoteKeyboard.class).flattenToShortString();
+    }
+
+    /** Only an input method id ("package/.Class") ever reaches the shell. */
+    private static boolean isImeId(String s) {
+        return s != null && s.matches("[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+");
+    }
+
+    /**
+     * Makes RemoteKeyboard the phone's keyboard. The user's keyboard is written down BEFORE anything changes, so a cut-off can still
+     * put it back; the change is believed only when the phone reads it back.
+     */
+    private static String keyboardLocked(Context c) {
+        SharedPreferences p = prefs(c);
+        String me = myKeyboard(c);
+        try {
+            String cur = Priv.run("settings get secure default_input_method", 8).out.trim();
+            if (cur.equals(me)) {
+                kbOn = isImeId(p.getString("origIme", "")); // still in place from a session that was cut off: its saved keyboard stands
+                if (!kbOn) {
+                    return "the tablet's keyboard NOT used: the phone's own keyboard is not known";
+                }
+                p.edit().putBoolean("imeOn", true).commit();
+                return "the tablet's keyboard";
+            }
+            if (!isImeId(cur)) {
+                return "the tablet's keyboard NOT used: the phone did not say which keyboard it has (" + cur + ")";
+            }
+            p.edit().putString("origIme", cur).putBoolean("imeOn", true).commit();
+            Priv.Result r = Priv.run("ime enable " + me + " >/dev/null 2>&1; ime set " + me + " >/dev/null 2>&1; settings get secure default_input_method", 10);
+            String now = r.out.trim();
+            if (now.endsWith(me)) {
+                kbOn = true;
+                return "the tablet's keyboard";
+            }
+            Priv.run("ime disable " + me + " >/dev/null 2>&1", 8);
+            p.edit().putBoolean("imeOn", false).commit();
+            return "the tablet's keyboard NOT used: the phone kept " + now;
+        } catch (IOException e) {
+            return "the tablet's keyboard NOT used: " + e.getMessage();
+        }
+    }
+
+    /** Puts the user's own keyboard back (only while RemoteKeyboard is still the phone's keyboard: a keyboard the user chose meanwhile stays). */
+    private static String keyboardBack(Context c, SharedPreferences p) throws IOException {
+        String me = myKeyboard(c);
+        String orig = p.getString("origIme", "");
+        String cur = Priv.run("settings get secure default_input_method", 8).out.trim();
+        if (cur.equals(me)) {
+            if (!isImeId(orig)) {
+                return "keyboard NOT back: the phone's own keyboard is not known (choose it in the phone's settings)";
+            }
+            Priv.Result r = Priv.run("ime set " + orig + " >/dev/null 2>&1; settings get secure default_input_method", 10);
+            if (!r.out.trim().endsWith(orig)) {
+                return "keyboard NOT back: " + r.out.trim();
+            }
+        }
+        Priv.run("ime disable " + me + " >/dev/null 2>&1", 8);
+        kbOn = false;
+        p.edit().putBoolean("imeOn", false).commit();
+        return "keyboard back";
     }
 
     /** What the phone says about its own screen and text size, as the first part of the status (so a wrong picture can be understood). */
