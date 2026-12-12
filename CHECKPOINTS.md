@@ -392,3 +392,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-12T19:17:26Z note: round 39 released as v0.2.279
 - 2026-12-12T19:20:00Z note: Tj chose no phone screen resize for Novig
 - 2026-12-12T19:35:30Z WORK IN PROGRESS (not finished, not built): round 40 start: release review rule in CLAUDE.md, three v0.2.279 reviews copied to docs; next: phone H1 fix
+- 2026-12-12T19:45:52Z WORK IN PROGRESS (not finished, not built): round 40: H1 newest-wins + APP_DISPLAY, restore before Novig, recover retry, batched AppSession reads/motion, isolated restore steps, shifted Enter in RemoteKeyboard, switch confirmed by DisplayTop; next: tablet switch guard and tablet items

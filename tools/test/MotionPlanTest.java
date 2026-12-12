@@ -36,7 +36,35 @@ public final class MotionPlanTest {
         check(MotionPlan.offCommand("adb_enabled", true) == null, "fast: no other key ever");
         check(("settings put global animator_duration_scale 1.0").equals(MotionPlan.restoreCommand("animator_duration_scale", "1.0", "0.1", "0.1")),
                 "fast: what was written is put back");
-        check(MotionPlan.restoreCommand("animator_duration_scale", "1.0", "0", "0.1") == null, "fast: the user set 0 meanwhile: left");
+        // round 40 (Mica A3.2): 0 is what the other mode writes: after a cut-off mode change it is still ours and goes back
+        check(("settings put global animator_duration_scale 1.0").equals(MotionPlan.restoreCommand("animator_duration_scale", "1.0", "0", "0.1")),
+                "fast noted, 0 found (an all-off write that was cut off): back to 1.0");
+        check(("settings put global animator_duration_scale 1.0").equals(MotionPlan.restoreCommand("animator_duration_scale", "1.0", "0.1", "0")),
+                "all-off noted, 0.1 found (a fast write that was cut off): back to 1.0");
+        check(MotionPlan.restoreCommand("animator_duration_scale", "1.0", "0.5", "0.1") == null, "fast: the user set 0.5 meanwhile: left");
+        check(MotionPlan.restoreCommand("window_animation_scale", "1.0", "0.1", "0") == null, "0.1 is never ours for the window scale: left");
+        check(MotionPlan.restoreCommand("animator_duration_scale", "0.1", "0.1", "0") == null,
+                "the phone had 0.1 itself and has it now: nothing to write");
+        // round 40: the one-call read, write and read-back
+        String rc = MotionPlan.readCommand();
+        for (String k : MotionPlan.KEYS) {
+            check(rc.contains("echo \"" + k + "=$(settings get global " + k + ")\""), "read command reads " + k);
+        }
+        String wr = MotionPlan.writeAndReadCommand(true);
+        check(wr.startsWith("settings put global window_animation_scale 0 2>&1; settings put global transition_animation_scale 0 2>&1; "
+                + "settings put global animator_duration_scale 0.1 2>&1; echo"), "fast write then read: " + wr);
+        check(MotionPlan.writeAndReadCommand(false).contains("animator_duration_scale 0 2>&1"), "all off writes 0");
+        java.util.Map<String, String> now = new java.util.HashMap<>();
+        now.put("window_animation_scale", "0");
+        now.put("transition_animation_scale", "0.0");
+        now.put("animator_duration_scale", "0.1");
+        check(MotionPlan.allOurs(now, true), "fast already in place: nothing to write");
+        check(!MotionPlan.allOurs(now, false), "all off wanted, 0.1 found: write");
+        now.put("transition_animation_scale", "null");
+        check(!MotionPlan.allOurs(now, true), "a scale not set: write");
+        check(!MotionPlan.allOurs(null, true), "nothing read: write");
+        check(MotionPlan.isRestored("null", "null") && MotionPlan.isRestored("", "null") && !MotionPlan.isRestored("0", "null"), "not set before: gone again");
+        check(MotionPlan.isRestored("1.0\n", "1") && !MotionPlan.isRestored("0", "1.0"), "a number back");
         check(MotionPlan.restoreCommand("animator_duration_scale", "1.0", "0.10", "0.1") != null, "0.10 reads as 0.1");
         check(("settings delete global animator_duration_scale").equals(MotionPlan.restoreCommand("animator_duration_scale", "null", "0.1", "0.1")),
                 "fast, never set before: deleted again");

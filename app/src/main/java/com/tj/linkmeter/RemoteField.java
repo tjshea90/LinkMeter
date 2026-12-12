@@ -71,6 +71,14 @@ final class RemoteField {
         return isMultiLine(type) ? ENTER_NEWLINE : ENTER_KEY;
     }
 
+    /**
+     * Round 40 (M4): what a SHIFTED Enter (the tablet keyboard's Enter, "k 66 s") does in the field: a field of several lines always gets a
+     * new line, whatever action it declares (a chat box's Send stays on its button); any other field does what a plain Enter does.
+     */
+    static int enterShifted(int type, int options) {
+        return type != 0 && isMultiLine(type) ? ENTER_NEWLINE : enter(type, options);
+    }
+
     /** The plain text field of the Type button: suggestions and glide typing, or exactly the letters that are tapped. */
     static int plainType(boolean suggestions) {
         return suggestions ? CLASS_TEXT : CLASS_TEXT | TEXT_VISIBLE_PASSWORD | FLAG_NO_SUGGESTIONS;

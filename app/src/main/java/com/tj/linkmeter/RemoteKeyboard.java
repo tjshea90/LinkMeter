@@ -128,6 +128,16 @@ public final class RemoteKeyboard extends InputMethodService {
 
     /** One key from the tablet. Call only after {@link #canType} and {@link #ownsKey}. */
     static void key(final int code) {
+        key(code, false);
+    }
+
+    /**
+     * Round 40 (M4 of docs/REVIEW_v0.2.279.md, Gemini B2, Mica A2): shifted is the tablet keyboard's Enter ("k 66 s", a NEW line). It used to
+     * be dropped here, so a chat box that declares a Send action sent the message instead of starting a new line. Now a shifted Enter in a
+     * field of several lines always types a new line (RemoteField.enterShifted); a single-line field still does its action (a search
+     * still searches). A plain Enter (the bar's Enter) is unchanged: the field's own action.
+     */
+    static void key(final int code, final boolean shifted) {
         MAIN.post(() -> {
             RemoteKeyboard k = live;
             InputConnection ic = k == null ? null : k.getCurrentInputConnection();
@@ -135,7 +145,7 @@ public final class RemoteKeyboard extends InputMethodService {
                 return;
             }
             if (code == KeyEvent.KEYCODE_ENTER) {
-                int what = RemoteField.enter(fieldType, fieldOptions);
+                int what = shifted ? RemoteField.enterShifted(fieldType, fieldOptions) : RemoteField.enter(fieldType, fieldOptions);
                 if (what == RemoteField.ENTER_NEWLINE) {
                     ic.commitText("\n", 1);
                     return;
@@ -162,6 +172,7 @@ public final class RemoteKeyboard extends InputMethodService {
         if (live == this) {
             live = null;
             inputOn = false;
+            lastState = RemoteField.HIDE; // round 40 (Gemini B6): a keyboard started again never replays a "show" of the one before
         }
         super.onDestroy();
     }
@@ -197,7 +208,9 @@ public final class RemoteKeyboard extends InputMethodService {
 
     @Override
     public boolean onShowInputRequested(int flags, boolean configChange) {
-        if (!AppSession.keyboardOn()) {
+        if (!AppSession.keyboardOn() || !AppSession.active()) {
+            // round 40 (Gemini B6): also in the seconds after the last app closed (its settings go back 5 s later): a field on the phone's
+            // own screen then gets the user's own keyboard at once, not an invisible one
             leave();
             return false;
         }
@@ -210,9 +223,15 @@ public final class RemoteKeyboard extends InputMethodService {
     @Override
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
-        if (info != null) {
+        if (info != null && (info.inputType != fieldType || info.imeOptions != fieldOptions)) {
             fieldType = info.inputType;
             fieldOptions = info.imeOptions;
+            if (!RemoteField.HIDE.equals(lastState)) {
+                // round 40 (Gemini B6): the field said more about itself now than at onStartInput (some apps and web pages do): the tablet's
+                // keyboard is told again, so it shows the right layout and Enter
+                lastState = RemoteField.showLine(fieldType, fieldOptions);
+                emit(lastState);
+            }
         }
         lastCaretTop = Integer.MIN_VALUE;
         lastCaretBottom = Integer.MIN_VALUE;

@@ -65,6 +65,13 @@ final class AppSession {
         return sb.toString();
     }
 
+    /** An app is shown on the tablet now (a session has begun and not ended; false in the 5 s before its settings go back). */
+    static boolean active() {
+        synchronized (LOCK) {
+            return users > 0;
+        }
+    }
+
     /** RemoteKeyboard is the phone's keyboard for an app shown on the tablet now. */
     static boolean keyboardOn() {
         return kbOn;
@@ -96,15 +103,21 @@ final class AppSession {
             H.removeCallbacks(RESTORE);
         }
         StringBuilder s = new StringBuilder();
-        HotspotJournal.note("app session begin (text size " + fontPct + ", density " + dpi + ", location " + loc + ")");
+        HotspotJournal.note("app session begin (text size " + fontPct + ", density " + dpi + ", location " + loc + ", keyboard " + kb
+                + ", animations " + motion + ")");
         synchronized (WORK) {
             try {
-                s.append(readings(c));
+                // Round 40 (M5 / S1 / A3): ONE shell call reads everything the steps below need (text size, density, keyboard, the three
+                // animation scales); each step then writes only what is not already as wanted. A reconnect, where all is set already, now
+                // costs one shell call instead of about nine.
+                String raw = readAll();
+                java.util.Map<String, String> now = raw == null ? null : PhoneReadings.parse(raw);
+                s.append(raw == null ? "readings failed" : PhoneReadings.summary(raw));
                 if (fontPct > 0) {
-                    s.append("; ").append(fontLocked(c, fontPct));
+                    s.append("; ").append(fontLocked(c, fontPct, now == null ? null : now.get("font_scale")));
                 }
                 if (dpi > 0) {
-                    s.append("; ").append(densityLocked(c, dpi));
+                    s.append("; ").append(densityLocked(c, dpi, raw));
                 }
                 if (loc) {
                     if (s.length() > 0) {
@@ -113,10 +126,10 @@ final class AppSession {
                     s.append(locationLocked(c, true));
                 }
                 if (kb) {
-                    s.append(s.length() > 0 ? "; " : "").append(keyboardLocked(c));
+                    s.append(s.length() > 0 ? "; " : "").append(keyboardLocked(c, now == null ? null : now.get("ime")));
                 }
                 if (motion > 0) {
-                    s.append(s.length() > 0 ? "; " : "").append(motionLocked(c, motion == 2));
+                    s.append(s.length() > 0 ? "; " : "").append(motionLocked(c, motion == 2, now));
                 }
             } catch (RuntimeException e) {
                 s.append("failed: ").append(e);
@@ -150,18 +163,60 @@ final class AppSession {
             }
             final Context app = appCtx;
             if (app != null) {
-                new Thread(() -> { restore(app); }, "linkmeter-appsession-restore").start();
+                new Thread(() -> { restore(app, true); }, "linkmeter-appsession-restore").start();
             }
         }
     };
 
-    /** Puts density and location back (from the service start too: the app died while an app was shown). */
+    /**
+     * Puts everything back (from the service start too: the app died while an app was shown). Round 40 (M2 of docs/REVIEW_v0.2.279.md):
+     * right after a phone restart Shizuku is often not running yet when LinkMeter starts, and one try then failed and nothing tried again
+     * until the next service start (density, text size and animations stayed changed). Now it tries every 15 s for about five minutes,
+     * as AppDark.recover does, and stops as soon as nothing is left or an app is shown again (that app's own end puts things back).
+     */
     static void recover(Context c) {
         appCtx = c.getApplicationContext();
-        if (prefs(c).getBoolean("densityOn", false) || prefs(c).getBoolean("locSet", false) || prefs(c).getBoolean("fontOn", false)
-                || prefs(c).getBoolean("imeOn", false) || prefs(c).getBoolean("motionOn", false)) {
-            new Thread(() -> { restore(c.getApplicationContext()); }, "linkmeter-appsession-recover").start();
+        if (holding(c).isEmpty()) {
+            return;
         }
+        final Context app = c.getApplicationContext();
+        new Thread(() -> {
+            for (int i = 0; i < 20; i++) {
+                synchronized (LOCK) {
+                    if (users > 0) {
+                        return;
+                    }
+                }
+                if (Priv.ready()) {
+                    restore(app, true);
+                    if (holding(app).isEmpty()) {
+                        return;
+                    }
+                }
+                try {
+                    Thread.sleep(15000);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        }, "linkmeter-appsession-recover").start();
+    }
+
+    /**
+     * Round 40 (Gemini B3, Mica A3.1): an app that stays on the phone's own screen (Novig) is about to open: whatever an app on a display of
+     * its own changed is put back NOW, not 5 s later. Ends every session (the app display before it has ended already, Screen waited for it).
+     * keepLocation: this app asks for the location itself, so the location stays as it is and its own end puts it back.
+     */
+    static String restoreBeforeRealScreen(Context c, boolean keepLocation) {
+        appCtx = c.getApplicationContext();
+        synchronized (LOCK) {
+            users = 0;
+            H.removeCallbacks(RESTORE);
+        }
+        if (holding(c).isEmpty()) {
+            return "";
+        }
+        return restore(appCtx, !keepLocation);
     }
 
     /**
@@ -177,10 +232,27 @@ final class AppSession {
         if (holding(c).isEmpty()) {
             return "";
         }
-        return restore(appCtx);
+        return restore(appCtx, true);
     }
 
-    private static String restore(Context c) {
+    /** One step of restore: its words, or why it failed (round 40, Mica A3.3: one step that throws no longer skips the steps after it). */
+    private interface Step {
+        String run() throws IOException;
+    }
+
+    private static void step(StringBuilder s, String what, Step st) {
+        String t;
+        try {
+            t = st.run();
+        } catch (IOException | RuntimeException e) {
+            t = what + " NOT back: " + e.getMessage();
+        }
+        if (t != null && !t.isEmpty()) {
+            s.append(s.length() > 0 ? "; " : "").append(t);
+        }
+    }
+
+    private static String restore(final Context c, final boolean location) {
         HotspotJournal.note("app session restore");
         synchronized (WORK) {
             synchronized (LOCK) {
@@ -188,49 +260,49 @@ final class AppSession {
                     return ""; // an app was asked for again while this restore waited for its turn: it keeps what it needs (restoreNow sets 0 first)
                 }
             }
-            StringBuilder s = new StringBuilder();
-            try {
-                SharedPreferences p = prefs(c);
-                if (p.getBoolean("densityOn", false)) {
+            final StringBuilder s = new StringBuilder();
+            final SharedPreferences p = prefs(c);
+            if (p.getBoolean("densityOn", false)) {
+                step(s, "density", () -> {
                     String orig = p.getString("origDensity", "reset");
                     Priv.Result r = Priv.run(orig.matches("\\d+") ? "wm density " + orig : "wm density reset", 15);
                     if (r.ok()) {
                         p.edit().putBoolean("densityOn", false).commit();
-                        s.append("density back");
-                    } else {
-                        s.append("density NOT back: ").append(r.out.trim());
+                        return "density back";
                     }
-                }
-                if (p.getBoolean("fontOn", false)) {
+                    return "density NOT back: " + r.out.trim();
+                });
+            }
+            if (p.getBoolean("fontOn", false)) {
+                step(s, "text size", () -> {
                     String orig = p.getString("origFont", "null");
                     Priv.Result r = Priv.run(orig.matches("[0-9.]+") ? "settings put system font_scale " + orig : "settings delete system font_scale", 10);
                     if (r.ok()) {
                         p.edit().putBoolean("fontOn", false).commit();
-                        s.append(s.length() > 0 ? "; " : "").append("text size back");
-                    } else {
-                        s.append(s.length() > 0 ? "; " : "").append("text size NOT back: ").append(r.out.trim());
+                        return "text size back";
                     }
-                }
-                if (p.getBoolean("imeOn", false)) {
-                    s.append(s.length() > 0 ? "; " : "").append(keyboardBack(c, p));
-                }
-                if (p.getBoolean("motionOn", false)) {
-                    s.append(s.length() > 0 ? "; " : "").append(motionBack(p));
-                }
-                if (p.getBoolean("locSet", false)) {
+                    return "text size NOT back: " + r.out.trim();
+                });
+            }
+            if (p.getBoolean("imeOn", false)) {
+                step(s, "keyboard", () -> keyboardBack(c, p));
+            }
+            if (p.getBoolean("motionOn", false)) {
+                step(s, "animations", () -> motionBack(p));
+            }
+            if (location && p.getBoolean("locSet", false)) {
+                step(s, "location", () -> {
                     int orig = p.getInt("locOrig", -1);
                     if (orig == 0) {
                         SwitchWords.Said said = PhoneLocation.set(c, false);
                         if (said.done) {
                             p.edit().putBoolean("locSet", false).commit();
                         }
-                        s.append(s.length() > 0 ? "; " : "").append(said.text);
-                    } else {
-                        p.edit().putBoolean("locSet", false).commit(); // it was on (or not known) before: left alone
+                        return said.text;
                     }
-                }
-            } catch (IOException | RuntimeException e) {
-                s.append("restore failed: ").append(e.getMessage());
+                    p.edit().putBoolean("locSet", false).commit(); // it was on (or not known) before: left alone
+                    return "";
+                });
             }
             if (s.length() > 0) {
                 status = s.toString();
@@ -253,11 +325,12 @@ final class AppSession {
      * Makes RemoteKeyboard the phone's keyboard. The user's keyboard is written down BEFORE anything changes, so a cut-off can still
      * put it back; the change is believed only when the phone reads it back.
      */
-    private static String keyboardLocked(Context c) {
+    private static String keyboardLocked(Context c, String read) {
         SharedPreferences p = prefs(c);
         String me = myKeyboard(c);
         try {
-            String cur = Priv.run("settings get secure default_input_method", 8).out.trim();
+            // round 40: the keyboard as begin's one read saw it (a second read only when that read failed)
+            String cur = read != null ? read.trim() : Priv.run("settings get secure default_input_method", 8).out.trim();
             if (cur.equals(me)) {
                 kbOn = isImeId(p.getString("origIme", "")); // still in place from a session that was cut off: its saved keyboard stands
                 if (!kbOn) {
@@ -304,22 +377,24 @@ final class AppSession {
         return "keyboard back";
     }
 
-    /** What the phone says about its own screen and text size, as the first part of the status (so a wrong picture can be understood). */
-    private static String readings(Context c) {
+    /**
+     * Round 40: everything begin needs, in ONE shell call (PhoneReadings.READ_ALL; it parses the answer): the text size, the keyboard, the
+     * three animation scales and what `wm density` / `wm size` say. null when the call failed (each step then reads for itself).
+     */
+    private static String readAll() {
         try {
-            Priv.Result r = Priv.run("echo \"font_scale=$(settings get system font_scale)\"; wm density 2>&1 | tr '\\n' ' '; wm size 2>&1 | tr '\\n' ' '", 8);
-            return r.out.replaceAll("[^\\x20-\\x7e]", " ").trim().replaceAll("\\s+", " ");
+            Priv.Result r = Priv.run(PhoneReadings.READ_ALL, 10);
+            return r.out == null ? null : r.out;
         } catch (IOException e) {
-            return "readings failed: " + e.getMessage();
+            return null;
         }
     }
 
     /** The system text size (Settings > font size) for as long as an app is shown: some apps size their text by it and clip it when it is large. */
-    private static String fontLocked(Context c, int pct) {
+    private static String fontLocked(Context c, int pct, String read) {
         SharedPreferences p = prefs(c);
         try {
-            Priv.Result now = Priv.run("settings get system font_scale 2>&1", 8);
-            String v = now.out.trim();
+            String v = read != null ? read.trim() : Priv.run("settings get system font_scale 2>&1", 8).out.trim(); // round 40: begin's one read
             if (!p.getBoolean("fontOn", false)) {
                 p.edit().putString("origFont", v.matches("[0-9.]+") ? v : "null").putBoolean("fontOn", true).commit(); // written down first
             }
@@ -344,14 +419,22 @@ final class AppSession {
     /**
      * Round 39 (MotionPlan): the three animation scales to 0 while the app is shown. The phone's own values are written down (commit, so a
      * cut-off cannot lose them) before the first is changed; the next app of the same session finds them written down already.
+     * Round 40 (M5 / S1 / A3.2): at most ONE shell call here (was up to seven): begin's read gives the values now; when all three are
+     * already what this mode wants (a reconnect, the next app of a session) nothing is written at all; otherwise the three writes and
+     * their read-back go in one call. A scale left at either of this class's values by an earlier mode still counts as ours when it is
+     * put back (MotionPlan.restoreCommand), so a mode change cut off half way can no longer leave a scale behind.
      */
-    private static String motionLocked(Context c, boolean fast) {
+    private static String motionLocked(Context c, boolean fast, java.util.Map<String, String> read) {
         SharedPreferences p = prefs(c);
         try {
+            java.util.Map<String, String> now = read;
+            if (now == null || !now.keySet().containsAll(java.util.Arrays.asList(MotionPlan.KEYS))) {
+                now = PhoneReadings.parse(Priv.run(MotionPlan.readCommand(), 8).out);
+            }
             SharedPreferences.Editor e = p.edit();
             if (!p.getBoolean("motionOn", false)) {
                 for (String k : MotionPlan.KEYS) {
-                    e.putString("origMotion_" + k, MotionPlan.original(Priv.run("settings get global " + k + " 2>&1", 8).out));
+                    e.putString("origMotion_" + k, MotionPlan.original(now.get(k)));
                 }
                 e.putBoolean("motionOn", true);
             }
@@ -359,42 +442,50 @@ final class AppSession {
                 e.putString("wroteMotion_" + k, MotionPlan.value(k, fast)); // what restore looks for (a user's change is anything else)
             }
             e.commit(); // written down first
-            StringBuilder cmd = new StringBuilder();
-            for (String k : MotionPlan.KEYS) {
-                cmd.append(cmd.length() > 0 ? "; " : "").append(MotionPlan.offCommand(k, fast));
+            String words = fast ? "animations off, app animations fast" : "animations off";
+            if (MotionPlan.allOurs(now, fast)) {
+                return words + " (already)";
             }
-            Priv.Result r = Priv.run(cmd + " 2>&1", 10);
-            if (!r.ok()) {
-                return "animations not changed: " + r.out.trim(); // the app is still shown; restore finds nothing of ours to undo
-            }
-            int bad = 0; // read back: the phone really has them (Muse's Phase 1 follow-up)
+            java.util.Map<String, String> back = PhoneReadings.parse(Priv.run(MotionPlan.writeAndReadCommand(fast), 12).out);
+            int bad = 0;
+            StringBuilder which = new StringBuilder();
             for (String k : MotionPlan.KEYS) {
-                if (!MotionPlan.isOurs(Priv.run("settings get global " + k + " 2>&1", 8).out, MotionPlan.value(k, fast))) {
+                if (!MotionPlan.isOurs(back.get(k), MotionPlan.value(k, fast))) {
                     bad++;
+                    which.append(which.length() > 0 ? ", " : "").append(k).append("=").append(back.get(k));
                 }
             }
-            return bad == 0 ? (fast ? "animations off, app animations fast (checked)" : "animations off (checked)")
-                    : "animations: " + bad + " of 3 did not take";
+            return bad == 0 ? words + " (checked)" : "animations: " + bad + " of 3 did not take (" + which + ")";
         } catch (IOException e) {
             return "animations not changed: " + e.getMessage();
         }
     }
 
-    /** Puts the animation scales back as MotionPlan says (a scale the user changed meanwhile is left). */
+    /** Puts the animation scales back as MotionPlan says (a scale the user changed meanwhile is left). Round 40: one read and one write call. */
     private static String motionBack(SharedPreferences p) throws IOException {
-        int failed = 0;
+        java.util.Map<String, String> now = PhoneReadings.parse(Priv.run(MotionPlan.readCommand(), 8).out);
+        StringBuilder cmd = new StringBuilder();
         for (String k : MotionPlan.KEYS) {
-            String now = Priv.run("settings get global " + k + " 2>&1", 8).out;
-            String cmd = MotionPlan.restoreCommand(k, p.getString("origMotion_" + k, "null"), now, p.getString("wroteMotion_" + k, "0"));
-            if (cmd != null && !Priv.run(cmd + " 2>&1", 8).ok()) {
-                failed++;
+            String one = MotionPlan.restoreCommand(k, p.getString("origMotion_" + k, "null"), now.get(k), p.getString("wroteMotion_" + k, "0"));
+            if (one != null) {
+                cmd.append(one).append(" 2>&1; ");
             }
         }
-        if (failed == 0) {
-            p.edit().putBoolean("motionOn", false).commit();
-            return "animations back";
+        if (cmd.length() > 0) {
+            java.util.Map<String, String> after = PhoneReadings.parse(Priv.run(cmd + MotionPlan.readCommand(), 12).out);
+            int failed = 0;
+            for (String k : MotionPlan.KEYS) {
+                if (MotionPlan.restoreCommand(k, p.getString("origMotion_" + k, "null"), now.get(k), p.getString("wroteMotion_" + k, "0")) != null
+                        && !MotionPlan.isRestored(after.get(k), p.getString("origMotion_" + k, "null"))) {
+                    failed++;
+                }
+            }
+            if (failed > 0) {
+                return "animations NOT back (" + failed + " of 3)";
+            }
         }
-        return "animations NOT back (" + failed + " of 3)";
+        p.edit().putBoolean("motionOn", false).commit();
+        return "animations back";
     }
 
     /** Whether two numbers written by the shell are the same value ("1.0" and "1.00"); false for anything that is not a number. */
@@ -406,11 +497,11 @@ final class AppSession {
         }
     }
 
-    private static String densityLocked(Context c, int dpi) {
+    private static String densityLocked(Context c, int dpi, String read) {
         SharedPreferences p = prefs(c);
         try {
-            Priv.Result now = Priv.run("wm density 2>&1", 8);
-            Matcher m = OVERRIDE.matcher(now.out);
+            String said = read != null ? read : Priv.run("wm density 2>&1", 8).out; // round 40: begin's one read ("Override density: N")
+            Matcher m = OVERRIDE.matcher(said);
             boolean has = m.find();
             if (!p.getBoolean("densityOn", false)) {
                 p.edit().putString("origDensity", has ? m.group(1) : "reset").putBoolean("densityOn", true).commit(); // written down first

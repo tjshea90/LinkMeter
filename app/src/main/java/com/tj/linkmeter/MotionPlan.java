@@ -72,13 +72,63 @@ final class MotionPlan {
         return restoreCommand(key, original, now, "0");
     }
 
-    /** As above, where wrote is what was written for this key ("0", or "0.1" in fast mode). */
+    /**
+     * As above, where wrote is what was written for this key ("0", or "0.1" in fast mode). Round 40 (Mica A3.2): a value this class writes
+     * in EITHER mode also counts as ours, unless the phone had that very value before: a mode change (fast to all off, or back) whose write
+     * was cut off left the other mode's value with the new mode's note, and that scale was then never put back.
+     */
     static String restoreCommand(String key, String original, String now, String wrote) {
-        if (!known(key) || !isOurs(now, wrote)) {
+        if (!known(key)) {
+            return null;
+        }
+        boolean ours = isOurs(now, wrote)
+                || ((isOurs(now, value(key, false)) || isOurs(now, value(key, true))) && !isOurs(now, original(original)));
+        if (!ours) {
             return null;
         }
         String o = original(original);
         return "null".equals(o) ? "settings delete global " + key : "settings put global " + key + " " + o;
+    }
+
+    /** Round 40: one shell call that prints the three scales as "key=value" lines (PhoneReadings.parse reads them). */
+    static String readCommand() {
+        StringBuilder b = new StringBuilder();
+        for (String k : KEYS) {
+            b.append(b.length() > 0 ? "; " : "").append("echo \"").append(k).append("=$(settings get global ").append(k).append(")\"");
+        }
+        return b.toString();
+    }
+
+    /** Round 40: the three writes of a mode and their read-back, in one shell call (was seven). */
+    static String writeAndReadCommand(boolean fast) {
+        StringBuilder b = new StringBuilder();
+        for (String k : KEYS) {
+            b.append(offCommand(k, fast)).append(" 2>&1; ");
+        }
+        return b.append(readCommand()).toString();
+    }
+
+    /** Whether all three scales read are already what this mode writes (then nothing needs to be written: a reconnect). */
+    static boolean allOurs(java.util.Map<String, String> now, boolean fast) {
+        if (now == null) {
+            return false;
+        }
+        for (String k : KEYS) {
+            if (!isOurs(now.get(k), value(k, fast))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Whether a scale read after a restore is the phone's own value again ("null" written down: the setting is gone, which reads "null"). */
+    static boolean isRestored(String now, String original) {
+        String o = original(original);
+        String v = now == null ? "" : now.trim();
+        if ("null".equals(o)) {
+            return !v.matches("[0-9]+(\\.[0-9]+)?");
+        }
+        return isOurs(v, o);
     }
 
     private static boolean known(String key) {

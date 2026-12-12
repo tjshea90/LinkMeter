@@ -141,6 +141,12 @@ java -cp "$out" com.tj.linkmeter.RecentAppsTest || fail=1
 echo "== Phone animations off while an app is shown (MotionPlan: written down before changed, a scale never set is deleted again, a scale the user changed meanwhile is left, only the three known keys and numbers reach the shell)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/MotionPlan.java tools/test/MotionPlanTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.MotionPlanTest || fail=1
+echo "== What an app session reads about the phone, in one shell call (PhoneReadings: the known key lines only, the status as before)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/PhoneReadings.java app/src/main/java/com/tj/linkmeter/MotionPlan.java tools/test/PhoneReadingsTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.PhoneReadingsTest || fail=1
+echo "== Where an app came up after a switch (DisplayTop: here, on the phone's own screen, not started, or unknown)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/DisplayTop.java tools/test/DisplayTopTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.DisplayTopTest || fail=1
 echo "== The remote keyboard's text (TypingMirror: the phone's text is kept equal to the tablet's typing field whatever the keyboard does in it: tapped letters, glide typing, corrections, suggestions, re-opened words, a moved cursor, pasted text, emoji, line breaks; over 120,000 random keyboard steps)"
 javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/TypingMirror.java tools/test/TypingMirrorTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.TypingMirrorTest || fail=1

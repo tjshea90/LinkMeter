@@ -161,6 +161,7 @@ final class Screen {
                         StreamGuard.release(screenLock);
                         StreamGuard.close(r.sock);
                         OPEN.decrementAndGet();
+                        letGoLive(); // last: a newer app request waits for all of the above (round 40, H1)
                     }
                     break;
                 }
@@ -723,8 +724,10 @@ final class Screen {
                         continue;
                     }
                 }
-                int target = appCtl ? appDisplay : 0;
-                if (appCtl && target == 0 && !(ch == 't' || ch == 'k') ) {
+                int target = appCtl ? APP_DISPLAY.get() : 0;
+                if (appCtl && target == 0) {
+                    // no app display now (round 40, Gemini C2): nothing at all, typing included, may reach the phone's own screen through
+                    // the tablet's keyboard (RemoteKeyboard follows whatever field has the phone's focus)
                     continue;
                 }
                 // Typing for an app shown on the tablet goes straight into its text field when the tablet's keyboard is the phone's (round 38):
@@ -734,10 +737,8 @@ final class Screen {
                     continue;
                 }
                 if (appCtl && ch == 'k' && RemoteKeyboard.canType() && RemoteKeyboard.ownsKey(TypingMirror.keyOf(line))) {
-                    RemoteKeyboard.key(TypingMirror.keyOf(line)); // Enter, also a typed new line: the field decides (new line or its action)
-                    continue;
-                }
-                if (appCtl && target == 0) {
+                    // Enter: the field's action; the tablet keyboard's Enter ("k 66 s") a new line in a field of several lines (round 40, M4)
+                    RemoteKeyboard.key(TypingMirror.keyOf(line), TypingMirror.shifted(line));
                     continue;
                 }
                 inject(line, target);
@@ -753,7 +754,7 @@ final class Screen {
                 RemoteKeyboard.unlisten(kbLines);
                 kbLines.close();
             }
-            int target = appCtl ? appDisplay : 0;
+            int target = appCtl ? APP_DISPLAY.get() : 0;
             if (down && !(appCtl && target == 0)) {
                 // The tablet went away mid-touch: lift the finger so the phone is not left holding a press. Not when the app's display has
                 // gone already (round 35): its press went with it, and display 0 is the phone's own screen, which must never get a stray lift.
@@ -847,6 +848,22 @@ final class Screen {
         // controlled when it ran on a display of its own, not when the phone's screen was shared the ordinary way.
         final String launch = appMode ? "" : r.q("launch").replaceAll("[^0-9A-Za-z._]", "");
         final boolean onScreen = !launch.isEmpty();
+        // made here (round 40), not after the reply's head: a newer app request must be able to end this one from its very start
+        final AtomicBoolean gone = new AtomicBoolean();
+        final AtomicReference<Process> cur = new AtomicReference<>();
+        if (appMode || onScreen) {
+            // Round 40 (H1 of docs/REVIEW_v0.2.279.md): the newest app request wins. The tablet asks again after a Wi-Fi drop, but the phone may
+            // never hear that the old request lost its tablet (a still picture writes nothing, so nothing fails, and the video socket has no read
+            // timeout): its display, its encoder and the app on it would run on for minutes beside the new one, and its end would later take the
+            // live display's number with it (every tap dropped). So the old one is ended now, and waited for, before anything is opened. The same
+            // for an app that stays on the phone's own screen (Novig): the app display before it is gone before it starts.
+            LiveApp me = new LiveApp(gone, cur, r.sock);
+            LIVE_MINE.set(me);
+            LiveApp old = LIVE_APP.getAndSet(me);
+            if (old != null) {
+                old.endAndWait(5000);
+            }
+        }
         if (!appMode && !onScreen && !pm.isInteractive()) {
             Http.json(out, 200, "{\"off\":true}");
             return;
@@ -872,6 +889,16 @@ final class Screen {
             // ?mo=1 (round 39): the phone's animations off while the app is shown on its own display; never for the phone's own screen
             // round 39: mo=1 all animations 0, mo=2 the same but app animations at 0.1 (an older tablet sends neither: nothing changes)
             int mo = appMode ? ("2".equals(r.q("mo")) ? 2 : ("1".equals(r.q("mo")) ? 1 : 0)) : 0;
+            if (onScreen) {
+                // Round 40 (Gemini B3, Mica A3.1): an app that stays on the phone's own screen (Novig) must find the phone as the user left it.
+                // Switching to it from an app on a display of its own used to start it inside the 5 s before that app's density, text size,
+                // keyboard and animations were put back. They are put back NOW, before it opens (the location only when this app does not
+                // ask for it: then it stays on, and its own end puts it back).
+                String back = AppSession.restoreBeforeRealScreen(c, loc);
+                if (!back.isEmpty()) {
+                    HotspotJournal.note("before an app on the phone's own screen: " + back);
+                }
+            }
             if (dens || loc || fs > 0 || kb || mo > 0) {
                 SESSION_BEGUN.set(Boolean.TRUE);
                 AppSession.begin(c, dens ? (int) Math.max(120, Math.min(640, r.qLong("dpi", 320))) : 0, loc, fs, kb, mo);
@@ -922,6 +949,7 @@ final class Screen {
             if ("hevc".equals(r.q("codec"))) {
                 StringBuilder whyHevc = new StringBuilder();
                 built = BuiltInVideo.open(c, !appMode, tw, th, (int) (br / 1000), fps, dpiAsked, true, vbr, !appMode, whyHevc);
+                own(cur, built);
                 if (built == null) {
                     codecNote = ", H.264 (H.265 not used: " + whyHevc.toString().replaceAll("[^\\x20-\\x7e]", " ") + ")";
                 } else {
@@ -934,6 +962,7 @@ final class Screen {
                     codecNote = ", H.264";
                 }
                 built = BuiltInVideo.open(c, !appMode, tw, th, (int) (br / 1000), fps, dpiAsked, false, vbr, !appMode, why);
+                own(cur, built);
             }
             if (built == null && !appMode) {
                 // not tried again for 1 minute after a first failure, 3 after a second, 10 after more (a one-off failure, such as a
@@ -958,6 +987,7 @@ final class Screen {
                     codecNote = ", H.264 (H.265 gave no picture: " + why.toString().replaceAll("[^\\x20-\\x7e]", " ") + ")";
                     why.setLength(0);
                     built = BuiltInVideo.open(c, false, tw, th, (int) (br / 1000), fps, dpiAsked, false, vbr, false, why);
+                    own(cur, built);
                     launchErr = built == null ? "The phone could not show that app on a display of its own: " + why
                             : launchOnDisplay(c, app, built.displayId);
                     if (built != null && launchErr == null && !built.awaitFirst(12000, why)) {
@@ -989,21 +1019,33 @@ final class Screen {
         // sizes its decoder from X-Video, and for an app on its own display that size is also the display's, which taps are scaled to
         int vw = built != null && built.width > 0 ? built.width : tw;
         int vh = built != null && built.height > 0 ? built.height : th;
-        Http.headOpen(out, "video/h264", "X-Size: " + (appMode ? vw + "x" + vh : real[0] + "x" + real[1]) + "\r\nX-Video: " + vw + "x" + vh
-                + "\r\nX-Engine: " + engine + "\r\nX-Codec: " + (hevcUsed ? "hevc" : "avc") + "\r\n");
-        try {
-            r.sock.setTrafficClass(0xA0); // Wi-Fi priority class "video" (WMM): the picture goes ahead of ordinary traffic on the hotspot, where the radio supports it
-        } catch (java.net.SocketException ignored) {
-            // not supported: no harm
+        if (gone.get()) {
+            // round 40: a newer app request ended this one while it was still starting (it waited for the first picture): its display goes now
+            if (built != null) {
+                built.close();
+            }
+            return;
         }
-        out.flush();
+        try {
+            Http.headOpen(out, "video/h264", "X-Size: " + (appMode ? vw + "x" + vh : real[0] + "x" + real[1]) + "\r\nX-Video: " + vw + "x" + vh
+                    + "\r\nX-Engine: " + engine + "\r\nX-Codec: " + (hevcUsed ? "hevc" : "avc") + "\r\n");
+            try {
+                r.sock.setTrafficClass(0xA0); // Wi-Fi priority class "video" (WMM): the picture goes ahead of ordinary traffic on the hotspot, where the radio supports it
+            } catch (java.net.SocketException ignored) {
+                // not supported: no harm
+            }
+            out.flush();
+        } catch (IOException e) {
+            if (built != null) {
+                built.close(); // round 40: a tablet that left before the head was written no longer leaves the display and encoder running
+            }
+            throw e;
+        }
         DataOutputStream dout = new DataOutputStream(out);
         int failures = 0;
         // The tablet sends nothing after its request, so a read that ends means it has gone away.
         // Without this watcher screenrecord would keep running on a still screen (it only writes when
         // the picture changes, so the write that would notice the closed connection never comes).
-        final AtomicBoolean gone = new AtomicBoolean();
-        final AtomicReference<Process> cur = new AtomicReference<>();
         Thread watch = new Thread(() -> {
             try {
                 while (r.body.read() >= 0) {
@@ -1022,13 +1064,17 @@ final class Screen {
         watch.start();
         if (built != null) {
             cur.set(built.proc);
-            appDisplay = appMode ? built.displayId : 0;
+            if (appMode) {
+                APP_DISPLAY.set(built.displayId); // round 40 (H1): only an app video sets it; the phone's own screen never touches it
+            }
             startDark(c, r, appMode); // black screen and/or panel off, undone by AppDark.stop in serve()
             try {
                 pumpBuiltIn(c, appMode, built, out, r.sock, br, fps, smart, hevcUsed, gone);
             } finally {
                 Awake.workDone(built);
-                appDisplay = 0;
+                if (appMode) {
+                    APP_DISPLAY.compareAndSet(built.displayId, 0); // only while it is still OURS: a newer request's display stays (H1)
+                }
                 cur.set(null);
                 built.close();
             }
@@ -1163,8 +1209,69 @@ final class Screen {
         }
     }
 
-    /** The display an app shown to the tablet runs on (0 = none: touches go to the phone's own screen). */
-    private static volatile int appDisplay;
+    /**
+     * The display an app shown to the tablet runs on (0 = none). Round 40 (H1): set only by an app video, and cleared only by the request
+     * that set it (compareAndSet with its own display: display numbers are never reused while the phone is up), so an old request that
+     * ends late can no longer take a newer one's number away.
+     */
+    private static final AtomicInteger APP_DISPLAY = new AtomicInteger();
+
+    /** The app request that is live now (an app on a display of its own, or one on the phone's own screen); null when none. */
+    private static final AtomicReference<LiveApp> LIVE_APP = new AtomicReference<>();
+    /** The LiveApp of the request this thread serves: let go by serve() after AppDark and AppSession were put back. */
+    private static final ThreadLocal<LiveApp> LIVE_MINE = new ThreadLocal<>();
+
+    /** One app request: what a newer one needs to end it, and a latch that opens when its whole end (settings included) is done. */
+    private static final class LiveApp {
+        final AtomicBoolean gone;
+        final AtomicReference<Process> cur;
+        final java.net.Socket sock;
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+
+        LiveApp(AtomicBoolean gone, AtomicReference<Process> cur, java.net.Socket sock) {
+            this.gone = gone;
+            this.cur = cur;
+            this.sock = sock;
+        }
+
+        /** Ends it as if its tablet had hung up (the same as its watcher does), then waits for its end to finish. */
+        void endAndWait(long ms) {
+            gone.set(true);
+            Process p = cur.get();
+            if (p != null) {
+                p.destroy();
+            }
+            try {
+                sock.close(); // its writes fail and its watcher's read ends at once
+            } catch (IOException | RuntimeException ignored) {
+                // closed already
+            }
+            try {
+                if (!done.await(ms, TimeUnit.MILLISECONDS)) {
+                    HotspotJournal.note("old app video did not end within " + ms + " ms");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    /** The helper of a just-opened engine belongs to this request from now on: a newer app request that ends this one destroys it. */
+    private static void own(AtomicReference<Process> cur, BuiltInVideo built) {
+        if (built != null) {
+            cur.set(built.proc);
+        }
+    }
+
+    /** Called by serve() when a video request has ended completely: it is no longer the live app request. */
+    private static void letGoLive() {
+        LiveApp me = LIVE_MINE.get();
+        if (me != null) {
+            LIVE_MINE.remove();
+            LIVE_APP.compareAndSet(me, null);
+            me.done.countDown();
+        }
+    }
 
     /**
      * The phone's sound as a stream: starts the shell helper (AudioHelper), checks that it opened the phone's audio output, then passes
@@ -1390,15 +1497,58 @@ final class Screen {
      * only while a display is being shown. The tablet never sends apps that stay on the phone's own screen (RealScreenRules) here.
      */
     private static String launchHere(Context c, String pkg) {
-        int d = appDisplay;
+        int d = APP_DISPLAY.get();
         if (d == 0) {
             return "{\"err\":\"No app is being shown on the tablet now.\"}";
         }
         if (!mayClose(c, pkg)) {
             return "{\"err\":\"That is not an app LinkMeter opens on the tablet.\"}";
         }
+        if (RealScreenRules.stays(pkg, "", RealScreenRules.DEFAULT_WORDS)) {
+            // round 40 (L5): the phone checks too, not only the tablet: Novig never goes on a display of its own
+            return "{\"err\":\"That app stays on the phone's own screen.\"}";
+        }
         String err = launchOnDisplay(c, pkg, d);
+        if (err == null) {
+            err = confirmOnDisplay(pkg, d);
+        }
         return err == null ? "{\"ok\":true}" : "{\"err\":" + org.json.JSONObject.quote(err) + "}";
+    }
+
+    /**
+     * Round 40 (M3 of docs/REVIEW_v0.2.279.md, Mica A1): am start can print success while Android brought the app up on the phone's own
+     * screen (an app already open there) or the app closed at once. Reads where it really is (DisplayTop, one shell call), up to about
+     * 2 s while it is still coming up. Null when it is on the display (or the phone's output says nothing clear, as before round 40), else
+     * the reason in words, and the tablet then keeps showing the app it had.
+     */
+    private static String confirmOnDisplay(String pkg, int d) {
+        int last = DisplayTop.UNKNOWN;
+        String out = "";
+        for (int i = 0; i < 5; i++) {
+            try {
+                Thread.sleep(i == 0 ? 250 : 400);
+                out = Priv.run(DisplayTop.READ, 8).out;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return null;
+            } catch (IOException e) {
+                return null; // cannot tell: taken as done, as before
+            }
+            last = DisplayTop.where(out, pkg, d);
+            if (last == DisplayTop.HERE || APP_DISPLAY.get() != d || DisplayTop.resumed(out).isEmpty()) {
+                return null; // there; or the display is gone (its own request says so); or an output this phone does not give: as before
+            }
+            // UNKNOWN with output: nothing resumed yet on the display (the app is still starting): look again
+        }
+        if (last == DisplayTop.UNKNOWN) {
+            return null; // still starting after 2 s (a slow app): taken as done, the picture shows it when it comes
+        }
+        if (last == DisplayTop.ELSEWHERE) {
+            HotspotJournal.note("switch: " + pkg + " came up on display " + DisplayTop.otherDisplay(out, pkg, d) + ", not on the tablet's " + d);
+            return "That app opened on the phone's own screen (it was already open there). Close it on the phone, then try again.";
+        }
+        HotspotJournal.note("switch: " + pkg + " is not showing on display " + d + " after 2 s");
+        return "That app did not come up on the tablet (it may have closed at once, or it does not run on a second screen).";
     }
 
     /** Opens the app on that display. Returns null when it did, else the reason in words. */

@@ -31,6 +31,11 @@ public final class RemoteFieldTest {
         check(RemoteField.enter(TEXT | MULTI_LINE, SEND) == SEND, "chat box with Send: Send");
         check(RemoteField.enter(TEXT | MULTI_LINE, SEND | NO_ENTER) == RemoteField.ENTER_NEWLINE, "Send but asks for plain Enter: new line");
         check(RemoteField.enter(TEXT, DONE | NO_ENTER) == RemoteField.ENTER_KEY, "one line asking for plain Enter: key");
+        // round 40 (M4): the tablet keyboard's Enter is a shifted Enter: a new line in a field of several lines, whatever it declares
+        check(RemoteField.enterShifted(TEXT | MULTI_LINE, SEND) == RemoteField.ENTER_NEWLINE, "shifted Enter in a chat box with Send: new line");
+        check(RemoteField.enterShifted(TEXT, SEARCH) == SEARCH, "shifted Enter in a search box: still Search");
+        check(RemoteField.enterShifted(0, SEARCH) == RemoteField.ENTER_KEY, "shifted Enter with no text field: the Enter key");
+        check(RemoteField.enterShifted(TEXT | MULTI_LINE, SEND | NO_ENTER) == RemoteField.ENTER_NEWLINE, "shifted Enter, plain Enter asked: new line");
         check(RemoteField.enter(TEXT | MULTI_LINE, 0) == RemoteField.ENTER_NEWLINE, "several lines, no action: new line");
         check(RemoteField.enter(TEXT, 0) == RemoteField.ENTER_KEY, "one line, unspecified: key");
         check(RemoteField.enter(TEXT, 1) == RemoteField.ENTER_KEY, "one line, action none: key");
