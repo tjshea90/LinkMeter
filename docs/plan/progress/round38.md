@@ -1,11 +1,5 @@
-# Round 38: Run app feels native on the tablet (keyboard)
-Branch claude/runapp-native-tablet (from 1c55e17 = v0.2.274 + note). NOT RUN ON A DEVICE.
-USER: keyboard covers the field; must open automatically on the first tap in a text field like a native app; Type often needs 2+ presses; make Run app feel native.
-FOUND (code read):
-- Type needs 2 presses: AppStream.toggleTyping flips a flag `typingOn`. When the keyboard closes itself (tablet Back while the keyboard is up is eaten by the keyboard, or its own hide key) typingOn stays true, so the next Type press HIDES (nothing visible) and only the third opens. Also one showSoftInput try, posted once, no retry.
-- Covered field: Run app dialog is Theme_Black_NoTitleBar_Fullscreen (FLAG_FULLSCREEN) + SOFT_INPUT_ADJUST_NOTHING: nothing moves and the app cannot even learn the keyboard height (adjustResize does not work with FLAG_FULLSCREEN).
-- Nothing tells the tablet the phone app wants a keyboard: the phone app runs on a LinkMeter virtual display (trusted, own focus); the phone's own IME is asked (fallback display = the phone's dark screen); TypingView is an invisible 1x1 field; text goes as "t hex" lines -> ShellMain.typeText KeyCharacterMap key events (chars without a key, e.g. emoji/accents, are DROPPED).
-PLAN:
-A tablet: KeyboardWatch (PopupWindow height trick, works on Android 10 with FLAG_FULLSCREEN), Type opens/closes by REAL visibility + retries, TypingView.onKeyPreIme back, pan the stage up so the tapped spot / phone caret stays above the keyboard, reset the field on a tap while typing.
-B phone: RemoteKeyboard (InputMethodService, zero-height) made the phone's keyboard by AppSession while an app is shown (?kb=1; saved before the change; put back in restore/recover; the IME switches back by itself if asked to show with no session). It tells the tablet over the ctl socket: "ime s <inputType> <imeOptions>", "ime h", "ime c x top bottom" (caret); tablet asks with "i 1" (old phones ignore). Text/editing keys go through the IME's InputConnection (ordered, any character); Enter does the field's action (Search/Send/Next) or a new line in multi-line fields. Falls back to injection when the IME is not active.
-C feel: tablet keyboard matches the remote field (number pad, email, url, action label, password -> no learning); touch moves every 8 ms not 25 ms.
+# Run app native keyboard (round 38) — working notes
+Repo tjshea90/LinkMeter, branch claude/runapp-native-tablet (from 1c55e17). Clone at /home/claude/linkmeter (lost on restart: re-clone).
+State: all code + tests done, tools/test.sh green, HANDOFF entry written. Next: closing tools/checkpoint.sh (release), check CI run + release, report to Tj.
+If CI build fails: read the log (gh api repos/tjshea90/LinkMeter/actions/runs?branch=claude/runapp-native-tablet), fix compile errors, push again.
+Not built: multi-touch/pinch, clipboard phone->tablet, Screen tab / RealScreen keyboard.
