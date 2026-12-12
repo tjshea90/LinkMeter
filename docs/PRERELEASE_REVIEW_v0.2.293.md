@@ -1,4 +1,4 @@
-# Pre-release review of round 42 (the Run app GUI round), guarding the next release (expected v0.2.293: run 292 builds the fixes without a release, run 293 is the closing release; `git diff 6ae42bb..HEAD`, 6ae42bb = v0.2.290, branch `claude/linkmeter-round42`)
+# Pre-release review of round 42 (the Run app GUI round), guarding the next release (released as v0.2.293: run 292 built the fixes green without a release, run 293 was the closing release, merged into main at 9e62a6d; `git diff 6ae42bb..HEAD`, 6ae42bb = v0.2.290, branch `claude/linkmeter-round42`)
 
 The release number is the CI run that publishes it; the `note:` commit after the closing save says which. Run 291 built the reviewed
 commit 11c9beb and FAILED to compile (R1 below), which the review had predicted.
