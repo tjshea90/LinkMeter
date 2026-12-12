@@ -200,6 +200,27 @@ final class RemoteField {
     }
 
     /**
+     * Round 43 (Tj: "the pop up tablet keyboard still hides the input ... in certain apps, like claude duet ... the prompt is at the very
+     * bottom of the screen"). pan() lifts only the cursor line above the keyboard; an app whose message box sits on the bottom edge of its
+     * screen (a chat's prompt) has the rest of the box, its buttons and the row under it below that line, and those stayed covered. A
+     * phone does not do that: its keyboard pushes the whole bottom bar up. So a place being typed in inside the bottom zone of the picture
+     * lifts the picture by the whole keyboard (its bottom edge then rests on the keyboard's top, as on the phone); anywhere else, pan().
+     */
+    static int panBottomAware(int focusBottom, int stageHeight, int keyboardHeight, int margin, int bottomZone) {
+        int p = pan(focusBottom, stageHeight, keyboardHeight, margin);
+        if (keyboardHeight > 0 && stageHeight > 0 && focusBottom >= stageHeight - Math.max(0, bottomZone)
+                && focusBottom <= stageHeight + keyboardHeight) {
+            p = Math.max(p, Math.min(keyboardHeight, stageHeight));
+        }
+        return p;
+    }
+
+    /** The bottom zone of panBottomAware: the last sixth of the picture's height (about a chat's prompt and its buttons). */
+    static int bottomZone(int stageHeight) {
+        return Math.max(0, stageHeight / 6);
+    }
+
+    /**
      * Round 39: the keyboard's height from the bottom inset Android gives a window that resizes for the keyboard (Android 10): the inset
      * now less the inset with no keyboard (a hidden bar can still leave a few pixels), when that is more than a bar could be.
      */

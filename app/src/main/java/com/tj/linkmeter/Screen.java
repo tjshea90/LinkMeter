@@ -1733,14 +1733,16 @@ final class Screen {
             return "{\"err\":\"No app is being shown on the tablet now.\"}"; // never display 0, the phone's own screen
         }
         String before = APP_SHOWN.get();
-        boolean[] seen = new boolean[1];
+        boolean[] seen = new boolean[2];
         String err = launchOnDisplay(c, pkg, d);
         if (err == null) {
             err = confirmOnDisplay(pkg, d, before, mine, seen);
         }
         if (err == null && APP_DISPLAY.get() == d) {
             // round 41 (pre-release R6a): only a switch seen on the display is the "before" of the next one; one taken as done is not known
-            APP_SHOWN.set(seen[0] ? pkg : "");
+            // round 43 (Mica C1): a switch overtaken by a newer one was opened (am start said so), so it is what the display most likely
+            // shows now: it is the newer switch's "before" (blank, the newer switch could never see its target hand off to another app)
+            APP_SHOWN.set(seen[0] || seen[1] ? pkg : "");
         }
         return err == null ? "{\"ok\":true}" : "{\"err\":" + org.json.JSONObject.quote(err) + "}";
     }
@@ -1811,6 +1813,9 @@ final class Screen {
         }
         HotspotJournal.note("switch: " + lastSwitch);
         onIt[0] = verdict == DisplayTop.CONFIRMED;
+        if (onIt.length > 1) {
+            onIt[1] = superseded;
+        }
         if (verdict == DisplayTop.FAIL_ELSEWHERE) {
             return "That app opened on the phone's own screen (it was already open there). Close it on the phone, then try again.";
         }

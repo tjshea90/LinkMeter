@@ -1,0 +1,467 @@
+$ shizuku, as this app sees it
+android sdk 37
+shizuku manager moe.shizuku.privileged.api: version 13.7.0-thedjchi, code 1361, above the official 13.6.0
+shizuku server: connected, api 13 patch 6, runs as shell (uid 2000), context u:r:shell:s0
+
+$ the last Wakes and Sleeps, oldest first
+16:47:22.393 Wake (Run app, pick 1): waited 0.0 s, done 3.1 s after it came; wake key done (737 ms); Unlocked.
+17:02:24.293 Wake (Run app, pick 3): waited 0.0 s, done 4.1 s after it came; wake key done (790 ms); Unlocked.
+17:10:06.869 Wake (tablet): waited 0.0 s, done 3.0 s after it came; wake key done (752 ms); Unlocked.
+17:12:48.003 Wake (tablet): waited 0.0 s, done 3.4 s after it came; wake key done (740 ms); Unlocked.
+17:15:20.400 Wake (tablet): waited 0.0 s, done 3.1 s after it came; wake key done (746 ms); Unlocked.
+17:22:58.306 Wake (tablet): waited 0.0 s, done 3.0 s after it came; wake key done (757 ms); Unlocked.
+
+$ the last built-in video's bitrate
+Smart bitrate on: 4000 kbit/s chosen, 4000 now, lowest 4000, 0 cuts, 0 raises, 0 keyframes asked for, 0 times back to the choice when the screen stopped
+Clean pictures: 10 clean pictures asked for when the screen settled after change (0 more for the bitrate), 12 keyframes sent
+Touch helper: 1 touches/keys refused or failed, the last: ERR refused: d on display 0
+Run app keyboard: Tablet keyboard on the phone: not running, not the phone's keyboard now; asked to show 0x, let go 0x, typed into a field 0x; tablets listening 0
+Run app switch: no switch since LinkMeter started
+Run app settings: Location is off.
+
+$ getprop ro.product.model; getprop ro.build.version.release; getprop ro.build.version.sdk; getprop ro.board.platform; getprop gsm.version.baseband
+SM-S156V
+17
+37
+mt6835
+S156VUDUDFZJD
+
+$ id
+uid=2000(shell) gid=2000(shell) groups=2000(shell),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:shell:s0
+
+$ cmd phone help 2>&1 | head -150
+Telephony Commands:
+  help
+    Print this help text.
+  ims
+    IMS Commands.
+  uce
+    RCS User Capability Exchange Commands.
+  emergency-number-test-mode
+    Emergency Number Test Mode Commands.
+  end-block-suppression
+    End Block Suppression command.
+  data
+    Data Test Mode Commands.
+  cc
+    Carrier Config Commands.
+  gba
+    GBA Commands.
+  src
+    RCS VoLTE Single Registration Config Commands.
+  restart-modem
+    Restart modem command.
+  unattended-reboot
+    Prepare for unattended reboot.
+  has-carrier-privileges [package]
+    Query carrier privilege status for a package. Prints true or false.
+  get-allowed-network-types-for-users
+    Get the Allowed Network Types.
+  set-allowed-network-types-for-users
+    Set the Allowed Network Types.
+  radio
+    Radio Commands.
+IMS Commands:
+  ims set-ims-service [-s SLOT_ID] [-u USER_ID] (-c | -d | -f) PACKAGE_NAME
+    Sets the ImsService defined in PACKAGE_NAME to to be the bound
+    ImsService. Options are:
+      -s: the slot ID that the ImsService should be bound for. If no option
+          is specified, it will choose the default voice SIM slot.
+      -u: the user ID that the ImsService should be bound on. If no option
+          is specified, the SYSTEM user ID will be preferred followed by the
+          current user ID if they are different
+      -c: Override the ImsService defined in the carrier configuration.
+      -d: Override the ImsService defined in the device overlay.
+      -f: Set the feature that this override if for, if no option is
+          specified, the new package name will be used for all features.
+  ims get-ims-service [-s SLOT_ID] [-c | -d]
+    Gets the package name of the currently defined ImsService.
+    Options are:
+      -s: The SIM slot ID for the registered ImsService. If no option
+          is specified, it will choose the default voice SIM slot.
+      -c: The ImsService defined as the carrier configured ImsService.
+      -d: The ImsService defined as the device default ImsService.
+      -f: The feature type that the query will be requested for. If none is
+          specified, the returned package name will correspond to MMTEL.
+  ims clear-ims-service-override [-s SLOT_ID]
+    Clear all carrier ImsService overrides. This does not work for device 
+    configuration overrides. Options are:
+      -s: The SIM slot ID for the registered ImsService. If no option
+          is specified, it will choose the default voice SIM slot.
+  ims enable [-s SLOT_ID]
+    enables IMS for the SIM slot specified, or for the default voice SIM slot
+    if none is specified.
+  ims disable [-s SLOT_ID]
+    disables IMS for the SIM slot specified, or for the default voice SIM
+    slot if none is specified.
+  ims conference-event-package [enable/disable]
+    enables or disables handling or network conference event package data.
+User Capability Exchange Commands:
+  uce get-eab-contact [PHONE_NUMBER]
+    Get the EAB contacts from the EAB database.
+    Options are:
+      PHONE_NUMBER: The phone numbers to be removed from the EAB databases
+    Expected output format :
+      [PHONE_NUMBER],[RAW_CONTACT_ID],[CONTACT_ID],[DATA_ID]
+  uce remove-eab-contact [-s SLOT_ID] [PHONE_NUMBER]
+    Remove the EAB contacts from the EAB database.
+    Options are:
+      -s: The SIM slot ID to read carrier config value for. If no option
+          is specified, it will choose the default voice SIM slot.
+      PHONE_NUMBER: The phone numbers to be removed from the EAB databases
+  uce get-device-enabled
+    Get the config to check whether the device supports RCS UCE or not.
+  uce set-device-enabled true|false
+    Set the device config for RCS User Capability Exchange to the value.
+    The value could be true, false.
+  uce override-published-caps [-s SLOT_ID] add|remove|clear [CAPABILITIES]
+    Override the existing SIP PUBLISH with different capabilities.
+    Options are:
+      -s: The SIM slot ID to read carrier config value for. If no option
+          is specified, it will choose the default voice SIM slot.
+      add [CAPABILITY]: add a new capability
+      remove [CAPABILITY]: remove a capability
+      clear: clear all capability overrides
+      CAPABILITY: ":" separated list of capabilities.
+          Valid options are: [mmtel(_vt), chat_v1, chat_v2, ft, ft_sms,
+          geo_push, geo_push_sms, call_comp, call_post, map, sketch, chatbot,
+          chatbot_sa, chatbot_role] as well as full length
+          featureTag="featureValue" feature tags that are not defined here.
+  uce get-last-publish-pidf [-s SLOT_ID]
+    Get the PIDF XML included in the last SIP PUBLISH, or "none" if no 
+    PUBLISH is active
+  uce remove-request-disallowed-status [-s SLOT_ID]
+    Remove the UCE is disallowed to execute UCE requests status
+  uce set-capabilities-request-timeout [-s SLOT_ID] [REQUEST_TIMEOUT_MS]
+    Set the timeout for contact capabilities request.
+Emergency Number Test Mode Commands:
+  emergency-number-test-mode 
+    Add(-a), Clear(-c), Print (-p) or Remove(-r) the emergency number list in the test mode
+      -a <emergency number address>: add an emergency number address for the test mode, only allows '0'-'9', '*', '#' or '+'.
+      -c: clear the emergency number list in the test mode.
+      -r <emergency number address>: remove an existing emergency number address added by the test mode, only allows '0'-'9', '*', '#' or '+'.
+      -p: get the full emergency number list in the test mode.
+End Block Suppression command:
+  end-block-suppression: disable suppressing blocking by contact
+                         with emergency services.
+Mobile Data Test Mode Commands:
+  data enable: enable mobile data connectivity
+  data disable: disable mobile data connectivity
+Carrier Config Commands:
+  cc get-value [-s SLOT_ID] [KEY]
+    Print carrier config values.
+    Options are:
+      -s: The SIM slot ID to read carrier config value for. If no option
+          is specified, it will choose the default voice SIM slot.
+    KEY: The key to the carrier config value to print. All values are printed
+         if KEY is not specified.
+  cc set-value [-s SLOT_ID] [-p] KEY [NEW_VALUE]
+    Set carrier config KEY to NEW_VALUE.
+    Options are:
+      -s: The SIM slot ID to set carrier config value for. If no option
+          is specified, it will choose the default voice SIM slot.
+      -p: Value will be stored persistent
+    NEW_VALUE specifies the new value for carrier config KEY. Null will be
+      used if NEW_VALUE is not set. Strings should be encapsulated with
+      quotation marks. Spaces needs to be escaped. Example: "Hello\ World"
+      Separate items in arrays with space . Example: "item1" "item2"
+  cc set-values-from-xml [-s SLOT_ID] [-p] < XML_FILE_PATH
+    Set carrier config based on the contents of the XML_FILE. File must be
+    provided through standard input and follow CarrierConfig XML format.
+    Example: packages/apps/CarrierConfig/assets/*.xml
+    Options are:
+      -s: The SIM slot ID to set carrier config value for. If no option
+          is specified, it will choose the default voice SIM slot.
+      -p: Value will be stored persistent
+  cc clear-values [-s SLOT_ID]
+    Clear all carrier override values that has previously been set
+    with set-value or set-values-from-xml
+    Options are:
+      -s: The SIM slot ID to clear carrier config values for. If no option
+          is specified, it will choose the default voice SIM slot.
+Gba Commands:
+
+$ cmd phone get-allowed-network-types-for-users 2>&1
+GPRS|EDGE|LTE|GSM|TD_SCDMA|LTE_CA|NR
+
+$ settings get global preferred_network_mode
+26
+
+$ cmd connectivity airplane-mode 2>&1
+disabled
+
+$ cmd wifi help 2>&1 | grep -iE 'softap|tether' | head -10
+get-softap-supported-features
+    Gets softap supported features. Will print 'wifi_softap_acs_supported'
+    and/or 'wifi_softap_wpa3_sae_supported',
+    and/or 'wifi_softap_bridged_ap_supported',
+    and/or 'wifi_softap_bridged_ap_with_sta_supported',
+    and/or 'wifi_softap_mlo_supported',
+
+$ cmd phone set-allowed-network-types-for-users 2>&1 | head -20
+set-allowed-network-types-for-users No NETWORK_TYPES_BITMASK
+
+$ cmd phone radio help 2>&1 | head -40
+
+
+$ dumpsys telephony.registry 2>&1 | grep -iE 'mServiceState|mSignalStrength|mDataConnectionState|mDataNetworkType' | cut -c1-500 | head -8
+mServiceState={mVoiceRegState=0(IN_SERVICE), mDataRegState=0(IN_SERVICE), mChannelNumber=66611, duplexMode()=1, mCellBandwidths=[15000], mOperatorAlphaLong=Verizon , mOperatorAlphaShort=Verizon , isManualNetworkSelection=false(automatic), getRilVoiceRadioTechnology=14(LTE), getRilDataRadioTechnology=14(LTE), mCssIndicator=unsupported, NonCellular=false, Snap=0, PsOnly=true, OptRadioTech=3, MsimSubmode=0, IsVoiceCallAvailable=true, mIsEmergencyOnly=false, isUsingCarrierAggregation=false, mArf
+    mSignalStrength=SignalStrength:{mCdma=Invalid,mGsm=Invalid,mWcdma=Invalid,mTdscdma=Invalid,mLte=CellSignalStrengthLte: rssi=-105 rsrp=-112 rsrq=-10 rssnr=12 cqiTableIndex=2147483647 cqi=6 ta=2147483647 level=1 parametersUseForLevel=0,mNr=CellSignalStrengthNr:{ csiRsrp = 2147483647 csiRsrq = 2147483647 csiCqiTableIndex = 2 csiCqiReport = [0, 2147483647, 2147483647, 2147483647, 2147483647, 2147483647, 2147483647, 2147483647, 2147483647, 2147483647, 2147483647, 2147483647, 2147483647, 214748364
+    mDataConnectionState=2
+
+$ dumpsys telephony.registry 2>&1 | grep -i 'mCellInfo' | cut -c1-3000 | head -3
+mCellInfo=[CellInfoLte:{mRegistered=YES mTimeStamp=256072409575232ns mCellConnectionStatus=1 CellIdentityLte:{ mCi=[****] mPci=[****] mTac=[****] mEarfcn=[****] mBands=[66] mBandwidth=2147483647 mMcc=311 mMnc=480 mAlphaLong=Verizon  mAlphaShort=VzW mAdditionalPlmns={} mCsgInfo=null} CellSignalStrengthLte: rssi=-103 rsrp=-114 rsrq=-10 rssnr=7 cqiTableIndex=2147483647 cqi=6 ta=0 level=1 parametersUseForLevel=0 android.telephony.CellConfigLte :{ isEndcAvailable = false }}, CellInfoLte:{mRegistered=NO mTimeStamp=256072409575232ns mCellConnectionStatus=2 CellIdentityLte:{ mCi=[****] mPci=[****] mTac=[****] mEarfcn=[****] mBands=[1] mBandwidth=2147483647 mMcc=null mMnc=null mAlphaLong= mAlphaShort= mAdditionalPlmns={} mCsgInfo=null} CellSignalStrengthLte: rssi=2147483647 rsrp=2147483647 rsrq=-6 rssnr=0 cqiTableIndex=2147483647 cqi=2147483647 ta=0 level=0 parametersUseForLevel=0 android.telephony.CellConfigLte :{ isEndcAvailable = false }}, CellInfoNr:{ mRegistered=NO mTimeStamp=256072409575232ns mCellConnectionStatus=1 CellIdentityNr:{ mPci = [****] mTac = [****] mNrArfcn = [****] mBands = [77] mMcc = 000 mMnc = 00 mNci = [****] mAlphaLong = 00000 mAlphaShort = 00000 mAdditionalPlmns = {} } CellSignalStrengthNr:{ csiRsrp = 2147483647 csiRsrq = 2147483647 csiCqiTableIndex = 2147483647 csiCqiReport = [10] ssRsrp = -107 ssRsrq = -11 ssSinr = 17 level = 1 parametersUseForLevel = 0 timingAdvance = 2147483647 } }, CellInfoNr:{ mRegistered=NO mTimeStamp=256072409575232ns mCellConnectionStatus=2 CellIdentityNr:{ mPci = [****] mTac = [****] mNrArfcn = [****] mBands = [2] mMcc = null mMnc = null mNci = [****] mAlphaLong =  mAlphaShort =  mAdditionalPlmns = {} } CellSignalStrengthNr:{ csiRsrp = 2147483647 csiRsrq = 2147483647 csiCqiTableIndex = 2147483647 csiCqiReport = [] ssRsrp = -110 ssRsrq = -11 ssSinr = 13 level = 1 parametersUseForLevel = 0 timingAdvance = 2147483647 } }]
+
+$ dumpsys telephony.registry 2>&1 | grep -E 'mPhysicalChannelConfigs|mTelephonyDisplayInfo' | cut -c1-2500 | head -4
+mTelephonyDisplayInfo=TelephonyDisplayInfo {network=LTE, overrideNetwork=NR_ADVANCED, isRoaming=false, isNtn=false, isSatelliteConstrainedData=false}
+    mPhysicalChannelConfigs=[{mConnectionStatus=PrimaryServing,mCellBandwidthDownlinkKhz=15000,mCellBandwidthUplinkKhz=15000,mNetworkType=LTE,mFrequencyRange=MID,mDownlinkChannelNumber=66,mUplinkChannelNumber=66,mContextIds=[-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 1, 3],mPhysicalCellId=406,mBand=66,mDownlinkFrequency=-1,mUplinkFrequency=-1}, {mConnectionStatus=SecondaryServing,mCellBandwidthDownlinkKhz=60000,mCellBandwidthUplinkKhz=60000,mNetworkType=NR,mFrequencyRange=HIGH,mDownlinkChannelNumber=77,mUplinkChannelNumber=77,mContextIds=[-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 1, 3],mPhysicalCellId=406,mBand=77,mDownlinkFrequency=385,mUplinkFrequency=385}, {mConnectionStatus=SecondaryServing,mCellBandwidthDownlinkKhz=10000,mCellBandwidthUplinkKhz=5000,mNetworkType=NR,mFrequencyRange=MID,mDownlinkChannelNumber=2,mUplinkChannelNumber=2,mContextIds=[-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 1, 3],mPhysicalCellId=406,mBand=2,mDownlinkFrequency=10,mUplinkFrequency=10}]
+
+$ getprop 2>&1 | grep -iE 'ril|radio|telephony|mtk' | grep -viE 'imei|imsi|iccid|serial|msisdn|number' | head -40
+[Build.BRAND]: [MTK]
+[cache_key.telephony.phone_account_to_subid]: [-5589482007116107648]
+[cache_key.telephony.subscription_manager_service]: [-5589482007116107748]
+[dalvik.vm.mtk-stack-trace-file]: [/data/anr/mtk_traces.txt]
+[debug.mtk_tflite.target_nnapi]: [29]
+[gsm.version.ril-impl]: [Samsung RIL Preload]
+[init.svc.mtk_storageproxyd]: [running]
+[init.svc.ril-daemon]: [running]
+[persist.log.tag.IMSRILRequest]: [I]
+[persist.log.tag.IMS_RILA]: [I]
+[persist.log.tag.MTKSST]: [D]
+[persist.log.tag.MTK_APPList]: [I]
+[persist.log.tag.MtkAdnRecord]: [I]
+[persist.log.tag.MtkCsimFH]: [I]
+[persist.log.tag.MtkEmbmsAdaptor]: [I]
+[persist.log.tag.MtkFactory]: [I]
+[persist.log.tag.MtkGsmCdmaConn]: [I]
+[persist.log.tag.MtkIccCardProxy]: [I]
+[persist.log.tag.MtkIccPHBIM]: [I]
+[persist.log.tag.MtkIccProvider]: [I]
+[persist.log.tag.MtkIccSmsInterfaceManager]: [I]
+[persist.log.tag.MtkImsManager]: [I]
+[persist.log.tag.MtkImsService]: [I]
+[persist.log.tag.MtkIsimFH]: [I]
+[persist.log.tag.MtkPhoneNotifr]: [I]
+[persist.log.tag.MtkPhoneSwitcher]: [D]
+[persist.log.tag.MtkRecordLoader]: [I]
+[persist.log.tag.MtkRuimFH]: [I]
+[persist.log.tag.MtkSIMFH]: [I]
+[persist.log.tag.MtkSIMRecords]: [I]
+[persist.log.tag.MtkSmsCbHeader]: [I]
+[persist.log.tag.MtkSmsManager]: [I]
+[persist.log.tag.MtkSmsMessage]: [I]
+[persist.log.tag.MtkSpnOverride]: [I]
+[persist.log.tag.MtkSubCtrl]: [I]
+[persist.log.tag.MtkTelephonyManagerEx]: [I]
+[persist.log.tag.MtkUiccCard]: [I]
+[persist.log.tag.MtkUiccCardApp]: [I]
+[persist.log.tag.MtkUiccCtrl]: [I]
+[persist.log.tag.MtkUsimFH]: [I]
+
+$ settings get secure doze_always_on; settings get system aod_mode; settings get system screen_off_timeout
+0
+0
+15000
+
+$ settings get global low_power; settings get global low_power_sticky; settings get system psm_switch; dumpsys power 2>&1 | grep -iE 'mBatterySaver|PowerSaveMode|low.?power' | head -12
+1
+1
+null
+  mLowPowerStandbyActive=false
+  mBatterySaverStickyBehaviourDisabled=false
+  mBatterySaverTurnedOffNotificationEnabled=true
+Low Power Standby Controller:
+
+$ settings list system 2>&1 | grep -iE 'psm|power_sav|powersav|5g|cpu_limit|ultra_power|max_power' | head -20; settings list global 2>&1 | grep -iE 'psm|power_sav|powersav|low_power|5g|ultra_power|max_power' | head -20
+Phenotype_flags=activity_starts_logging_enabled:alarm_manager_constants:alarm_manager_dummy_flags:always_on_display_constants:anomaly_config:anomaly_config_version:anomaly_detection_constants:app_idle_constants:app_standby_enabled:backup_agent_timeout_parameters:battery_stats_constants:battery_tip_constants:binder_calls_stats:ble_scan_balanced_interval_ms:ble_scan_balanced_window_ms:ble_scan_low_power_interval_ms:ble_scan_low_power_window_ms:blocking_helper_dismiss_to_view_ratio:blocking_helper_streak_limit:emergency_call_codes_data:emergency_gesture_power_button_cooldown_period_ms:gnss_satellite_blocklist:hybrid_sysui_battery_warning_flags:job_scheduler_constants:job_scheduler_quota_controller_constants:job_scheduler_time_controller_constants:location_background_throttle_interval_ms:location_ignore_settings_package_whitelist:network_watchlist_enabled:night_display_forced_auto_mode_available:notification_snooze_options:phenotype_test_setting:settings_use_external_provider_api:settings_use_psd_api:smart_replies_in_notifications_flags:sqlite_compatibility_wal_flags:sys_uidcpupower:text_classifier_constants:zram_enabled
+ble_scan_low_power_interval_ms=1400
+ble_scan_low_power_window_ms=140
+default_device_name=Galaxy A15 5G
+low_power=1
+low_power_back_data_off=1
+low_power_sticky=1
+psm_5G_mode=0,1
+psm_network_power_saving=0,0
+psm_network_power_saving_power_mode_state=0
+psm_refresh_rate_cover_tag=0
+psm_refresh_rate_tag=1
+psm_refresh_rate_tag_power_mode_state=0
+sem_low_power_brightness_limit=1
+sem_power_saving_adjust_brightness_disabled=0
+sem_power_saving_adjust_brightness_factor=1.0
+sem_psm_last_user_id=0
+wifi_power_save=120
+
+$ cat /sys/class/power_supply/battery/current_now 2>&1; dumpsys battery 2>&1 | head -30
+cat: /sys/class/power_supply/battery/current_now: Permission denied
+Current Battery Service state:
+  AC powered: false
+  USB powered: false
+  Wireless powered: false
+  Dock powered: false
+  Max charging current: 0
+ Time when the latest updated value of the Max charging current was sent via battery changed broadcast: 0
+  Max charging voltage: 0
+  Charge counter: 786000
+  status: 3
+  health: 2
+  present: true
+  level: 40
+  scale: 100
+  voltage: 3729
+ Time when the latest updated value of the voltage was sent via battery changed broadcast: 0
+ The last voltage value sent via the battery changed broadcast: 3737
+  temperature: 234
+  technology: Li-ion
+  Charging state: 0
+  Charging policy: 0
+  Capacity level: 3
+  batteryMiscEvent: 65536
+  batteryCurrentEvent: 1073741824
+  mSecPlugTypeSummary: 0
+  LED Charging: true
+  LED Low Battery: true
+  current now: -312
+  charge counter: 786000
+  Adaptive Fast Charging Settings: true
+
+$ getprop ro.build.version.sdk_full; getprop ro.build.version.security_patch
+37.0
+2026-10-05
+
+$ svc bluetooth 2>&1 | head -6; cmd bluetooth_manager help 2>&1 | head -12
+Control the Bluetooth manager
+
+usage: svc bluetooth [enable|disable]
+         Turn Bluetooth on or off.
+
+Unknown command: help
+Bluetooth Manager Commands:
+  help or -h
+    Print this help text.
+  enable
+    Enable Bluetooth on this device.
+  disable
+    Disable Bluetooth on this device.
+  enableBle
+    Call enableBle to activate ble only mode on this device.
+  disableBle
+    undo the call to enableBle.
+
+$ settings get global bluetooth_on; settings get global airplane_mode_radios; settings get global airplane_mode_toggleable_radios
+1
+cell,bluetooth,uwb,wifi,wimax
+bluetooth,wifi
+
+$ am memory-limiter status 2>&1 | head -12
+Memory limiter
+  disabled
+
+$ dumpsys power 2>&1 | grep -A12 'Wake Locks:' | cut -c1-220 | head -16
+Wake Locks: size=2
+  SCREEN_BRIGHT_WAKE_LOCK           'WindowManager/displayId:0' ON_AFTER_RELEASE ACQ=-1m2s355ms (uid=1000 isFrozen=false isAttributedUidCached=false pid=1819 ws=WorkSource{10242 com.google.android.googlequicksearchbox} p
+  PARTIAL_WAKE_LOCK                 'LinkMeter:fastwifi' ACQ=-53s274ms (uid=10296 isFrozen=false isAttributedUidCached=false pid=32166 powerGroupId=0 displayId=0 lock=335fee4)
+
+Suspend Blockers: size=5
+  PowerManagerService.Booting: ref count=0 []
+  PowerManagerService.WakeLocks: ref count=1 [unknown: (12-12 17:23:58.779)]
+  PowerManagerService.Display: ref count=2 [display state on: (12-12 17:22:58.510), holding display: (12-12 17:22:58.435)]
+  PowerManagerService.Broadcasts: ref count=0 []
+  PowerManagerService.WirelessChargerDetector: ref count=0 []
+
+Display Power: com.android.server.power.PowerManagerService$3@2c4caa8
+
+$ dumpsys batterystats --charged com.tj.linkmeter 2>&1 | grep -iE 'estimated power|wake ?lock|foreground|cpu|mobile radio|wifi|bluetooth|screen' | cut -c1-200 | head -40
+#9: +4m0s405ms to 49 (screen-on, power-save-on, device-idle-off)
+  #11: +4m30s427ms to 51 (screen-on, power-save-on, device-idle-off)
+  #13: +9m31s126ms to 53 (screen-off, power-save-on)
+  #22: +9m31s32ms to 62 (screen-on, power-save-on, device-idle-off)
+  #26: +22m17s933ms to 66 (screen-off, power-save-on, device-idle-on)
+  #27: +17m12s828ms to 67 (screen-off, power-save-on, device-idle-on)
+  #28: +1h11m53s599ms to 68 (screen-off, power-save-on, device-idle-on)
+  #29: +27m58s164ms to 69 (screen-off, power-save-on, device-idle-on)
+  #30: +3h4m58s525ms to 70 (screen-off, power-save-on, device-idle-on)
+  #31: +3h52m47s800ms to 71 (screen-off, power-save-on, device-idle-on)
+  #32: +12m35s792ms to 72 (screen-off, power-save-on, device-idle-on)
+  #33: +13m38s432ms to 73 (screen-off, power-save-on, device-idle-on)
+  #34: +13m59s616ms to 74 (screen-off, power-save-on, device-idle-on)
+  #36: +6m30s694ms to 76 (screen-on, power-save-on, device-idle-off)
+  #37: +6m30s689ms to 77 (screen-on, power-save-on, device-idle-off)
+  #38: +6m30s713ms to 78 (screen-on, power-save-on, device-idle-off)
+  #39: +6m30s689ms to 79 (screen-on, power-save-on, device-idle-off)
+  #40: +6m30s687ms to 80 (screen-on, power-save-on, device-idle-off)
+  #41: +7m0s724ms to 81 (screen-on, power-save-on, device-idle-off)
+  #42: +6m0s612ms to 82 (screen-on, power-save-on)
+  #44: +15m31s910ms to 84 (screen-off, power-save-on, device-idle-on)
+  #45: +15m31s868ms to 85 (screen-off, power-save-on, device-idle-on)
+  #46: +14m1s627ms to 86 (screen-off, power-save-on, device-idle-on)
+  #47: +17m32s124ms to 87 (screen-off, power-save-on, device-idle-on)
+  #50: +28m6s789ms to 90 (screen-off, power-save-off, device-idle-off)
+  Estimated screen off time: 1d 22h 51m 18s 900ms 
+  Estimated screen off device idle time: 3d 12h 36m 57s 0ms 
+  Estimated screen on power save time: 10h 36m 6s 700ms 
+  Time on battery screen off: 14h 39m 20s 337ms (80.2%) realtime, 5h 52m 7s 641ms (32.1%) uptime
+  Time on battery screen doze: 0ms (0.0%)
+  Screen off discharge: 511 mAh
+  Screen doze discharge: 0 mAh
+  Screen on discharge: 511 mAh
+  Screen on: 3h 36m 32s 501ms (19.8%) 37x, Interactive: 3h 36m 26s 126ms (19.7%)
+  Screen brightnesses:
+  Screen refresh rate:
+  Total full wakelock time: 3h 2m 35s 419ms
+  Total partial wakelock time: 5h 38m 11s 772ms
+  Total WiFi Multicast wakelock Count: 0
+  Total WiFi Multicast wakelock time: 18h 15m 52s 838ms
+
+$ dumpsys deviceidle whitelist 2>&1 | grep com.tj.linkmeter | head -3; am get-standby-bucket com.tj.linkmeter 2>&1; cmd appops get com.tj.linkmeter RUN_ANY_IN_BACKGROUND 2>&1 | head -3
+user,com.tj.linkmeter,10296
+5
+RUN_ANY_IN_BACKGROUND: allow
+
+$ dumpsys package moe.shizuku.privileged.api 2>&1 | grep -E 'versionName|versionCode|lastUpdateTime|installerPackageName' | head -6
+versionCode=1361 minSdk=24 targetSdk=37
+    versionName=13.7.0-thedjchi
+    lastUpdateTime=2026-12-09 14:31:21
+    installerPackageName=com.google.android.packageinstaller
+
+$ pm list packages 2>&1 | head -3; cmd package list packages -U 2>&1 | head -3
+package:com.sec.android.RilServiceModeApp
+package:com.android.contactspicker
+package:com.samsung.oda.service
+package:com.sec.android.RilServiceModeApp uid:1001
+package:com.android.contactspicker uid:10326
+package:com.samsung.oda.service uid:1000
+
+$ ps -A -o USER,PID,ARGS 2>&1 | grep -E 'shizuku|rikka' | grep -v grep | cut -c1-200 | head -5
+shell        17601 shizuku_server
+
+$ dumpsys display 2>&1 | grep -E 'DisplayDeviceInfo|mDisplayId=' | cut -c1-400 | head -20
+DisplayDeviceInfo{"Built-in Screen": uniqueId="local:4627039422300187648", 1080 x 2340, modeId 1, renderFrameRate 90.0, hasArrSupport false, frameRateCategoryRate FrameRateCategoryRate {normal=60.0, high=90.0}, supportedRefreshRates [90.0, 60.0], defaultModeId 1, userPreferredModeId -1, supportedModes [{id=1, parentModeId=-1, sfModeId=0, flags=, width=1080, height=2340, fps=90.0, vsync=90.0, alt
+    mDisplayId=0
+  mDisplayId=0
+  mDisplayId=0
+  mDisplayId=: 0
+  mDisplayId= 0
+  mDisplayId=0
+  mDisplayId=0
+  mDisplayId=0
+  mDisplayId=0
+  mDisplayId=0
+
+$ settings get global development_settings_enabled; settings get global adb_enabled; settings get global adb_wifi_enabled; settings get secure mock_location 2>&1; settings get secure location_mode
+1
+1
+0
+0
+0
+
+$ dumpsys activity activities 2>&1 | grep -E 'topResumedActivity|ResumedActivity|Display #|mDisplayId|Task display' | cut -c1-260 | head -30
+Display #0 (activities from top to bottom):
+    topResumedActivity=ActivityRecord{18478549 u0 com.google.android.googlequicksearchbox/com.google.android.apps.search.assistant.surfaces.voice.robin.main.MainActivity t187}
+  ResumedActivity: ActivityRecord{18478549 u0 com.google.android.googlequicksearchbox/com.google.android.apps.search.assistant.surfaces.voice.robin.main.MainActivity t187}
+  Display: mDisplayId=0 (organized)
+  Task display areas in top down Z order:
+
+$ the battery current as the app reads it (BatteryManager)
+raw -451, charging false, read as -451 mA (the number looks like milliamps)
+

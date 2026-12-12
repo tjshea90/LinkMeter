@@ -1167,12 +1167,14 @@ final class AppStream {
         if (kb > 0 && (typingOn || fieldWanted)) {
             int focusBottom = -1;
             if (caret != null && appH > 0) {
-                focusBottom = RemoteField.toView(caret[2], vid.getTop(), vid.getHeight(), appH);
+                // round 43: the cursor line and the rest of its box under it (a box's padding, a second line), not the line alone
+                focusBottom = RemoteField.toView(caret[2], vid.getTop(), vid.getHeight(), appH) + Ui.dp(act, 12);
             } else if (lastTapY >= 0) {
                 focusBottom = lastTapY + Ui.dp(act, 24); // the rest of a field that was tapped in its middle
             }
             if (focusBottom >= 0) {
-                pan = RemoteField.pan(focusBottom, stage.getHeight(), kb, Ui.dp(act, 16));
+                // round 43 (Tj, Claude Duet): a box at the bottom edge of the app goes up with the whole keyboard, as on the phone
+                pan = RemoteField.panBottomAware(focusBottom, sh, kb, Ui.dp(act, 16), RemoteField.bottomZone(sh));
             }
         }
         if (Math.round(-stage.getTranslationY()) != pan) {

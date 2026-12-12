@@ -127,6 +127,14 @@ public final class RemoteFieldTest {
         check(604 - (600 * 2 / 5) > 600 - 300, "(the round-38 cap with the 2/5 guess left it under the keyboard)");
         check(RemoteField.pan(-300, 1200, 500, 40) == 0, "above the picture: no move");
         check(RemoteField.pan(500, 0, 500, 40) == 0, "no stage yet: no move");
+        // round 43: a box at the bottom edge (a chat's prompt) goes up by the whole keyboard; one higher up only as far as needed
+        check(RemoteField.panBottomAware(1100, 1200, 500, 40, RemoteField.bottomZone(1200)) == 500, "prompt at the bottom: the whole keyboard");
+        check(RemoteField.panBottomAware(1200, 1200, 500, 40, 200) == 540, "flush with the edge: never less than pan()");
+        check(RemoteField.panBottomAware(900, 1200, 500, 40, 200) == RemoteField.pan(900, 1200, 500, 40), "mid screen: as before");
+        check(RemoteField.panBottomAware(500, 1200, 500, 40, 200) == 0, "above the keyboard: no move");
+        check(RemoteField.panBottomAware(1100, 1200, 0, 40, 200) == 0, "no keyboard: no move");
+        check(RemoteField.panBottomAware(5000, 1200, 500, 40, 200) == 540, "a wild cursor: as pan()");
+        check(RemoteField.panBottomAware(560, 600, 330, 16, RemoteField.bottomZone(600)) == 330, "sideways prompt: the whole keyboard");
         // after the move the field's bottom + margin is at or above the keyboard's top (or the move is the whole keyboard)
         for (int stage = 400; stage <= 2400; stage += 200) {
             for (int kb = 100; kb < stage; kb += 150) {
