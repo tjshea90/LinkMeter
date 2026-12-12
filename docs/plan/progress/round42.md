@@ -20,3 +20,7 @@ Drawer (AppDrawer + pure DrawerModel) in-window, icons via phone GET /screen/app
 first pick uses the drawer too; Recents opens drawer; "Open from the tablet" row with x per app + Close others; Last app panel button;
 panel 2 columns when sideways (PanelFit pure); labels shorter; real-mode labels "Phone home"; edge band 15-85% height, hold 160 ms, handle brighter.
 Local type check: /tmp/lmc/compile.sh (javac vs Robolectric android-all-14 jar in /home/user/sdk; only Shizuku files error = baseline 16).
+## Progress
+- d48d65e wip part 1 (pure pieces + handoff file, after Tj's stop; Tj then took the stop back).
+- 22a564f wip part 2: phone appicon, Thumbs.bytes, AppDrawer, AppStream wiring, Last app, panel columns, labels, edge band.
+- Next: NO_RELEASE save (CI build), pre-release review (one fresh Agent), fix, release, report.
