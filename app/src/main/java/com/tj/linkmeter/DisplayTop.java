@@ -52,6 +52,11 @@ final class DisplayTop {
             if (display < 0 || !line.contains("ResumedActivity")) {
                 continue;
             }
+            // round 40 (pre-release R5): "topResumedActivity=" is a global line printed after the last display's section: it names the
+            // focused display's top, not the display listed above it. Only per-display lines count.
+            if (line.trim().startsWith("topResumedActivity")) {
+                continue;
+            }
             Matcher r = RECORD.matcher(line);
             if (r.find()) {
                 Set<String> s = m.get(display);

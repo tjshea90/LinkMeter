@@ -997,6 +997,7 @@ final class AppStream {
             if (orient != insetOrient) {
                 insetOrient = orient; // round 40 (Gemini B1): the tablet turned; the bars' inset of the old way round no longer holds
                 restingInset = -1;
+                insetsWork = false; // pre-release R7: the new baseline may hold an open keyboard: its 0 is not believed until one is seen
             }
             if (restingInset < 0 || bottom < restingInset) {
                 restingInset = bottom; // the smallest seen is the inset with no keyboard
@@ -1232,6 +1233,8 @@ final class AppStream {
 
     /** Counts the switches asked for (Home, Recents), so an older answer arriving after a newer request is dropped. UI thread only. */
     private int switchGen;
+    /** The newest switch the phone said it opened (round 40, R6). UI thread only. */
+    private int okGen;
 
     /** Opens that app on the display shown now; an app that must stay on the phone's own screen gets its own full-screen view instead. */
     private void switchTo(final String newPkg, final String newLabel) {
@@ -1251,14 +1254,23 @@ final class AppStream {
         say("Opening " + newLabel + "…");
         final int gen = ++switchGen; // round 40 (Mica A1): two quick switches: only the newest one's answer counts
         Call.runOverHotspot(act, "POST", "/screen/launch?app=" + newPkg, 20000, (ok, text, json) -> {
-            if (!open || gen != switchGen) {
+            if (!open) {
                 return;
             }
-            if (ok && json != null && json.optBoolean("ok")) {
+            boolean opened = ok && json != null && json.optBoolean("ok");
+            if (opened && gen > okGen) {
+                // pre-release R6: the phone runs switches in the order they came, so the newest one that opened is what the display
+                // shows, even when a newer one then failed: that is the app a reconnect asks for and Close closes
+                okGen = gen;
                 held.clear(); // round 40 (Mica A4): a touch or key held for the app before must not land in this one
-                pkg = newPkg; // a reconnect now asks for this app, Close closes this one
+                pkg = newPkg;
                 label = newLabel;
                 RECENT.shown(newPkg, newLabel);
+            }
+            if (gen != switchGen) {
+                return; // an older switch: its words are not shown over the newer one's
+            }
+            if (opened) {
                 unsay();
             } else {
                 unsay();

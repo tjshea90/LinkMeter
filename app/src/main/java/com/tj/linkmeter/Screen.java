@@ -151,13 +151,15 @@ final class Screen {
                     }
                     DARK_STARTED.set(Boolean.FALSE);
                     SESSION_BEGUN.set(Boolean.FALSE);
+                    SESSION_GEN.set(-1);
                     try {
                         video(c, r, out, pm);
                     } finally {
                         AppDark.stop(c, DARK_STARTED.get());
                         DARK_STARTED.set(Boolean.FALSE);
-                        AppSession.end(c, SESSION_BEGUN.get());
+                        AppSession.end(c, SESSION_BEGUN.get(), SESSION_GEN.get());
                         SESSION_BEGUN.set(Boolean.FALSE);
+                        SESSION_GEN.set(-1);
                         StreamGuard.release(screenLock);
                         StreamGuard.close(r.sock);
                         OPEN.decrementAndGet();
@@ -861,7 +863,7 @@ final class Screen {
             LIVE_MINE.set(me);
             LiveApp old = LIVE_APP.getAndSet(me);
             if (old != null) {
-                old.endAndWait(5000);
+                old.endAndWait(10000); // round 40 (pre-release R1): the old one now leaves after at most one start step
             }
         }
         if (!appMode && !onScreen && !pm.isInteractive()) {
@@ -879,6 +881,9 @@ final class Screen {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
+            if (gone.get()) {
+                return; // round 40 (pre-release R1): a newer app request ended this one while it was starting: nothing more is opened
+            }
             // ?dens=1: the phone's own density is set to the app display's (?dpi) so the app's text is the right size; ?loc=1: location on.
             // Both are put back by AppSession.end (called by serve() when this video ends). An app on the phone's own screen gets only ?loc.
             boolean dens = appMode && "1".equals(r.q("dens"));
@@ -894,6 +899,7 @@ final class Screen {
                 // Switching to it from an app on a display of its own used to start it inside the 5 s before that app's density, text size,
                 // keyboard and animations were put back. They are put back NOW, before it opens (the location only when this app does not
                 // ask for it: then it stays on, and its own end puts it back).
+                AppDark.restore(c); // round 40 (pre-release R4): the black screen and a switched-off panel go first, not 5 s later
                 String back = AppSession.restoreBeforeRealScreen(c, loc);
                 if (!back.isEmpty()) {
                     HotspotJournal.note("before an app on the phone's own screen: " + back);
@@ -902,12 +908,19 @@ final class Screen {
             if (dens || loc || fs > 0 || kb || mo > 0) {
                 SESSION_BEGUN.set(Boolean.TRUE);
                 AppSession.begin(c, dens ? (int) Math.max(120, Math.min(640, r.qLong("dpi", 320))) : 0, loc, fs, kb, mo);
+                SESSION_GEN.set(AppSession.beganGeneration()); // pre-release R3: a reset after this begin makes this end count for nothing
+            }
+            if (gone.get()) {
+                return; // ended meanwhile (R1): serve() puts the settings back as for any ending request
             }
         }
         if (onScreen) {
             // The tablet stopped its own video of the phone's screen a moment ago (it may have been the built-in engine, whose mirror display
             // goes with its helper): let that helper end before the app opens, so no display of ours is there while the app starts.
             BuiltInVideo.awaitNone(4000);
+            if (gone.get()) {
+                return; // ended meanwhile (R1): the app is not opened
+            }
             String openErr = showOnScreen(c, launch);
             if (openErr != null) {
                 Http.err(out, 409, openErr);
@@ -949,7 +962,9 @@ final class Screen {
             if ("hevc".equals(r.q("codec"))) {
                 StringBuilder whyHevc = new StringBuilder();
                 built = BuiltInVideo.open(c, !appMode, tw, th, (int) (br / 1000), fps, dpiAsked, true, vbr, !appMode, whyHevc);
-                own(cur, built);
+                if (!own(gone, cur, built)) {
+                    return;
+                }
                 if (built == null) {
                     codecNote = ", H.264 (H.265 not used: " + whyHevc.toString().replaceAll("[^\\x20-\\x7e]", " ") + ")";
                 } else {
@@ -962,7 +977,9 @@ final class Screen {
                     codecNote = ", H.264";
                 }
                 built = BuiltInVideo.open(c, !appMode, tw, th, (int) (br / 1000), fps, dpiAsked, false, vbr, !appMode, why);
-                own(cur, built);
+                if (!own(gone, cur, built)) {
+                    return;
+                }
             }
             if (built == null && !appMode) {
                 // not tried again for 1 minute after a first failure, 3 after a second, 10 after more (a one-off failure, such as a
@@ -980,14 +997,16 @@ final class Screen {
                 if (launchErr == null && !built.awaitFirst(12000, why)) {
                     launchErr = "The app was opened on the other display but it showed nothing: " + why;
                 }
-                if (launchErr != null && hevcUsed) {
+                if (launchErr != null && hevcUsed && !gone.get()) { // never a second display for a request that was ended (R1)
                     // an H.265 encoder that starts but makes no picture: the same again with H.264, instead of failing the app
                     built.close();
                     hevcUsed = false;
                     codecNote = ", H.264 (H.265 gave no picture: " + why.toString().replaceAll("[^\\x20-\\x7e]", " ") + ")";
                     why.setLength(0);
                     built = BuiltInVideo.open(c, false, tw, th, (int) (br / 1000), fps, dpiAsked, false, vbr, false, why);
-                    own(cur, built);
+                    if (!own(gone, cur, built)) {
+                        return;
+                    }
                     launchErr = built == null ? "The phone could not show that app on a display of its own: " + why
                             : launchOnDisplay(c, app, built.displayId);
                     if (built != null && launchErr == null && !built.awaitFirst(12000, why)) {
@@ -1281,11 +1300,22 @@ final class Screen {
         }
     }
 
-    /** The helper of a just-opened engine belongs to this request from now on: a newer app request that ends this one destroys it. */
-    private static void own(AtomicReference<Process> cur, BuiltInVideo built) {
+    /**
+     * The helper of a just-opened engine belongs to this request from now on: a newer app request that ends this one destroys it. False
+     * (and the engine closed) when a newer request already ended this one: it set gone before it looked at cur, so an engine opened
+     * meanwhile is caught here (round 40, pre-release R1).
+     */
+    private static boolean own(AtomicBoolean gone, AtomicReference<Process> cur, BuiltInVideo built) {
         if (built != null) {
             cur.set(built.proc);
         }
+        if (gone.get()) {
+            if (built != null) {
+                built.close();
+            }
+            return false;
+        }
+        return true;
     }
 
     /** Called by serve() when a video request has ended completely: it is no longer the live app request. */
@@ -1364,6 +1394,14 @@ final class Screen {
     }
 
     /** Set when AppSession.begin ran for the video request this thread serves; read by serve() when that request ends. */
+    /** The AppSession generation this request's session began in (round 40, R3). */
+    private static final ThreadLocal<Integer> SESSION_GEN = new ThreadLocal<Integer>() {
+        @Override
+        protected Integer initialValue() {
+            return -1;
+        }
+    };
+
     private static final ThreadLocal<Boolean> SESSION_BEGUN = new ThreadLocal<Boolean>() {
         @Override
         protected Boolean initialValue() {
@@ -1522,6 +1560,14 @@ final class Screen {
      * only while a display is being shown. The tablet never sends apps that stay on the phone's own screen (RealScreenRules) here.
      */
     private static String launchHere(Context c, String pkg) {
+        synchronized (LAUNCH_LOCK) { // round 40 (pre-release R6): two quick switches run in the order they came, never at once
+            return launchHereLocked(c, pkg);
+        }
+    }
+
+    private static final Object LAUNCH_LOCK = new Object();
+
+    private static String launchHereLocked(Context c, String pkg) {
         int d = APP_DISPLAY.get();
         if (d == 0) {
             return "{\"err\":\"No app is being shown on the tablet now.\"}";

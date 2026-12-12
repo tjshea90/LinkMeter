@@ -34,6 +34,12 @@ public class DisplayTopTest {
         String nullResumed = "Display #0 (activities from top to bottom):\n  mResumedActivity: null\nDisplay #7 (activities from top to bottom):\n";
         check(DisplayTop.where(nullResumed, "com.whatsapp", 7) == DisplayTop.UNKNOWN, "nothing resumed on the display yet: unknown");
         check(DisplayTop.resumed(android14).get(7).size() == 1, "one app resumed on display 7");
+        String globalLast = "Display #0 (activities from top to bottom):\n"
+                + "  ResumedActivity: ActivityRecord{1 u0 com.android.chrome/.Main t1}\n"
+                + "Display #7 (activities from top to bottom):\n"
+                + "  ResumedActivity: ActivityRecord{2 u0 com.whatsapp/.Home t2}\n"
+                + "  topResumedActivity=ActivityRecord{1 u0 com.android.chrome/.Main t1}\n";
+        check(DisplayTop.where(globalLast, "com.android.chrome", 7) == DisplayTop.ELSEWHERE, "global top line after display 7 is not display 7's (R5)");
         System.out.println("DisplayTopTest: " + checks + " checks, " + failed + " failed");
         if (failed > 0) {
             System.exit(1);

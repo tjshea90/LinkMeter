@@ -116,6 +116,9 @@ final class KeyboardWatch {
                 // about this one: turned from upright to sideways it read as a keyboard that was never there. Start again from now.
                 lastRight = r.right;
                 fullBottom = r.bottom;
+                // pre-release R7: the keyboard may still be up as it turns, so this baseline may hold it: a 0 is not believed again
+                // until a keyboard has been seen in this way round
+                works = false;
             }
             if (r.bottom > fullBottom) {
                 fullBottom = r.bottom; // the tallest it has been is the screen without a keyboard (whatever the bars do)

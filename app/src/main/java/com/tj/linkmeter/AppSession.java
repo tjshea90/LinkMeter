@@ -100,6 +100,7 @@ final class AppSession {
         appCtx = c.getApplicationContext();
         synchronized (LOCK) {
             users++;
+            BEGAN_GEN.set(gen); // read with the count, under the same lock (R3)
             H.removeCallbacks(RESTORE);
         }
         StringBuilder s = new StringBuilder();
@@ -140,10 +141,22 @@ final class AppSession {
 
     /** The video that called {@link #begin} ended. */
     static void end(Context c, boolean wasBegun) {
+        end(c, wasBegun, -1);
+    }
+
+    /**
+     * Round 40 (pre-release R3): began is the {@link #generation} read just before {@link #begin}. A session that began before a reset
+     * (restoreBeforeRealScreen, restoreNow set the count to 0) was counted out already: its late end must not take one off the session
+     * that began after the reset (Novig's location would go off while Novig uses it). -1: no generation known (counted as before).
+     */
+    static void end(Context c, boolean wasBegun, int began) {
         if (!wasBegun) {
             return;
         }
         synchronized (LOCK) {
+            if (began >= 0 && began != gen) {
+                return;
+            }
             if (users > 0) {
                 users--;
             }
@@ -163,7 +176,10 @@ final class AppSession {
             }
             final Context app = appCtx;
             if (app != null) {
-                new Thread(() -> { restore(app, true); }, "linkmeter-appsession-restore").start();
+                new Thread(() -> {
+                    restore(app, true);
+                    retryLater(app); // round 40 (pre-release R2): a restore that failed (Shizuku busy) is tried again
+                }, "linkmeter-appsession-restore").start();
             }
         }
     };
@@ -175,31 +191,86 @@ final class AppSession {
      * as AppDark.recover does, and stops as soon as nothing is left or an app is shown again (that app's own end puts things back).
      */
     static void recover(Context c) {
+        recover(c, false);
+    }
+
+    /**
+     * Round 40 (pre-release R2): after a restore that left something changed (the shell was busy or Shizuku restarting), the same
+     * retries as after a service start, the first one 15 s later (never in the moment the next app is starting).
+     */
+    static void retryLater(Context c) {
+        if (!holding(c).isEmpty()) {
+            recover(c, true);
+        }
+    }
+
+    private static void recover(Context c, final boolean waitFirst) {
         appCtx = c.getApplicationContext();
         if (holding(c).isEmpty()) {
             return;
         }
         final Context app = c.getApplicationContext();
+        synchronized (LOCK) {
+            if (retrying) {
+                return; // one retry loop at a time
+            }
+            retrying = true;
+        }
         new Thread(() -> {
-            for (int i = 0; i < 20; i++) {
+            try {
+                retryLoop(app, waitFirst);
+            } finally {
                 synchronized (LOCK) {
-                    if (users > 0) {
-                        return;
-                    }
-                }
-                if (Priv.ready()) {
-                    restore(app, true);
-                    if (holding(app).isEmpty()) {
-                        return;
-                    }
-                }
-                try {
-                    Thread.sleep(15000);
-                } catch (InterruptedException e) {
-                    return;
+                    retrying = false;
                 }
             }
         }, "linkmeter-appsession-recover").start();
+    }
+
+    /** Counts the resets of the session count (round 40, R3). Guarded by LOCK. */
+    private static int gen;
+
+    /** The reset count when this thread's last {@link #begin} was counted: given back to {@link #end}. */
+    static int beganGeneration() {
+        return BEGAN_GEN.get();
+    }
+
+    private static final ThreadLocal<Integer> BEGAN_GEN = new ThreadLocal<Integer>() {
+        @Override
+        protected Integer initialValue() {
+            return -1;
+        }
+    };
+
+    /** A retry loop is running (round 40). Guarded by LOCK. */
+    private static boolean retrying;
+
+    private static void retryLoop(Context app, boolean waitFirst) {
+        if (waitFirst) {
+            try {
+                Thread.sleep(15000);
+            } catch (InterruptedException e) {
+                return;
+            }
+        }
+        for (int i = 0; i < 20; i++) {
+            synchronized (LOCK) {
+                if (users > 0) {
+                    return;
+                }
+            }
+            if (Priv.ready()) {
+                restore(app, true);
+                if (holding(app).isEmpty()) {
+                    return;
+                }
+            }
+            try {
+                Thread.sleep(15000);
+            } catch (InterruptedException e) {
+                return;
+            }
+        }
     }
 
     /**
@@ -211,12 +282,15 @@ final class AppSession {
         appCtx = c.getApplicationContext();
         synchronized (LOCK) {
             users = 0;
+            gen++; // R3: the sessions counted out here end without counting
             H.removeCallbacks(RESTORE);
         }
         if (holding(c).isEmpty()) {
             return "";
         }
-        return restore(appCtx, !keepLocation);
+        String said = restore(appCtx, !keepLocation);
+        retryLater(appCtx); // R2: anything not put back is tried again (an app asking for the location holds a session: no retry runs then)
+        return said;
     }
 
     /**
@@ -227,6 +301,7 @@ final class AppSession {
         appCtx = c.getApplicationContext();
         synchronized (LOCK) {
             users = 0;
+            gen++; // R3: the sessions counted out here end without counting
             H.removeCallbacks(RESTORE);
         }
         if (holding(c).isEmpty()) {
