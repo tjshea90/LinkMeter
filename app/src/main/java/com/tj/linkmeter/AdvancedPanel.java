@@ -480,8 +480,12 @@ final class AdvancedPanel {
         col.addView(note("Keyboards then show their incognito mode, and some switch glide typing off while it is on. If glide "
                 + "typing does not work, leave this off."), Ui.lp(c, 2));
         col.addView(check("Run app: open the tablet's keyboard by itself", prefs.appAutoKeyboard(), prefs::setAppAutoKeyboard), Ui.lp(c, 6));
-        col.addView(check("Run app: phone animations off while an app is shown (sharper page changes; put back after)", prefs.appMotionOff(),
-                prefs::setAppMotionOff), Ui.lp(c, 6));
+        col.addView(note("Run app: the phone's animations while an app is shown (put back as they were when you close it)"), Ui.lp(c, 6));
+        col.addView(choice(new String[] {"As they are", "All off", "Off, apps fast"}, prefs.appMotionMode(), prefs::setAppMotionMode));
+        col.addView(note("Off makes a page change arrive as one sharp picture instead of a blur. \"Apps fast\" keeps the apps' own "
+                + "spinners moving at ten times the speed. Never changed for apps on the phone's own screen (Novig)."), Ui.lp(c, 2));
+        col.addView(check("Run app: turn the tablet upright for apps on the phone's own screen (Novig fills the tablet's height; nothing on the phone changes)",
+                prefs.realUpright(), prefs::setRealUpright), Ui.lp(c, 6));
         col.addView(note("On: when you tap a text field in an app you run, the tablet's keyboard opens by itself, the picture moves up so the "
                 + "field stays above it, and it closes when the app is done with it. While the app is shown, the phone's keyboard is "
                 + "switched to LinkMeter's, which types what the tablet sends (emoji and accents too). Your usual phone keyboard is put back "

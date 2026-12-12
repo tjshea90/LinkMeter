@@ -33,7 +33,35 @@ final class MotionPlan {
 
     /** The shell line that turns one scale off. Only the known keys ever reach the shell. */
     static String offCommand(String key) {
-        return known(key) ? "settings put global " + key + " 0" : null;
+        return offCommand(key, false);
+    }
+
+    /**
+     * Round 39, from Muse's Phase 1 follow-up: "fast" keeps the apps' own animations at a tenth of their time (animator 0.1) instead of
+     * none. Window and page-change animations are still 0. Some apps' spinners and progress bars stand still at 0 and look frozen; at
+     * 0.1 they still move, and a page change is still one picture.
+     */
+    static String offCommand(String key, boolean fast) {
+        String v = value(key, fast);
+        return v == null ? null : "settings put global " + key + " " + v;
+    }
+
+    /** What this class writes for a key: "0", or "0.1" for the animator scale in fast mode (null: not one of ours). */
+    static String value(String key, boolean fast) {
+        if (!known(key)) {
+            return null;
+        }
+        return fast && "animator_duration_scale".equals(key) ? "0.1" : "0";
+    }
+
+    /** Whether the shell's value is what was written (so restoring will not undo a change the user made meanwhile). */
+    static boolean isOurs(String shellValue, String wrote) {
+        String v = shellValue == null ? "" : shellValue.trim();
+        String w = wrote == null ? "0" : wrote.trim();
+        if (!v.matches("[0-9]+(\\.[0-9]+)?") || !w.matches("[0-9]+(\\.[0-9]+)?")) {
+            return false;
+        }
+        return Math.abs(Double.parseDouble(v) - Double.parseDouble(w)) < 0.0001;
     }
 
     /**
@@ -41,7 +69,12 @@ final class MotionPlan {
      * or the key is not one of ours. "null" written down = it was not set: deleted again.
      */
     static String restoreCommand(String key, String original, String now) {
-        if (!known(key) || !isOff(now)) {
+        return restoreCommand(key, original, now, "0");
+    }
+
+    /** As above, where wrote is what was written for this key ("0", or "0.1" in fast mode). */
+    static String restoreCommand(String key, String original, String now, String wrote) {
+        if (!known(key) || !isOurs(now, wrote)) {
             return null;
         }
         String o = original(original);

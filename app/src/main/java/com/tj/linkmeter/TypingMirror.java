@@ -138,4 +138,25 @@ final class TypingMirror {
     void reset() {
         sent = "";
     }
+
+    /** Round 39: is cap in the phone's X-Caps list ("se,launch")? */
+    static boolean hasCap(String caps, String cap) {
+        if (caps == null || caps.isEmpty() || cap == null || cap.isEmpty()) {
+            return false;
+        }
+        for (String c : caps.split(",")) {
+            if (c.trim().equals(cap)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The line as this phone understands it: "k 66 s" becomes "k 66" for a phone that has no "se" (older than round 39). */
+    static String forPhone(String line, String caps) {
+        if (line != null && line.equals(keyLine(NEW_LINE)) && !hasCap(caps, "se")) {
+            return "k 66";
+        }
+        return line;
+    }
 }

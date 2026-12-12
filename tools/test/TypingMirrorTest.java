@@ -282,6 +282,12 @@ public final class TypingMirrorTest {
         eq(true, TypingMirror.plainKey(TypingMirror.NEW_LINE) == 66 && TypingMirror.plainKey(4) == 4, "the old one-key path gets Enter");
         eq(true, TypingMirror.keyOf("k 66 s") == 66 && TypingMirror.shifted("k 66 s"), "phone reads a new line");
         eq(true, TypingMirror.keyOf("k 66") == 66 && !TypingMirror.shifted("k 66"), "phone reads a plain Enter");
+        eq("k 66 s", TypingMirror.forPhone("k 66 s", "se,launch"), "a round-39 phone gets Shift+Enter");
+        eq("k 66", TypingMirror.forPhone("k 66 s", ""), "an older phone (no X-Caps) gets the plain Enter it always got, not nothing");
+        eq("k 66", TypingMirror.forPhone("k 66 s", "launch"), "a phone without se: plain Enter");
+        eq("k 67", TypingMirror.forPhone("k 67", ""), "other keys untouched");
+        eq("d 1 2", TypingMirror.forPhone("d 1 2", ""), "touches untouched");
+        eq(true, TypingMirror.hasCap("se, launch", "launch") && !TypingMirror.hasCap("sex", "se") && !TypingMirror.hasCap(null, "se"), "caps list");
         eq(true, TypingMirror.keyOf("k x") == -1 && TypingMirror.keyOf("t 0041") == -1 && TypingMirror.keyOf(null) == -1, "not a key line: -1");
         eq(true, java.util.regex.Pattern.matches("k \\d{1,3}|k 66 s", "k 66 s") && !java.util.regex.Pattern.matches("k \\d{1,3}|k 66 s", "k 4 s"),
                 "only Enter takes Shift");

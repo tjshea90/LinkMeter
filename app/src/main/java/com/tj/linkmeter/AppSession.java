@@ -85,6 +85,11 @@ final class AppSession {
 
     /** As above, and (round 39) motion: the phone's animations off while the app is shown (MotionPlan). */
     static void begin(Context c, int dpi, boolean loc, int fontPct, boolean kb, boolean motion) {
+        begin(c, dpi, loc, fontPct, kb, motion ? 1 : 0);
+    }
+
+    /** motion: 0 animations as they are, 1 all three scales 0, 2 the same but the apps' own animations at 0.1 (MotionPlan "fast"). */
+    static void begin(Context c, int dpi, boolean loc, int fontPct, boolean kb, int motion) {
         appCtx = c.getApplicationContext();
         synchronized (LOCK) {
             users++;
@@ -110,8 +115,8 @@ final class AppSession {
                 if (kb) {
                     s.append(s.length() > 0 ? "; " : "").append(keyboardLocked(c));
                 }
-                if (motion) {
-                    s.append(s.length() > 0 ? "; " : "").append(motionLocked(c));
+                if (motion > 0) {
+                    s.append(s.length() > 0 ? "; " : "").append(motionLocked(c, motion == 2));
                 }
             } catch (RuntimeException e) {
                 s.append("failed: ").append(e);
@@ -340,22 +345,36 @@ final class AppSession {
      * Round 39 (MotionPlan): the three animation scales to 0 while the app is shown. The phone's own values are written down (commit, so a
      * cut-off cannot lose them) before the first is changed; the next app of the same session finds them written down already.
      */
-    private static String motionLocked(Context c) {
+    private static String motionLocked(Context c, boolean fast) {
         SharedPreferences p = prefs(c);
         try {
+            SharedPreferences.Editor e = p.edit();
             if (!p.getBoolean("motionOn", false)) {
-                SharedPreferences.Editor e = p.edit();
                 for (String k : MotionPlan.KEYS) {
                     e.putString("origMotion_" + k, MotionPlan.original(Priv.run("settings get global " + k + " 2>&1", 8).out));
                 }
-                e.putBoolean("motionOn", true).commit(); // written down first
+                e.putBoolean("motionOn", true);
             }
+            for (String k : MotionPlan.KEYS) {
+                e.putString("wroteMotion_" + k, MotionPlan.value(k, fast)); // what restore looks for (a user's change is anything else)
+            }
+            e.commit(); // written down first
             StringBuilder cmd = new StringBuilder();
             for (String k : MotionPlan.KEYS) {
-                cmd.append(cmd.length() > 0 ? "; " : "").append(MotionPlan.offCommand(k));
+                cmd.append(cmd.length() > 0 ? "; " : "").append(MotionPlan.offCommand(k, fast));
             }
             Priv.Result r = Priv.run(cmd + " 2>&1", 10);
-            return r.ok() ? "animations off" : "animations not changed: " + r.out.trim();
+            if (!r.ok()) {
+                return "animations not changed: " + r.out.trim(); // the app is still shown; restore finds nothing of ours to undo
+            }
+            int bad = 0; // read back: the phone really has them (Muse's Phase 1 follow-up)
+            for (String k : MotionPlan.KEYS) {
+                if (!MotionPlan.isOurs(Priv.run("settings get global " + k + " 2>&1", 8).out, MotionPlan.value(k, fast))) {
+                    bad++;
+                }
+            }
+            return bad == 0 ? (fast ? "animations off, app animations fast (checked)" : "animations off (checked)")
+                    : "animations: " + bad + " of 3 did not take";
         } catch (IOException e) {
             return "animations not changed: " + e.getMessage();
         }
@@ -366,7 +385,7 @@ final class AppSession {
         int failed = 0;
         for (String k : MotionPlan.KEYS) {
             String now = Priv.run("settings get global " + k + " 2>&1", 8).out;
-            String cmd = MotionPlan.restoreCommand(k, p.getString("origMotion_" + k, "null"), now);
+            String cmd = MotionPlan.restoreCommand(k, p.getString("origMotion_" + k, "null"), now, p.getString("wroteMotion_" + k, "0"));
             if (cmd != null && !Priv.run(cmd + " 2>&1", 8).ok()) {
                 failed++;
             }

@@ -126,10 +126,18 @@ final class CtlChannel {
      * so the order of presses, moves and lifts never changes and the last place before a lift is always sent. A link that keeps up sees
      * no difference: each move is written before the next one comes.
      */
-    void send(final String line) {
+    /** Round 39: does the phone's touch line understand this (X-Caps)? "se": Shift+Enter, "k 66 s". An older phone says nothing. */
+    boolean can(String cap) {
+        return TypingMirror.hasCap(st.caps, cap);
+    }
+
+    void send(String asked) {
         if (dead) {
             return;
         }
+        // A new tablet with an older phone: the older phone drops a line it does not know, so a line break goes as the plain Enter it
+        // always was (round 38 behaviour) rather than as nothing. Neither end has to be updated first.
+        final String line = TypingMirror.forPhone(asked, st.caps);
         try {
             synchronized (lock) {
                 if (line.startsWith("m ")) {

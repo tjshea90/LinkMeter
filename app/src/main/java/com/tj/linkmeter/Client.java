@@ -83,6 +83,8 @@ final class Client {
         String engine = "";
         /** The X-Codec header: "hevc" for H.265, anything else (or none, from an older phone) is H.264. */
         String codec = "";
+        /** Round 39: the X-Caps header of /screen/ctl, what the phone's touch line understands ("" from an older phone). */
+        String caps = "";
         InputStream in;
 
         @Override
@@ -217,6 +219,8 @@ final class Client {
                     st.engine = l.substring(9).trim();
                 } else if (l.toLowerCase(Locale.US).startsWith("x-codec:")) {
                     st.codec = l.substring(8).trim().toLowerCase(Locale.US);
+                } else if (l.toLowerCase(Locale.US).startsWith("x-caps:")) {
+                    st.caps = l.substring(7).trim().toLowerCase(Locale.US);
                 } else if (l.toLowerCase(Locale.US).startsWith("x-size:")) {
                     st.size = l.substring(7).trim();
                 } else if (l.toLowerCase(Locale.US).startsWith("content-length:")) {

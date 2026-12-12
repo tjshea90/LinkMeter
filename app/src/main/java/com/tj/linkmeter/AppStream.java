@@ -46,10 +46,17 @@ import org.json.JSONObject;
 final class AppStream {
     private final MainActivity act;
     private final ScreenPrefs prefs;
-    private final String pkg;
-    private final String label;
+    /** The app shown now. Round 39: no longer fixed, the in-stream picker switches it on the same display (a reconnect asks for this one). */
+    private String pkg;
+    private String label;
+    /** Round 39 (M7): touches and keys held while the touch line comes back. */
+    private final HeldLines held = new HeldLines();
+    /** Round 39: the apps shown lately, newest first (Recents, the top of the in-stream picker). */
+    private static final RecentApps RECENT = new RecentApps();
     /** This app stays on the phone's own screen (RealScreenRules): no display of its own, no phone setting changed for it. */
     private final boolean real;
+    /** Round 39 (M4): how the tablet was allowed to turn before an app on the phone's own screen held it upright (MIN_VALUE: not held). */
+    private int orientBefore = Integer.MIN_VALUE;
     /** The phone's location is wanted on for this app (Kalshi or Novig by themselves, or the side bar's button): sent with every video request. */
     private boolean locOn;
     private BarButton locBtn;
@@ -322,11 +329,31 @@ final class AppStream {
             send("k 4");
             pokePanel();
         }));
+        // Round 39 (M5 and Muse's Phase 1 panel): Home opens the phone's apps without leaving this screen, Recents lists the apps shown
+        // lately; for an app on the phone's own screen they are the phone's own Home and Recents keys, as in the Screen tab.
+        bar.addView(new BarButton(c, Icons.Kind.HOME, "Home", v -> {
+            if (real) {
+                send("k 3");
+                pokePanel();
+            } else {
+                hidePanel();
+                switchPicker(false);
+            }
+        }));
+        bar.addView(new BarButton(c, Icons.Kind.RECENTS, "Recents", v -> {
+            if (real) {
+                send("k 187");
+                pokePanel();
+            } else {
+                hidePanel();
+                switchPicker(true);
+            }
+        }));
         bar.addView(new BarButton(c, Icons.Kind.KEYBOARD, "Type", v -> {
             hidePanel();
             toggleTyping();
         }));
-        bar.addView(new BarButton(c, Icons.Kind.VOL_UP, "Sound", v -> {
+        bar.addView(new BarButton(c, Icons.Kind.MUTE, "Sound", v -> {
             soundMuted = !soundMuted;
             if (soundMuted) {
                 stopSound();
@@ -337,18 +364,20 @@ final class AppStream {
             Toast.makeText(act, soundMuted ? "Sound off." : "Sound on.", Toast.LENGTH_SHORT).show();
             pokePanel();
         }));
+        bar.addView(new BarButton(c, Icons.Kind.VOL_UP, "Volume up", v -> {
+            send("k 24");
+            pokePanel();
+        }));
+        bar.addView(new BarButton(c, Icons.Kind.VOL_DOWN, "Volume down", v -> {
+            send("k 25");
+            pokePanel();
+        }));
         if (!real) { // an app on the phone's own screen has the phone's screen on already
             bar.addView(new BarButton(c, Icons.Kind.POWER, "Phone screen on", v -> {
                 phoneScreenOn();
                 pokePanel();
             }));
         }
-        bar.addView(new BarButton(c, Icons.Kind.RECENTS, "Apps", v -> {
-            closeOnPhone = true;
-            keepAwake = true; // the next app is being chosen: the phone stays awake between the two (Sleep and Wake would race on the phone)
-            dlg.dismiss();
-            pick(act, true);
-        }));
         locBtn = new BarButton(c, Icons.Kind.LOCATION, "Location", v -> {
             toggleLocation();
             pokePanel();
@@ -361,35 +390,18 @@ final class AppStream {
         panel.addView(bar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         panel.setVisibility(View.GONE);
 
-        // a faint handle on the right edge says where to swipe; the strip under it catches the swipe (and nothing else from there)
+        // a faint handle on the right edge says where to swipe (the root, EdgeRoot, catches the swipe itself)
         View handle = new View(c);
         android.graphics.drawable.GradientDrawable hg = new android.graphics.drawable.GradientDrawable();
         hg.setCornerRadius(Ui.dp(c, 2));
         hg.setColor(0x44FFFFFF);
         handle.setBackground(hg);
-        final View edge = new View(c);
-        edge.setOnTouchListener(new View.OnTouchListener() {
-            private float downX;
-            private boolean opened;
-
-            @Override
-            public boolean onTouch(View v, android.view.MotionEvent e) {
-                if (e.getAction() == android.view.MotionEvent.ACTION_DOWN) {
-                    downX = e.getRawX();
-                    opened = false;
-                } else if (e.getAction() == android.view.MotionEvent.ACTION_MOVE && !opened && downX - e.getRawX() > Ui.dp(act, 28)) {
-                    opened = true;
-                    showPanel();
-                }
-                return true;
-            }
-        });
-
-        FrameLayout root = new FrameLayout(c);
+        // Round 39 (M6): no strip on the edge any more. The root holds a touch that starts at the right edge for a moment: a swipe left
+        // brings the panel out, anything else (a tap on a button at the very right, a long press, a scroll) goes on to the app.
+        FrameLayout root = new EdgeRoot(c);
         root.setBackgroundColor(Color.BLACK);
         root.addView(stage, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(handle, new FrameLayout.LayoutParams(Ui.dp(c, 4), Ui.dp(c, 56), Gravity.END | Gravity.CENTER_VERTICAL));
-        root.addView(edge, new FrameLayout.LayoutParams(Ui.dp(c, 22), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
         root.addView(panel, new FrameLayout.LayoutParams(panelW, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
         dlg.setContentView(root);
 
@@ -434,14 +446,7 @@ final class AppStream {
                     restartTyping();
                 }
             }
-            CtlChannel cc = ctl;
-            if (cc == null || cc.isDead()) {
-                if (action == 0) {
-                    connectCtl();
-                }
-                return;
-            }
-            cc.send((action == 0 ? "d " : (action == 1 ? "m " : "u ")) + x + " " + y);
+            send((action == 0 ? "d " : (action == 1 ? "m " : "u ")) + x + " " + y);
         });
         vid.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override
@@ -474,6 +479,15 @@ final class AppStream {
         if (onOpenHook != null) {
             onOpenHook.run();
         }
+        if (real && prefs.realUpright()) {
+            // Round 39 (M4): the phone's own screen is tall (about 1080 x 2340), so on the tablet held sideways it was a narrow strip
+            // in the middle. Upright, it fills the tablet's height. Only the tablet turns; Novig still runs exactly as before on the phone.
+            if (orientBefore == Integer.MIN_VALUE) {
+                orientBefore = act.getRequestedOrientation();
+            }
+            act.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+        }
+        RECENT.shown(pkg, label);
         dlg.show();
         immersive();
         if (kbWatch != null) {
@@ -579,7 +593,7 @@ final class AppStream {
             q = "app=" + pkg + "&w=" + w + "&h=" + h + "&dpi=" + dpi + "&br=" + (Math.max(prefs.vidKbps(), 3000) * 1000L)
                     + "&fps=" + Math.max(30, prefs.vidFps() == 0 ? 60 : prefs.vidFps()) + "&smart=" + (prefs.smartBitrate() ? 1 : 0)
                     + (prefs.appMatchDensity() ? "&dens=1" : "") + textQuery() + (locOn ? "&loc=1" : "") + prefs.codecQuery() + (prefs.appBlackScreen() ? "&dark=1" : "") + (prefs.appPanelOff() ? "&panel=1" : "") // what the phone's own screen does meanwhile
-                    + (prefs.appMotionOff() ? "&mo=1" : "") // round 39: phone animations off while shown (MotionPlan)
+                    + prefs.motionQuery() // round 39: phone animations off while shown (MotionPlan); an older phone ignores it
                     + (prefs.appAutoKeyboard() ? "&kb=1" : ""); // round 38: the phone tells the tablet when the app wants a keyboard (RemoteKeyboard)
         }
         gotFrame = false;
@@ -745,6 +759,12 @@ final class AppStream {
         }
     }
 
+    private void unsay() {
+        if (msg != null) {
+            msg.setVisibility(View.GONE);
+        }
+    }
+
     private void say(String text) {
         if (msg != null) {
             msg.setText(text);
@@ -755,6 +775,7 @@ final class AppStream {
     /**
      * One try at a time, as the Screen tab does it: each tap used to start its own try while none had answered yet, and every channel
      * but the last was left open (each with its own thread, kept alive by its once-a-minute line, and a touch line on the phone).
+     * Round 39 (M7): what is touched or typed meanwhile waits in held (HeldLines) and goes as soon as the line is up.
      */
     private void connectCtl() {
         if ((ctl != null && !ctl.isDead()) || ctlTrying || !open) {
@@ -788,6 +809,7 @@ final class AppStream {
                     return;
                 }
                 if (fc == null) {
+                    held.clear(); // no connection: what was held would arrive far too late
                     ctlFailedAt = android.os.SystemClock.elapsedRealtime();
                     Toast.makeText(act, "Touch is not available: " + fe, Toast.LENGTH_LONG).show();
                     return;
@@ -796,6 +818,9 @@ final class AppStream {
                 ctl = fc;
                 if (old != null && old != fc) {
                     old.close(); // the dead one this replaces
+                }
+                for (String l : held.drain(android.os.SystemClock.elapsedRealtime())) {
+                    fc.send(l); // what was touched or typed while it came back
                 }
                 if (forApp) {
                     fc.listen(line -> act.ui.post(() -> {
@@ -813,6 +838,9 @@ final class AppStream {
         if (cc != null && !cc.isDead()) {
             cc.send(line);
         } else {
+            // Round 39 (M7): held, not lost, while the connection comes back; sent in order once it is up (HeldLines keeps only fresh
+            // lines and whole touches)
+            held.add(line, android.os.SystemClock.elapsedRealtime());
             connectCtl();
         }
     }
@@ -1046,6 +1074,240 @@ final class AppStream {
         }
     }
 
+    /**
+     * Round 39: the old way to another app (this one closed on the phone, the display and video torn down, the list, a new start). Still
+     * used for an app that stays on the phone's own screen, and with a phone older than round 39 (no "launch" in its X-Caps).
+     */
+    private void restartWithPicker() {
+        closeOnPhone = true;
+        keepAwake = true; // the next app is being chosen: the phone stays awake between the two (Sleep and Wake would race on the phone)
+        dlg.dismiss();
+        pick(act, true);
+    }
+
+    /**
+     * Round 39 (in-stream switching): Home and Recents. The chosen app opens on the display already shown (POST /screen/launch): no new
+     * display, no new video, nothing force-stopped, the app shown before stays open behind it so going back finds it as it was.
+     */
+    private void switchPicker(final boolean recentsOnly) {
+        final CtlChannel cc = ctl;
+        if (real || cc == null || cc.isDead() || !cc.can("launch")) {
+            if (recentsOnly && RECENT.others(pkg).isEmpty()) {
+                Toast.makeText(act, "No other app was shown yet.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            restartWithPicker();
+            return;
+        }
+        if (recentsOnly) {
+            final List<String[]> rec = RECENT.others(pkg);
+            if (rec.isEmpty()) {
+                Toast.makeText(act, "No other app was shown yet. Home lists them all.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String[] rows = new String[rec.size()];
+            for (int i = 0; i < rec.size(); i++) {
+                rows[i] = rec.get(i)[1];
+            }
+            new AlertDialog.Builder(act).setTitle("Recent apps").setItems(rows, (d, which) -> switchTo(rec.get(which)[0], rec.get(which)[1]))
+                    .setNeutralButton("All apps", (d, w) -> switchPicker(false)).setNegativeButton("Cancel", null).show();
+            return;
+        }
+        Call.runOverHotspot(act, "GET", "/screen/apps", 10000, (ok, text, json) -> {
+            if (!open) {
+                return;
+            }
+            if (!ok || json == null || !json.has("apps")) {
+                Toast.makeText(act, "The phone did not send its list of apps: " + text, Toast.LENGTH_LONG).show();
+                return;
+            }
+            final List<String> names = new ArrayList<>();
+            final List<String> pkgs = new ArrayList<>();
+            for (String[] r : RECENT.others(pkg)) { // the recent ones first
+                names.add("\u21BA " + r[1]);
+                pkgs.add(r[0]);
+            }
+            JSONArray arr = json.optJSONArray("apps");
+            for (int i = 0; arr != null && i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o != null && !o.optString("p").equals(pkg)) {
+                    names.add(o.optString("n"));
+                    pkgs.add(o.optString("p"));
+                }
+            }
+            final String realWords = prefs.realScreenWords();
+            LinearLayout box = new LinearLayout(act);
+            box.setOrientation(LinearLayout.VERTICAL);
+            final EditText filter = new EditText(act);
+            filter.setHint("Search the phone's apps");
+            filter.setSingleLine(true);
+            box.addView(filter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            final ListView list = new ListView(act);
+            final List<Integer> shown = new ArrayList<>();
+            final ArrayAdapter<String> ad = new ArrayAdapter<>(act, android.R.layout.simple_list_item_1, new ArrayList<String>());
+            list.setAdapter(ad);
+            box.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(act, 360)));
+            final Runnable refill = () -> {
+                String f = filter.getText().toString().trim().toLowerCase(Locale.US);
+                ad.clear();
+                shown.clear();
+                for (int i = 0; i < names.size(); i++) {
+                    if (f.isEmpty() || names.get(i).toLowerCase(Locale.US).contains(f) || pkgs.get(i).toLowerCase(Locale.US).contains(f)) {
+                        ad.add(names.get(i) + (RealScreenRules.stays(pkgs.get(i), names.get(i), realWords) ? "   (on the phone's own screen)" : ""));
+                        shown.add(i);
+                    }
+                }
+                ad.notifyDataSetChanged();
+            };
+            filter.addTextChangedListener(new android.text.TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int st, int cn, int af) {
+                }
+
+                @Override
+                public void onTextChanged(CharSequence s, int st, int bf, int cn) {
+                    refill.run();
+                }
+
+                @Override
+                public void afterTextChanged(android.text.Editable s) {
+                }
+            });
+            refill.run();
+            final AlertDialog d = new AlertDialog.Builder(act).setTitle("Open on the tablet").setView(box)
+                    .setNegativeButton("Cancel", null).create();
+            list.setOnItemClickListener((parent, v, pos, id) -> {
+                int i = shown.get(pos);
+                d.dismiss();
+                String n = names.get(i);
+                switchTo(pkgs.get(i), n.startsWith("\u21BA ") ? n.substring(2) : n);
+            });
+            d.show();
+        });
+    }
+
+    /** Opens that app on the display shown now; an app that must stay on the phone's own screen gets its own full-screen view instead. */
+    private void switchTo(final String newPkg, final String newLabel) {
+        if (newPkg == null || newPkg.isEmpty() || newPkg.equals(pkg)) {
+            return;
+        }
+        if (RealScreenRules.stays(newPkg, newLabel, prefs.realScreenWords())) {
+            // Novig and the like never go on a display of their own: this view ends (the app shown now stays open on the phone, as with a
+            // pause) and the chosen app opens on the phone's own screen, exactly as from the list
+            keepAwake = true;
+            dlg.dismiss();
+            new AppStream(act, newPkg, newLabel).show();
+            return;
+        }
+        say("Opening " + newLabel + "…");
+        Call.runOverHotspot(act, "POST", "/screen/launch?app=" + newPkg, 20000, (ok, text, json) -> {
+            if (!open) {
+                return;
+            }
+            if (ok && json != null && json.optBoolean("ok")) {
+                pkg = newPkg; // a reconnect now asks for this app, Close closes this one
+                label = newLabel;
+                RECENT.shown(newPkg, newLabel);
+                unsay();
+            } else {
+                unsay();
+                String why = json != null ? json.optString("err", text) : text;
+                Toast.makeText(act, "Could not open " + newLabel + ": " + why, Toast.LENGTH_LONG).show(); // said, never dropped silently
+            }
+        });
+    }
+
+    /** The Run app's root: a touch that starts at the right edge is held until EdgeSwipe says what it is. */
+    private final class EdgeRoot extends FrameLayout {
+        private final java.util.ArrayList<android.view.MotionEvent> held = new java.util.ArrayList<>();
+        private final int edgePx;
+        private final int openPx;
+        private final int slopPx;
+        private int mode; // 0 not holding, 1 holding, 2 swiped (eat the rest), 3 passing on
+        private float downX;
+        private float downY;
+        private final Runnable holdOver = () -> {
+            if (mode == 1) {
+                release();
+            }
+        };
+
+        EdgeRoot(Context c) {
+            super(c);
+            edgePx = Ui.dp(c, 22);
+            openPx = Ui.dp(c, 28);
+            slopPx = Math.max(Ui.dp(c, 8), android.view.ViewConfiguration.get(c).getScaledTouchSlop());
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+            int a = e.getActionMasked();
+            if (a == android.view.MotionEvent.ACTION_DOWN) {
+                drop();
+                mode = 0;
+                boolean panelOut = panel != null && panel.getVisibility() == View.VISIBLE;
+                if (!panelOut && EdgeSwipe.atEdge(e.getX(), getWidth(), edgePx)) {
+                    mode = 1;
+                    downX = e.getX();
+                    downY = e.getY();
+                    held.add(android.view.MotionEvent.obtain(e));
+                    postDelayed(holdOver, EdgeSwipe.HOLD_MS);
+                    return true;
+                }
+                return super.dispatchTouchEvent(e);
+            }
+            if (mode == 2) {
+                if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL) {
+                    mode = 0;
+                }
+                return true;
+            }
+            if (mode == 1) {
+                if (a == android.view.MotionEvent.ACTION_CANCEL) {
+                    removeCallbacks(holdOver);
+                    drop();
+                    mode = 0;
+                    return true;
+                }
+                if (a == android.view.MotionEvent.ACTION_MOVE) {
+                    int r = EdgeSwipe.moved(downX - e.getX(), e.getY() - downY, openPx, slopPx);
+                    if (r == EdgeSwipe.SWIPE) {
+                        removeCallbacks(holdOver);
+                        drop();
+                        mode = 2;
+                        showPanel();
+                        return true;
+                    }
+                    if (r == EdgeSwipe.WAIT) {
+                        held.add(android.view.MotionEvent.obtain(e));
+                        return true;
+                    }
+                }
+                // a tap's up, a second finger, a scroll: everything so far goes to the app as it happened, then this one
+                release();
+                return super.dispatchTouchEvent(e);
+            }
+            return super.dispatchTouchEvent(e);
+        }
+
+        private void release() {
+            removeCallbacks(holdOver);
+            mode = 3;
+            for (android.view.MotionEvent h : held) {
+                super.dispatchTouchEvent(h);
+                h.recycle();
+            }
+            held.clear();
+        }
+
+        private void drop() {
+            for (android.view.MotionEvent h : held) {
+                h.recycle();
+            }
+            held.clear();
+        }
+    }
+
     // ------------------------------------------------------------ the control panel that slides in from the edge
 
     private final Runnable hidePanelLater = this::hidePanel;
@@ -1139,6 +1401,10 @@ final class AppStream {
     private void end() {
         boolean wasOpen = open;
         open = false;
+        if (orientBefore != Integer.MIN_VALUE) {
+            act.setRequestedOrientation(orientBefore); // the tablet turns freely again, as it did before the app
+            orientBefore = Integer.MIN_VALUE;
+        }
         if (wasOpen && onCloseHook != null) {
             if (keepAwake) {
                 closeOwed = true; // the next app is being chosen: the Screen tab must not start its own video of the phone behind the list

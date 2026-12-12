@@ -129,6 +129,15 @@ java -cp "$out" com.tj.linkmeter.TypingFilterTest || fail=1
 echo "== Run app's keyboard (RemoteField: Enter does the phone field's own action, the tablet keyboard mirrors the phone field's kind, passwords are exact letters with no learning, every malformed line from the phone refused, the picture moves up just enough to keep the field above the keyboard and never more; TypingFilter.hexText keeps emoji whole and never types * or #)"
 javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/RemoteField.java app/src/main/java/com/tj/linkmeter/TypingFilter.java tools/test/RemoteFieldTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.RemoteFieldTest || fail=1
+echo "== Swipe in from the right edge opens the Run app's panel, every other touch there reaches the app (EdgeSwipe)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/EdgeSwipe.java tools/test/EdgeSwipeTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.EdgeSwipeTest || fail=1
+echo "== Touches and keys held while the Run app's touch connection comes back, then sent in order (HeldLines: only fresh ones, only whole touches)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/HeldLines.java tools/test/HeldLinesTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.HeldLinesTest || fail=1
+echo "== The Run app's recent apps, newest first, for Recents and the in-stream picker (RecentApps)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/RecentApps.java tools/test/RecentAppsTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.RecentAppsTest || fail=1
 echo "== Phone animations off while an app is shown (MotionPlan: written down before changed, a scale never set is deleted again, a scale the user changed meanwhile is left, only the three known keys and numbers reach the shell)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/MotionPlan.java tools/test/MotionPlanTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.MotionPlanTest || fail=1

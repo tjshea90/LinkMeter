@@ -355,12 +355,34 @@ final class ScreenPrefs {
      * Round 39: the phone's animations are off while an app is shown on a display of its own (pages and menus arrive in one picture,
      * sharper on the tablet); put back when the app is closed. Never for an app on the phone's own screen. On by default.
      */
-    boolean appMotionOff() {
-        return Cfg.getBool(c, "appMotionOff", true);
+    /**
+     * Round 39 (M4): an app kept on the phone's own screen (Novig, RealScreenRules) is a tall phone picture; the tablet turns upright
+     * while it is shown so that picture is as big as the tablet can make it. Only the tablet turns: nothing on the phone changes.
+     */
+    boolean realUpright() {
+        return Cfg.getBool(c, "realUpright", true);
     }
 
-    void setAppMotionOff(boolean v) {
-        Cfg.setBool(c, "appMotionOff", v);
+    void setRealUpright(boolean v) {
+        Cfg.setBool(c, "realUpright", v);
+    }
+
+    /**
+     * Round 39: the phone's animations while the Run app shows an app on a display of its own. 0 as they are, 1 all off, 2 (default) off
+     * but the apps' own animations at a tenth of their time, so spinners still turn (Muse's Phase 1 follow-up). Never for Novig.
+     */
+    int appMotionMode() {
+        return Math.max(0, Math.min(2, Cfg.getInt(c, "appMotionMode", 2)));
+    }
+
+    void setAppMotionMode(int v) {
+        Cfg.setInt(c, "appMotionMode", Math.max(0, Math.min(2, v)));
+    }
+
+    /** What the video request says: "" (as they are), "&mo=1" or "&mo=2" (an older phone ignores it). */
+    String motionQuery() {
+        int m = appMotionMode();
+        return m == 0 ? "" : "&mo=" + m;
     }
 
     boolean appAutoKeyboard() {

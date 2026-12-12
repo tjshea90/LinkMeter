@@ -124,6 +124,9 @@ final class Screen {
                 case "/screen/apps":
                     apps(c, out);
                     break;
+                case "/screen/launch": // round 39: open another app on the display already shown on the tablet (no new display, no restart)
+                    Http.json(out, 200, launchHere(c, r.q("app").replaceAll("[^0-9A-Za-z._]", "")));
+                    break;
                 case "/screen/appclose": // the tablet's "Close app": stop the app that was shown there
                     Http.json(out, 200, closeApp(c, r.q("app").replaceAll("[^0-9A-Za-z._]", "")));
                     break;
@@ -685,7 +688,9 @@ final class Screen {
         try {
             // The tablet sends a "p" line every minute, so a connection that stays silent this long is gone.
             r.sock.setSoTimeout(3 * 60 * 1000);
-            Http.headOpen(out, "text/plain", "");
+            // Round 39: what this touch line understands, so a newer tablet never sends a line an older phone would drop (and an older
+            // tablet, which reads no such header, keeps working as before). se = Shift+Enter ("k 66 s"), launch = /screen/launch.
+            Http.headOpen(out, "text/plain", "X-Caps: se,launch\r\n");
             out.flush();
             BufferedReader br = new BufferedReader(new InputStreamReader(r.body, StandardCharsets.US_ASCII));
             String line;
@@ -865,8 +870,9 @@ final class Screen {
             // ?kb=1 (round 38): the phone's keyboard is the tablet's (RemoteKeyboard) while the app is shown, put back by AppSession.end too
             boolean kb = "1".equals(r.q("kb"));
             // ?mo=1 (round 39): the phone's animations off while the app is shown on its own display; never for the phone's own screen
-            boolean mo = appMode && "1".equals(r.q("mo"));
-            if (dens || loc || fs > 0 || kb || mo) {
+            // round 39: mo=1 all animations 0, mo=2 the same but app animations at 0.1 (an older tablet sends neither: nothing changes)
+            int mo = appMode ? ("2".equals(r.q("mo")) ? 2 : ("1".equals(r.q("mo")) ? 1 : 0)) : 0;
+            if (dens || loc || fs > 0 || kb || mo > 0) {
                 SESSION_BEGUN.set(Boolean.TRUE);
                 AppSession.begin(c, dens ? (int) Math.max(120, Math.min(640, r.qLong("dpi", 320))) : 0, loc, fs, kb, mo);
             }
@@ -1375,6 +1381,24 @@ final class Screen {
         }
         OpenedApps.app(c, pkg); // written down: "put the phone to rest" closes it again (PhoneTidy)
         return null;
+    }
+
+    /**
+     * Round 39 (in-stream switching, M5 of docs/RUN_APP_HUB_PLAN.md): the tablet's Apps/Home/Recents open another app on the display that
+     * is already being shown. Nothing is torn down: the same display, the same video, the same touch line; the app shown before stays
+     * open behind it (no force-stop), so going back to it finds it as it was. Only an app LinkMeter may open and close (mayClose), and
+     * only while a display is being shown. The tablet never sends apps that stay on the phone's own screen (RealScreenRules) here.
+     */
+    private static String launchHere(Context c, String pkg) {
+        int d = appDisplay;
+        if (d == 0) {
+            return "{\"err\":\"No app is being shown on the tablet now.\"}";
+        }
+        if (!mayClose(c, pkg)) {
+            return "{\"err\":\"That is not an app LinkMeter opens on the tablet.\"}";
+        }
+        String err = launchOnDisplay(c, pkg, d);
+        return err == null ? "{\"ok\":true}" : "{\"err\":" + org.json.JSONObject.quote(err) + "}";
     }
 
     /** Opens the app on that display. Returns null when it did, else the reason in words. */
