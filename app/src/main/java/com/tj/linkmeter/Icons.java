@@ -17,6 +17,8 @@ final class Icons {
         BLUETOOTH, HOTSPOT,
         // the Texts screens
         PLUS, SEARCH, TRASH, PIN, LOCATION, ARCHIVE, SEND, MORE, CHECK, MUTE,
+        // the Run app's Sound button (round 40): a speaker with its waves when the app's sound plays, crossed out when it does not
+        SOUND_ON, SOUND_OFF,
         // a conversation's "jump to the newest message" button, and the smiling face of the reactions
         CHEVRON_DOWN, SMILE,
         // the Calls screens: the handset, the hang-up, the dial pad, recents, a person, the headset and the arrows of the call list
@@ -164,6 +166,16 @@ final class Icons {
                 speaker(p, cx, cy, r);
                 p.line(cx + 0.3f * r, cy, cx + 0.85f * r, cy);
                 p.line(cx + 0.575f * r, cy - 0.275f * r, cx + 0.575f * r, cy + 0.275f * r);
+                break;
+            case SOUND_ON:
+                speaker(p, cx, cy, r);
+                p.arc(cx - 0.35f * r, cy - 0.45f * r, cx + 0.45f * r, cy + 0.45f * r, -50f, 100f);
+                p.arc(cx - 0.45f * r, cy - 0.8f * r, cx + 0.85f * r, cy + 0.8f * r, -50f, 100f);
+                break;
+            case SOUND_OFF:
+                speaker(p, cx, cy, r);
+                p.line(cx + 0.3f * r, cy - 0.3f * r, cx + 0.85f * r, cy + 0.3f * r);
+                p.line(cx + 0.3f * r, cy + 0.3f * r, cx + 0.85f * r, cy - 0.3f * r);
                 break;
             case VOL_DOWN:
                 speaker(p, cx, cy, r);

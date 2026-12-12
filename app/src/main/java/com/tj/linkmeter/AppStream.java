@@ -60,6 +60,8 @@ final class AppStream {
     /** The phone's location is wanted on for this app (Kalshi or Novig by themselves, or the side bar's button): sent with every video request. */
     private boolean locOn;
     private BarButton locBtn;
+    /** The Sound button, drawn as on or off (round 40). */
+    private BarButton soundBtn;
 
     private Dialog dlg;
     private AspectSurfaceView vid;
@@ -74,6 +76,8 @@ final class AppStream {
     private boolean insetsWork;
     /** The window's bottom inset with no keyboard (-1 until seen) and the tallest the picture area has been (to see a window that shrank). */
     private int restingInset = -1, stageFullH;
+    /** The tablet's way round when restingInset was taken (round 40). */
+    private int insetOrient = -1;
     /** A keyboard height this tablet measured before, upright [0] and sideways [1]: the first pan of the next app need not guess. */
     private static final int[] measuredKb = new int[2];
     private int kbHeight;
@@ -353,7 +357,8 @@ final class AppStream {
             hidePanel();
             toggleTyping();
         }));
-        bar.addView(new BarButton(c, Icons.Kind.MUTE, "Sound", v -> {
+        // round 40 (Gemini G1): the button shows whether the app's sound plays (a speaker with waves, lit) or not (crossed out)
+        soundBtn = new BarButton(c, soundMuted ? Icons.Kind.SOUND_OFF : Icons.Kind.SOUND_ON, soundMuted ? "Sound off" : "Sound on", v -> {
             soundMuted = !soundMuted;
             if (soundMuted) {
                 stopSound();
@@ -361,9 +366,13 @@ final class AppStream {
                 soundFails = 0;
                 startSound();
             }
+            soundBtn.set(soundMuted ? Icons.Kind.SOUND_OFF : Icons.Kind.SOUND_ON, soundMuted ? "Sound off" : "Sound on");
+            soundBtn.setActive(!soundMuted);
             Toast.makeText(act, soundMuted ? "Sound off." : "Sound on.", Toast.LENGTH_SHORT).show();
             pokePanel();
-        }));
+        });
+        soundBtn.setActive(!soundMuted);
+        bar.addView(soundBtn);
         bar.addView(new BarButton(c, Icons.Kind.VOL_UP, "Volume up", v -> {
             send("k 24");
             pokePanel();
@@ -777,12 +786,24 @@ final class AppStream {
      * but the last was left open (each with its own thread, kept alive by its once-a-minute line, and a touch line on the phone).
      * Round 39 (M7): what is touched or typed meanwhile waits in held (HeldLines) and goes as soon as the line is up.
      */
+    /** Round 40 (Mica A4): the try after a failed one's pause, for what is held meanwhile. */
+    private final Runnable ctlRetry = this::connectCtl;
+    /** Round 40 (Mica A11): what the touch line said the last time it was up: null before it ever was, then whether the phone switches in place. */
+    private Boolean launchCap;
+
     private void connectCtl() {
         if ((ctl != null && !ctl.isDead()) || ctlTrying || !open) {
             return;
         }
-        if (android.os.SystemClock.elapsedRealtime() - ctlFailedAt < 5000) {
-            return; // it just failed: no new try (and no new message) for every tap
+        long since = android.os.SystemClock.elapsedRealtime() - ctlFailedAt;
+        if (since < 5000) {
+            // it just failed: no new try (and no new message) for every tap. Round 40 (Mica A4): but what is held now gets its try when
+            // the pause is over, not only when the user touches again (by then it would be too old and dropped)
+            if (!held.isEmpty()) {
+                act.ui.removeCallbacks(ctlRetry);
+                act.ui.postDelayed(ctlRetry, 5000 - since + 50);
+            }
+            return;
         }
         final String host = Net.phoneHost(act);
         if (host.isEmpty()) {
@@ -809,13 +830,14 @@ final class AppStream {
                     return;
                 }
                 if (fc == null) {
-                    held.clear(); // no connection: what was held would arrive far too late
+                    // round 40 (Mica A4): what was held stays for the next try; HeldLines itself drops what is too old to send
                     ctlFailedAt = android.os.SystemClock.elapsedRealtime();
                     Toast.makeText(act, "Touch is not available: " + fe, Toast.LENGTH_LONG).show();
                     return;
                 }
                 CtlChannel old = ctl;
                 ctl = fc;
+                launchCap = fc.can("launch"); // round 40 (Mica A11): a phone that switches apps in place, known from now on
                 if (old != null && old != fc) {
                     old.close(); // the dead one this replaces
                 }
@@ -971,6 +993,11 @@ final class AppStream {
             }
         } else {
             int bottom = ins.getSystemWindowInsetBottom();
+            int orient = act.getResources().getConfiguration().orientation;
+            if (orient != insetOrient) {
+                insetOrient = orient; // round 40 (Gemini B1): the tablet turned; the bars' inset of the old way round no longer holds
+                restingInset = -1;
+            }
             if (restingInset < 0 || bottom < restingInset) {
                 restingInset = bottom; // the smallest seen is the inset with no keyboard
             }
@@ -1091,6 +1118,13 @@ final class AppStream {
      */
     private void switchPicker(final boolean recentsOnly) {
         final CtlChannel cc = ctl;
+        if (!real && (cc == null || cc.isDead()) && Boolean.TRUE.equals(launchCap)) {
+            // round 40 (Mica A11, L4 of docs/REVIEW_v0.2.279.md): the touch line is only coming back. This phone switches apps in place, so
+            // the old way (close this app and start again) would stop a healthy app: wait for the line instead
+            Toast.makeText(act, "The touch line is coming back. Try again in a moment.", Toast.LENGTH_SHORT).show();
+            connectCtl();
+            return;
+        }
         if (real || cc == null || cc.isDead() || !cc.can("launch")) {
             if (recentsOnly && RECENT.others(pkg).isEmpty()) {
                 Toast.makeText(act, "No other app was shown yet.", Toast.LENGTH_SHORT).show();
@@ -1123,19 +1157,29 @@ final class AppStream {
             }
             final List<String> names = new ArrayList<>();
             final List<String> pkgs = new ArrayList<>();
+            final java.util.HashSet<String> listed = new java.util.HashSet<>();
+            listed.add(pkg);
             for (String[] r : RECENT.others(pkg)) { // the recent ones first
                 names.add("\u21BA " + r[1]);
                 pkgs.add(r[0]);
+                listed.add(r[0]);
             }
             JSONArray arr = json.optJSONArray("apps");
             for (int i = 0; arr != null && i < arr.length(); i++) {
                 JSONObject o = arr.optJSONObject(i);
-                if (o != null && !o.optString("p").equals(pkg)) {
+                if (o != null && listed.add(o.optString("p"))) { // round 40 (Gemini B4): a recent app is listed once, at the top
                     names.add(o.optString("n"));
                     pkgs.add(o.optString("p"));
                 }
             }
             final String realWords = prefs.realScreenWords();
+            // round 40 (Mica A8): what the search box matches, and the phone-screen mark, worked out once per list, not on every key
+            final List<String> keys = new ArrayList<>(names.size());
+            final List<String> rows = new ArrayList<>(names.size());
+            for (int i = 0; i < names.size(); i++) {
+                keys.add((names.get(i) + "\n" + pkgs.get(i)).toLowerCase(Locale.US));
+                rows.add(names.get(i) + (RealScreenRules.stays(pkgs.get(i), names.get(i), realWords) ? "   (on the phone's own screen)" : ""));
+            }
             LinearLayout box = new LinearLayout(act);
             box.setOrientation(LinearLayout.VERTICAL);
             final EditText filter = new EditText(act);
@@ -1152,8 +1196,8 @@ final class AppStream {
                 ad.clear();
                 shown.clear();
                 for (int i = 0; i < names.size(); i++) {
-                    if (f.isEmpty() || names.get(i).toLowerCase(Locale.US).contains(f) || pkgs.get(i).toLowerCase(Locale.US).contains(f)) {
-                        ad.add(names.get(i) + (RealScreenRules.stays(pkgs.get(i), names.get(i), realWords) ? "   (on the phone's own screen)" : ""));
+                    if (f.isEmpty() || keys.get(i).contains(f)) {
+                        ad.add(rows.get(i));
                         shown.add(i);
                     }
                 }
@@ -1186,6 +1230,9 @@ final class AppStream {
         });
     }
 
+    /** Counts the switches asked for (Home, Recents), so an older answer arriving after a newer request is dropped. UI thread only. */
+    private int switchGen;
+
     /** Opens that app on the display shown now; an app that must stay on the phone's own screen gets its own full-screen view instead. */
     private void switchTo(final String newPkg, final String newLabel) {
         if (newPkg == null || newPkg.isEmpty() || newPkg.equals(pkg)) {
@@ -1200,11 +1247,13 @@ final class AppStream {
             return;
         }
         say("Opening " + newLabel + "…");
+        final int gen = ++switchGen; // round 40 (Mica A1): two quick switches: only the newest one's answer counts
         Call.runOverHotspot(act, "POST", "/screen/launch?app=" + newPkg, 20000, (ok, text, json) -> {
-            if (!open) {
+            if (!open || gen != switchGen) {
                 return;
             }
             if (ok && json != null && json.optBoolean("ok")) {
+                held.clear(); // round 40 (Mica A4): a touch or key held for the app before must not land in this one
                 pkg = newPkg; // a reconnect now asks for this app, Close closes this one
                 label = newLabel;
                 RECENT.shown(newPkg, newLabel);
@@ -1293,11 +1342,26 @@ final class AppStream {
         private void release() {
             removeCallbacks(holdOver);
             mode = 3;
-            for (android.view.MotionEvent h : held) {
-                super.dispatchTouchEvent(h);
+            // round 40 (Gemini B5): the press and only the newest held move go on. Every held move sent at once reached the phone in the
+            // same millisecond, and the phone read that as a very fast flick (an unwanted fling at the right edge). The held moves are
+            // all within the slop, so nothing the app needs is lost.
+            for (int i = 0; i < held.size(); i++) {
+                android.view.MotionEvent h = held.get(i);
+                if (i == 0 || i == held.size() - 1) {
+                    super.dispatchTouchEvent(h);
+                }
                 h.recycle();
             }
             held.clear();
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            // round 40 (Gemini B5): the view closed mid-hold: no late release into a closed view, and the held copies are let go
+            removeCallbacks(holdOver);
+            drop();
+            mode = 0;
+            super.onDetachedFromWindow();
         }
 
         private void drop() {
@@ -1431,8 +1495,10 @@ final class AppStream {
             kbWatch = null;
         }
         act.ui.removeCallbacks(hidePanelLater);
+        act.ui.removeCallbacks(ctlRetry);
         if (closeOnPhone) {
             // "Close app" closes it on the phone too (its process is stopped; a paused or dropped picture leaves it alone)
+            RECENT.closed(pkg); // round 40 (Gemini B4, Mica A9): a closed app leaves Recents
             Call.runOverHotspot(act, "POST", "/screen/appclose?app=" + pkg, 10000, (ok, text, json) -> {
                 if (!ok) {
                     Toast.makeText(act, "The app could not be closed on the phone: " + text, Toast.LENGTH_LONG).show();

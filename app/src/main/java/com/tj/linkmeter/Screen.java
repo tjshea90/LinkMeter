@@ -1186,6 +1186,19 @@ final class Screen {
         android.content.pm.PackageManager pm = c.getPackageManager();
         android.content.Intent li = new android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER);
         java.util.List<android.content.pm.ResolveInfo> found = pm.queryIntentActivities(li, 0);
+        // round 40 (Mica A8, Gemini S2): reading every app's name is the slow part (about a hundred labels). The last list is kept while
+        // the same apps are there (an install or removal changes the key) and for at most 10 minutes (a changed language or name)
+        java.util.TreeSet<String> pkgSet = new java.util.TreeSet<>();
+        for (android.content.pm.ResolveInfo ri : found) {
+            pkgSet.add(ri.activityInfo.packageName + "/" + ri.activityInfo.name);
+        }
+        String key = pkgSet.toString();
+        synchronized (APPS_LOCK) {
+            if (appsJson != null && key.equals(appsKey) && android.os.SystemClock.elapsedRealtime() - appsAt < 10 * 60_000L) {
+                Http.json(out, 200, appsJson);
+                return;
+            }
+        }
         java.util.TreeMap<String, String> byLabel = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for (android.content.pm.ResolveInfo ri : found) {
             String pkg = ri.activityInfo.packageName;
@@ -1203,11 +1216,23 @@ final class Screen {
                 o.put("p", e.getValue());
                 arr.put(o);
             }
-            Http.json(out, 200, new org.json.JSONObject().put("apps", arr).toString());
+            String json = new org.json.JSONObject().put("apps", arr).toString();
+            synchronized (APPS_LOCK) {
+                appsJson = json;
+                appsKey = key;
+                appsAt = android.os.SystemClock.elapsedRealtime();
+            }
+            Http.json(out, 200, json);
         } catch (org.json.JSONException e) {
             Http.err(out, 500, "Could not list the apps: " + e.getMessage());
         }
     }
+
+    /** The last app list sent to the tablet (round 40): its text, which apps it was made from, and when. */
+    private static final Object APPS_LOCK = new Object();
+    private static String appsJson;
+    private static String appsKey;
+    private static long appsAt;
 
     /**
      * The display an app shown to the tablet runs on (0 = none). Round 40 (H1): set only by an app video, and cleared only by the request

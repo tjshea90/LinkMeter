@@ -393,3 +393,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-12T19:20:00Z note: Tj chose no phone screen resize for Novig
 - 2026-12-12T19:35:30Z WORK IN PROGRESS (not finished, not built): round 40 start: release review rule in CLAUDE.md, three v0.2.279 reviews copied to docs; next: phone H1 fix
 - 2026-12-12T19:45:52Z WORK IN PROGRESS (not finished, not built): round 40: H1 newest-wins + APP_DISPLAY, restore before Novig, recover retry, batched AppSession reads/motion, isolated restore steps, shifted Enter in RemoteKeyboard, switch confirmed by DisplayTop; next: tablet switch guard and tablet items
+- 2026-12-12T19:51:03Z WORK IN PROGRESS (not finished, not built): round 40: tablet items (rotation keyboard reset B1, Recents dedupe/closed B4/A9, Home list keys A8, phone app list cache, SMS cap B7, Sound icon G1, ctl-down keeps session A11, held taps retry A4, EdgeRoot B5, switch generation guard A1); next: build + findings doc

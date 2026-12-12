@@ -34,6 +34,8 @@ final class KeyboardWatch {
     private final int minPx;
     private final Rect r = new Rect();
     private int fullBottom;
+    /** The frame's right edge at the last look: a change means the tablet turned. */
+    private int lastRight = -1;
     private int fromInsets;
     private int last = -1;
     /** The watch has seen a keyboard at least once: its 0 can be believed. */
@@ -109,6 +111,12 @@ final class KeyboardWatch {
         int h = 0;
         if (pop.isShowing()) {
             probe.getWindowVisibleDisplayFrame(r);
+            if (r.right != lastRight) {
+                // round 40 (Gemini B1): the tablet turned (the frame's width changed). The tallest frame of the old way round says nothing
+                // about this one: turned from upright to sideways it read as a keyboard that was never there. Start again from now.
+                lastRight = r.right;
+                fullBottom = r.bottom;
+            }
             if (r.bottom > fullBottom) {
                 fullBottom = r.bottom; // the tallest it has been is the screen without a keyboard (whatever the bars do)
             }

@@ -689,7 +689,10 @@ final class SmsStore {
                     newest.put(key, at);
                 }
             }
-            return true;
+            // round 40 (Gemini B7, Mica A7): 2000 unread received messages read means there may be more (promo and code threads add
+            // up): the counts are then not whole, and a thread past the cap would lose its unread mark. Not used: the database's own
+            // unread marks stay, as when the counts cannot be read at all.
+            return rows < 2000;
         } catch (RuntimeException e) {
             return false;
         }
