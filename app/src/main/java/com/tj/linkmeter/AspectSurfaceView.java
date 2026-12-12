@@ -68,7 +68,7 @@ final class AspectSurfaceView extends SurfaceView {
                 listener.touch(0, x, y);
                 return true;
             case MotionEvent.ACTION_MOVE:
-                if (tracking && e.getEventTime() - lastMove >= 25) {
+                if (tracking && e.getEventTime() - lastMove >= 8) { // round 38: 8 ms (was 25): drags follow the finger; CtlChannel merges what it cannot send yet
                     lastMove = e.getEventTime();
                     listener.touch(1, x, y);
                 }

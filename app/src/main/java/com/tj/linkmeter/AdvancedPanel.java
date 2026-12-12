@@ -479,6 +479,11 @@ final class AdvancedPanel {
                 Ui.lp(c, 6));
         col.addView(note("Keyboards then show their incognito mode, and some switch glide typing off while it is on. If glide "
                 + "typing does not work, leave this off."), Ui.lp(c, 2));
+        col.addView(check("Run app: open the tablet's keyboard by itself", prefs.appAutoKeyboard(), prefs::setAppAutoKeyboard), Ui.lp(c, 6));
+        col.addView(note("On: when you tap a text field in an app you run, the tablet's keyboard opens by itself, the picture moves up so the "
+                + "field stays above it, and it closes when the app is done with it. While the app is shown, the phone's keyboard is "
+                + "switched to LinkMeter's, which types what the tablet sends (emoji and accents too). Your usual phone keyboard is put back "
+                + "when you close the app. Off: only the Type button opens it. It takes effect the next time you run an app."), Ui.lp(c, 2));
         col.addView(Ui.button(c, "Test the keyboard", v -> host.testKeyboard()), Ui.lp(c, 6));
 
         // ---------------------------------------------------------------- info

@@ -58,6 +58,19 @@ final class AppStream {
     private TypingView typing;
     private TextView msg;
     private boolean typingOn;
+    /** Round 38: how tall the tablet's keyboard is now (KeyboardWatch), and whether it was up at the last look. */
+    private KeyboardWatch kbWatch;
+    private int kbHeight;
+    /** The phone's app asked for the keyboard and has not let it go (RemoteKeyboard's "ime s" / "ime h"). */
+    private boolean fieldWanted;
+    /** The app display's size in pixels (onInfo), to turn its cursor's place into a place on the tablet. */
+    private int appW;
+    private int appH;
+    /** Where the last touch went down, in the stage's pixels (-1: none yet): the place being typed in when the phone gives no cursor. */
+    private int lastTapY = -1;
+    /** The phone field's cursor, in the app display's pixels (null: none since the keyboard was last asked for). */
+    private int[] caret;
+    private int showTries;
     private FrameLayout panel;
     /** Close and Apps end the app on the phone too; a pause or a lost link only ends the picture. */
     private boolean closeOnPhone;
@@ -277,6 +290,11 @@ final class AppStream {
             public void blocked() {
                 Toast.makeText(act, "The phone never types * or #.", Toast.LENGTH_SHORT).show();
             }
+
+            @Override
+            public void keyboardBack() {
+                keyboardClosed(); // Back closed the keyboard (it never reaches the window's own Back)
+            }
         });
         stage.addView(typing, new FrameLayout.LayoutParams(1, 1));
 
@@ -373,8 +391,8 @@ final class AppStream {
         dlg.setOnKeyListener((d, code, e) -> {
             if (code == KeyEvent.KEYCODE_BACK) {
                 if (e.getAction() == KeyEvent.ACTION_UP) {
-                    if (typingOn) {
-                        toggleTyping();
+                    if (keyboardUp()) {
+                        closeKeyboard();
                     } else {
                         send("k 4"); // the tablet's Back is the app's Back; the Close button leaves
                     }
@@ -386,6 +404,14 @@ final class AppStream {
         dlg.setOnDismissListener(d -> end());
 
         vid.setListener((action, x, y) -> {
+            if (action == 0) {
+                lastTapY = RemoteField.toView(y, vid.getTop(), vid.getHeight(), appH > 0 ? appH : vid.getHeight());
+                if (typingOn) {
+                    // the tap may move the phone's cursor: the keyboard's copy of the text typed so far no longer matches what is around it,
+                    // so it starts again from here (as when the cursor keys are used)
+                    restartTyping();
+                }
+            }
             CtlChannel cc = ctl;
             if (cc == null || cc.isDead()) {
                 if (action == 0) {
@@ -420,6 +446,11 @@ final class AppStream {
         }
         dlg.show();
         immersive();
+        if (kbWatch != null) {
+            kbWatch.stop(); // shown again without an end(): one watch at a time
+        }
+        kbWatch = new KeyboardWatch(act, root, this::keyboardHeight);
+        kbWatch.start();
     }
 
     private void immersive() {
@@ -517,7 +548,8 @@ final class AppStream {
             int dpi = AppSizing.density(shortSide, stageShort, tabletDpi, prefs.appSizePct());
             q = "app=" + pkg + "&w=" + w + "&h=" + h + "&dpi=" + dpi + "&br=" + (Math.max(prefs.vidKbps(), 3000) * 1000L)
                     + "&fps=" + Math.max(30, prefs.vidFps() == 0 ? 60 : prefs.vidFps()) + "&smart=" + (prefs.smartBitrate() ? 1 : 0)
-                    + (prefs.appMatchDensity() ? "&dens=1" : "") + textQuery() + (locOn ? "&loc=1" : "") + prefs.codecQuery() + (prefs.appBlackScreen() ? "&dark=1" : "") + (prefs.appPanelOff() ? "&panel=1" : ""); // what the phone's own screen does meanwhile
+                    + (prefs.appMatchDensity() ? "&dens=1" : "") + textQuery() + (locOn ? "&loc=1" : "") + prefs.codecQuery() + (prefs.appBlackScreen() ? "&dark=1" : "") + (prefs.appPanelOff() ? "&panel=1" : "") // what the phone's own screen does meanwhile
+                    + (prefs.appAutoKeyboard() ? "&kb=1" : ""); // round 38: the phone tells the tablet when the app wants a keyboard (RemoteKeyboard)
         }
         gotFrame = false;
         final int g = ++gen;
@@ -530,6 +562,8 @@ final class AppStream {
                             if (g == gen) {
                                 vid.setPhoneSize(pw, ph); // in app mode the "phone size" is the app's own display
                                 vid.setAspect(pw, ph);
+                                appW = pw;
+                                appH = ph;
                             }
                         });
                     }
@@ -732,6 +766,13 @@ final class AppStream {
                 if (old != null && old != fc) {
                     old.close(); // the dead one this replaces
                 }
+                if (forApp) {
+                    fc.listen(line -> act.ui.post(() -> {
+                        if (ctl == fc && open) {
+                            phoneLine(line);
+                        }
+                    }));
+                }
             });
         }, "linkmeter-app-ctl").start();
     }
@@ -747,8 +788,13 @@ final class AppStream {
 
     private void sendText(String text) {
         String s = TypingFilter.keep(text);
-        for (int i = 0; i < s.length(); i += 60) {
-            String part = s.substring(i, Math.min(s.length(), i + 60));
+        for (int i = 0; i < s.length(); ) {
+            int e = Math.min(s.length(), i + 60);
+            if (e < s.length() && Character.isHighSurrogate(s.charAt(e - 1))) {
+                e--; // an emoji's two halves stay in one line: the phone's keyboard types each line as a whole
+            }
+            String part = s.substring(i, e);
+            i = e;
             StringBuilder sb = new StringBuilder("t ");
             for (int j = 0; j < part.length(); j++) {
                 sb.append(String.format(Locale.US, "%04x", (int) part.charAt(j)));
@@ -757,17 +803,164 @@ final class AppStream {
         }
     }
 
+    // ------------------------------------------------------------ the keyboard (round 38)
+
+    /**
+     * The Type button. It used to flip a flag, so after the keyboard closed itself (Back, or its own "hide" key) the flag still said
+     * "open" and the next press closed a keyboard that was not there: it took two or three presses. Now it goes by whether the keyboard
+     * is really up (KeyboardWatch; the flag only where the watch has never seen one).
+     */
     private void toggleTyping() {
-        InputMethodManager imm = (InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE);
-        typingOn = !typingOn;
-        if (typingOn) {
-            typing.setSuggestions(prefs.keyboardSuggestions());
-            typing.setIncognito(prefs.keyboardIncognito());
-            typing.requestFocus();
-            typing.post(() -> imm.showSoftInput(typing, 0));
+        if (keyboardUp()) {
+            closeKeyboard();
         } else {
-            imm.hideSoftInputFromWindow(typing.getWindowToken(), 0);
-            typing.clearFocus();
+            boolean changed = fieldWanted ? false : typing.setField(0, 0); // no field asked for: the plain field of the Type button
+            openKeyboard(changed);
+        }
+    }
+
+    private boolean keyboardUp() {
+        if (kbWatch != null && kbWatch.works()) {
+            return kbHeight > 0;
+        }
+        return typingOn;
+    }
+
+    /** Opens the tablet's keyboard on the typing field, trying again for a moment: one try right after a tap or a panel can come too early. */
+    private void openKeyboard(boolean restart) {
+        InputMethodManager imm = (InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE);
+        typingOn = true;
+        typing.setSuggestions(prefs.keyboardSuggestions());
+        typing.setIncognito(prefs.keyboardIncognito());
+        if (!typing.hasFocus()) {
+            typing.requestFocus();
+        } else if (restart) {
+            imm.restartInput(typing);
+        }
+        showTries = 0;
+        act.ui.removeCallbacks(showTry);
+        act.ui.post(showTry);
+        repan();
+    }
+
+    private final Runnable showTry = new Runnable() {
+        @Override
+        public void run() {
+            if (!open || !typingOn || typing == null) {
+                return;
+            }
+            if (kbWatch != null && kbWatch.works() && kbHeight > 0) {
+                return; // it is up
+            }
+            InputMethodManager imm = (InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (!typing.hasFocus()) {
+                typing.requestFocus();
+            }
+            boolean ok = imm.showSoftInput(typing, 0);
+            if (++showTries < 8) {
+                act.ui.postDelayed(this, ok ? 200 : 60);
+            }
+        }
+    };
+
+    private void closeKeyboard() {
+        act.ui.removeCallbacks(showTry);
+        InputMethodManager imm = (InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE);
+        imm.hideSoftInputFromWindow(typing.getWindowToken(), 0);
+        keyboardClosed();
+        typing.clearFocus();
+    }
+
+    /** The keyboard is down (closed here, by Back, or by itself): the flag follows and the picture goes back down. */
+    private void keyboardClosed() {
+        typingOn = false;
+        act.ui.removeCallbacks(showTry);
+        caret = null;
+        repan();
+    }
+
+    /** The keyboard starts again on an empty field (the phone keeps what was typed): after a tap that may have moved the phone's cursor. */
+    private void restartTyping() {
+        if (typing != null && typing.hasFocus()) {
+            InputMethodManager imm = (InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE);
+            imm.restartInput(typing);
+        }
+    }
+
+    /** KeyboardWatch: the keyboard's height changed. */
+    private void keyboardHeight(int px) {
+        boolean wasUp = kbHeight > 0;
+        kbHeight = px;
+        if (wasUp && px == 0) {
+            keyboardClosed();
+        } else {
+            repan();
+        }
+    }
+
+    /** A line from the phone's keyboard (RemoteKeyboard) on the touch connection. */
+    private final Runnable hideLater = () -> {
+        if (!fieldWanted && typingOn) {
+            closeKeyboard();
+        }
+    };
+
+    private void phoneLine(String line) {
+        int[] show = RemoteField.parseShow(line);
+        if (show != null) {
+            fieldWanted = true;
+            act.ui.removeCallbacks(hideLater);
+            caret = null;
+            boolean changed = typing.setField(show[0], show[1]);
+            if (prefs.appAutoKeyboard()) {
+                if (!typingOn || changed || !keyboardUp()) {
+                    openKeyboard(changed);
+                }
+            }
+            repan();
+            return;
+        }
+        if (RemoteField.HIDE.equals(line)) {
+            fieldWanted = false;
+            // a field that hands over to the next one says "let go" and "show" a moment apart: only a "let go" that stays closes the keyboard
+            act.ui.removeCallbacks(hideLater);
+            act.ui.postDelayed(hideLater, 300);
+            return;
+        }
+        int[] c = RemoteField.parseCaret(line);
+        if (c != null) {
+            caret = c;
+            repan();
+        }
+    }
+
+    /**
+     * Moves the picture up just enough that the place being typed in stays above the keyboard, as a phone app moves its own window: the
+     * phone field's cursor when the phone says where it is, else the place last tapped; back down when the keyboard closes. Touches still
+     * land where the finger is (the picture moves with its touch area).
+     */
+    private void repan() {
+        if (stage == null || vid == null) {
+            return;
+        }
+        int pan = 0;
+        int kb = kbHeight;
+        if (kb == 0 && typingOn && (kbWatch == null || !kbWatch.works())) {
+            kb = stage.getHeight() * 2 / 5; // the watch has never seen a keyboard on this tablet: a fair guess beats a hidden field
+        }
+        if (kb > 0 && (typingOn || fieldWanted)) {
+            int focusBottom = -1;
+            if (caret != null && appH > 0) {
+                focusBottom = RemoteField.toView(caret[2], vid.getTop(), vid.getHeight(), appH);
+            } else if (lastTapY >= 0) {
+                focusBottom = lastTapY + Ui.dp(act, 24); // the rest of a field that was tapped in its middle
+            }
+            if (focusBottom >= 0) {
+                pan = RemoteField.pan(focusBottom, stage.getHeight(), kb, Ui.dp(act, 16));
+            }
+        }
+        if (Math.round(-stage.getTranslationY()) != pan) {
+            stage.animate().translationY(-pan).setDuration(160).start();
         }
     }
 
@@ -882,6 +1075,12 @@ final class AppStream {
         InputMethodManager imm = (InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE);
         if (typing != null) {
             imm.hideSoftInputFromWindow(typing.getWindowToken(), 0);
+        }
+        act.ui.removeCallbacks(showTry);
+        act.ui.removeCallbacks(hideLater);
+        if (kbWatch != null) {
+            kbWatch.stop();
+            kbWatch = null;
         }
         act.ui.removeCallbacks(hidePanelLater);
         if (closeOnPhone) {

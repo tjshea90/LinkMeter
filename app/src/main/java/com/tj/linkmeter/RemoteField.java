@@ -127,19 +127,19 @@ final class RemoteField {
 
     static final String HIDE = "ime h";
 
+    private static final java.util.regex.Pattern SHOW = java.util.regex.Pattern.compile("ime s [0-9a-f]{1,8} [0-9a-f]{1,8}");
+    private static final java.util.regex.Pattern CARET = java.util.regex.Pattern.compile("ime c -?[0-9]{1,6} -?[0-9]{1,6} -?[0-9]{1,6}");
+
     static String caretLine(int x, int top, int bottom) {
         return "ime c " + x + " " + top + " " + bottom;
     }
 
     /** {type, options} of an "ime s" line, or null. */
     static int[] parseShow(String line) {
-        if (line == null || !line.startsWith("ime s ")) {
-            return null;
+        if (line == null || !SHOW.matcher(line).matches()) {
+            return null; // exactly what showLine writes: lower-case hex, no sign, nothing before or after
         }
         String[] p = line.split(" ");
-        if (p.length != 4 || p[2].length() > 8 || p[3].length() > 8) {
-            return null;
-        }
         try {
             return new int[] {(int) Long.parseLong(p[2], 16), (int) Long.parseLong(p[3], 16)};
         } catch (NumberFormatException e) {
@@ -149,13 +149,10 @@ final class RemoteField {
 
     /** {x, top, bottom} in the phone display's pixels of an "ime c" line, or null. */
     static int[] parseCaret(String line) {
-        if (line == null || !line.startsWith("ime c ")) {
+        if (line == null || !CARET.matcher(line).matches()) {
             return null;
         }
         String[] p = line.split(" ");
-        if (p.length != 5) {
-            return null;
-        }
         try {
             int x = Integer.parseInt(p[2]);
             int top = Integer.parseInt(p[3]);

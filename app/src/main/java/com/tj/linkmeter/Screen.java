@@ -1264,7 +1264,8 @@ final class Screen {
 
     static String videoLog() {
         String touch = "\nTouch helper: " + (injectFailures == 0 ? "no touch or key refused since LinkMeter started"
-                : injectFailures + " touches/keys refused or failed, the last: " + injectLastErr);
+                : injectFailures + " touches/keys refused or failed, the last: " + injectLastErr)
+                + "\nRun app keyboard: " + RemoteKeyboard.report();
         BitrateGovernor g = lastGov;
         if (g == null) {
             return "no built-in video since LinkMeter started" + touch;

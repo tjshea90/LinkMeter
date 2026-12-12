@@ -63,6 +63,12 @@ always.
   suggestions work (Options > Keyboard > "Suggestions and glide typing"); switch that off to send exactly the letters you tap, which is
   better for codes, web addresses and passwords. "Incognito" (off) asks the keyboard not to learn what you type; some keyboards then
   also switch glide typing off. The phone never types `*` or `#`.
+- **Run app > typing:** tap a text field in the app and the tablet's keyboard opens by itself (the same kind of keys as the field:
+  digits for a number, the field's own Search or Send button), the picture slides up so the field stays above the keyboard, and the
+  keyboard closes when the app is done with it. Emoji and accented letters are typed too. While an app is shown, the phone's keyboard
+  is LinkMeter's (it shows nothing on the phone); your own keyboard is put back when you close the app. Switch it off in Options >
+  Keyboard > "Run app: open the tablet's keyboard by itself" (then only the Type button opens it). Type opens the keyboard on the
+  first press either way.
 - **Texts:** off until you switch them on at the phone (card "Texts"). The list opens at once and keeps itself up to date (a new text
   appears within a second or two, no need to open the conversation). Under each name the list shows the last message, also for a group
   text or a picture message (a picture alone reads "Attachment"; when the phone's list has no words for one, the tablet asks for that

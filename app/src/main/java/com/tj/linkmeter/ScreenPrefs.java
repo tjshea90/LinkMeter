@@ -346,6 +346,19 @@ final class ScreenPrefs {
         Cfg.setBool(c, "kbIncognito", v);
     }
 
+    /**
+     * Run app: the tablet's keyboard opens by itself when a text field in the app wants one, and closes when it no longer does, as in an
+     * app installed on the tablet. While an app is shown the phone's own keyboard is LinkMeter's (it only reports what the field wants and
+     * types what the tablet sends); the phone's usual keyboard is put back when the app is closed. On by default; off = the Type button only.
+     */
+    boolean appAutoKeyboard() {
+        return Cfg.getBool(c, "appAutoKb", true);
+    }
+
+    void setAppAutoKeyboard(boolean v) {
+        Cfg.setBool(c, "appAutoKb", v);
+    }
+
     void setShowStats(boolean v) {
         Cfg.setBool(c, "stats", v);
     }
