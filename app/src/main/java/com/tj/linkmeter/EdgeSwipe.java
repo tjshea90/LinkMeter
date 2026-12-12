@@ -14,8 +14,20 @@ public final class EdgeSwipe {
     public static final int SWIPE = 1;
     public static final int PASS = 2;
 
-    /** How long a touch at the edge is held at most before it goes to the app (a long press must still be a long press). */
-    public static final long HOLD_MS = 220;
+    /**
+     * How long a touch at the edge is held at most before it goes to the app (a long press must still be a long press). Round 42 (Mica
+     * A5/B10): 160 ms, was 220. A long press counts from when the press reaches the phone, so every ms held here is a ms later; a swipe
+     * meant for the panel covers its 28 dp much faster than this (a slow one at about 200 dp a second still does).
+     */
+    public static final long HOLD_MS = 160;
+
+    /**
+     * Round 42 (Gemini B5 of v0.2.279, Mica B10): only the middle of the edge opens the panel, from BAND_TOP to BAND_BOTTOM of the height,
+     * around the handle. A touch nearer a corner (an app's menu button at the top right, a Send button at the bottom right) goes to the app
+     * at once, with no hold at all.
+     */
+    public static final float BAND_TOP = 0.15f;
+    public static final float BAND_BOTTOM = 0.85f;
 
     private EdgeSwipe() {
     }
@@ -23,6 +35,11 @@ public final class EdgeSwipe {
     /** Does a touch that goes down at x start at the edge (the last edgePx of a width w)? */
     public static boolean atEdge(float x, int w, int edgePx) {
         return w > 0 && edgePx > 0 && x >= w - edgePx;
+    }
+
+    /** Round 42: at the edge AND in the middle band of the height h (see BAND_TOP): only such a touch is held. */
+    public static boolean atEdge(float x, float y, int w, int h, int edgePx) {
+        return atEdge(x, w, edgePx) && h > 0 && y >= h * BAND_TOP && y <= h * BAND_BOTTOM;
     }
 
     /**

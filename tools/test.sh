@@ -135,6 +135,11 @@ java -cp "$out" com.tj.linkmeter.EdgeSwipeTest || fail=1
 echo "== Touches and keys held while the Run app's touch connection comes back, then sent in order (HeldLines: only fresh ones, only whole touches)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/HeldLines.java tools/test/HeldLinesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.HeldLinesTest || fail=1
+echo "== Round 42: the Run app's app drawer (DrawerModel: every app once, the apps opened from the tablet that are still on the phone, a launcher's search order) and the side panel's columns (PanelFit)"
+javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/DrawerModel.java tools/test/DrawerModelTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.DrawerModelTest || fail=1
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/PanelFit.java tools/test/PanelFitTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.PanelFitTest || fail=1
 echo "== The Run app's recent apps, newest first, for Recents and the in-stream picker (RecentApps)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/RecentApps.java tools/test/RecentAppsTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.RecentAppsTest || fail=1

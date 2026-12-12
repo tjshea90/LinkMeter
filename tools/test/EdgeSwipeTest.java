@@ -18,6 +18,17 @@ public final class EdgeSwipeTest {
         check(EdgeSwipe.atEdge(599, w, edge) && EdgeSwipe.atEdge(578, w, edge), "inside the strip");
         check(!EdgeSwipe.atEdge(577, w, edge) && !EdgeSwipe.atEdge(300, w, edge), "outside the strip: straight to the app");
         check(!EdgeSwipe.atEdge(599, 0, edge), "no width yet: never held");
+        // round 42: only the middle band of the edge is held; the corners (menu at the top right, Send at the bottom right) go straight on
+        int h = 973;
+        check(EdgeSwipe.atEdge(590, 486, w, h, edge), "middle of the edge: held");
+        check(EdgeSwipe.atEdge(590, 146, w, h, edge) && EdgeSwipe.atEdge(590, 827, w, h, edge), "the band's own ends are held");
+        check(!EdgeSwipe.atEdge(590, 60, w, h, edge), "top right corner (an app's menu button): straight to the app");
+        check(!EdgeSwipe.atEdge(590, 940, w, h, edge), "bottom right corner (a Send button): straight to the app");
+        check(!EdgeSwipe.atEdge(300, 486, w, h, edge), "middle of the screen: straight to the app");
+        check(!EdgeSwipe.atEdge(590, 486, w, 0, edge), "no height yet: never held");
+        check(EdgeSwipe.BAND_BOTTOM - EdgeSwipe.BAND_TOP >= 0.6f, "the band stays tall enough to find (60% or more of the edge)");
+        int sideways = 600;
+        check((EdgeSwipe.BAND_BOTTOM - EdgeSwipe.BAND_TOP) * sideways > 56 * 4, "sideways the band is still several handles tall");
         int open = 28;
         int slop = 10;
         check(EdgeSwipe.moved(0, 0, open, slop) == EdgeSwipe.WAIT, "not moved: wait");
@@ -30,7 +41,7 @@ public final class EdgeSwipeTest {
         check(EdgeSwipe.moved(-15, 0, open, slop) == EdgeSwipe.PASS, "to the right: the app's");
         check(EdgeSwipe.moved(20, 2, open, slop) == EdgeSwipe.WAIT, "left but not far yet: wait");
         check(EdgeSwipe.ended() == EdgeSwipe.PASS, "a tap at the edge reaches the app");
-        check(EdgeSwipe.HOLD_MS > 100 && EdgeSwipe.HOLD_MS < 400, "held only briefly (a long press stays a long press)");
+        check(EdgeSwipe.HOLD_MS > 100 && EdgeSwipe.HOLD_MS <= 160, "held only briefly (a long press stays a long press; round 42: 160 ms at most)");
         // no movement can both open the panel and reach the app
         for (int dx = -80; dx <= 80; dx += 2) {
             for (int dy = -80; dy <= 80; dy += 2) {
