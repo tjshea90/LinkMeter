@@ -28,3 +28,25 @@ correctness/efficiency fixes; tests; assembleRelease; ONE pre-release reviewer -
 - Inputs saved: /mnt/project-files/linkmeter-reviews/inputs/Linkmeter_Release_Review_V0_2_297_Gemini_2026_12_12.md, LinkMeter_v0.2.297_audit_Mica.md
 - Release 299 (60 Hz) CI run 49047972139 in progress when round 44 began.
 - Plan: verdicts in docs/ROUND44_FINDINGS.md; build on branch claude/linkmeter-round43 (CI merges to main).
+### Round 44 verdict plan (decided; implement in this order, tick as done)
+- [ ] G-B1/M-K4 keyboard reopen: keep caret through close (closedCaret), clear on show/hide/switch/end; remove reopenOnField in end/openDrawer/closeKeyboard/autoPause; cancel touch no reopen; fallback 64->40 dp; switch clears fieldWanted/fieldTapY
+- [ ] G-B2/M-F3 BuiltInVideo.open(gone): head wait polls gone, awaitFirst(gone); mirror path returns if gone after endAndWait. Cross-slot NOT done
+- [ ] G-B3/M-F2c 30 s no-video check through VideoRetry
+- [ ] G-B4 mayClose guard on app= before newest-wins
+- [ ] G-E1 Call: cached pool (no queue), not bounded queue
+- [ ] G-E2/M-F8 VideoBeat dynamic sleep, IDLE 2000, beat write fail -> gone+close
+- [ ] M-F1 helper alive tick: ScreenEncoder writes len 0 every 2 s idle after first picture; readers skip 0; VideoBeat stops beating + closes when helper silent 10 s (built-in only). Mica's keyframe probe REJECTED (still surface gives no frame)
+- [ ] G-E3 Thumbs.peek + bindIcon skip letter on hit
+- [ ] G-E5 adaptive stillTick
+- [ ] G-A2 Http.enc in AppStream end()
+- [ ] M-F2a no-host retry every 3 s both views; M-F2b Run app never-worked gets VideoRetry 3 starts
+- [ ] M-F4 HEVC fail remembered 10 min
+- [ ] M-F5 tryVideoAgain repost when appShown; returns reset after 30 s stable; 2 starts per return; ever-worked returns after 5 at 2 min -> 5 min
+- [ ] M-F7 keep note text; M-F9 VideoWifi 10 s tail; M-F10 info text
+- [ ] M-F12 phone ring last 20 video starts/ends in Probe; tablet counters in Information
+- [ ] M-K1 am start -a MAIN -c LAUNCHER for display launches (openOnDisplay only; openOnScreen/Novig untouched)
+- [ ] M-K2 APP_SHOWN from sole resumed app on success
+- [ ] M-K5 Run app holds lines until first picture of a start
+- [ ] M-K6 zone/full lift from picture bottom
+- [ ] M-K8 font strict number + retry
+- Not done (reasons): G-E4 not a bug (WakeTail 8/30 s); G-E6 no gain; G-E7/M-B2 deferred; G-A1 no effect; M-F6, K3, K7, K9, K10, K11, F11, F2d/e/f, cross-slot, auto-wake
