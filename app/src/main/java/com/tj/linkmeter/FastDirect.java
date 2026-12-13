@@ -89,7 +89,9 @@ final class FastDirect {
                     + "starting; nothing was changed.");
         }
         againTries = 0;
-        if (!Boolean.FALSE.equals(Radios.hotspot(c))) {
+        final Boolean hotspotState = Radios.hotspot(c);
+        final boolean hotspotWas = Boolean.TRUE.equals(hotspotState); // only a hotspot known to be on is switched back on by a rollback
+        if (!Boolean.FALSE.equals(hotspotState)) {
             // on, or the phone does not say: stopping an hotspot that is off does no harm, one that is left on makes the group "busy".
             // The direct way only: the airplane-mode way would take mobile data away for a moment.
             Cells.shellMain(c, "hotspot-stop");
@@ -99,13 +101,13 @@ final class FastDirect {
             Priv.run("cmd wifi set-wifi-enabled enabled 2>&1 || svc wifi enable 2>&1", 20);
             if (!Radios.waitWifi(c, true, 8000)) {
                 throw new Actions.NotDone("Fast Wi-Fi without the hotspot needs the phone's Wi-Fi on, and it did not come on"
-                        + (Priv.ready() ? "." : " (Shizuku is not running)."));
+                        + (Priv.ready() ? "." : " (Shizuku is not running).") + rollback(c, g, hotspotWas));
             }
         }
         allow(c);
         String err = start(c, 20_000L);
         if (err != null) {
-            throw new Actions.NotDone("The phone's Wi-Fi Direct network did not start: " + err);
+            throw new Actions.NotDone("The phone's Wi-Fi Direct network did not start: " + err + rollback(c, g, hotspotWas));
         }
         if (paused || g != GEN.get()) {
             remove(5000L); // switched off or stopped while the group was being made (as resume does)
@@ -115,6 +117,28 @@ final class FastDirect {
         watch(c, g);
         return "Fast Wi-Fi now has its own Wi-Fi network on the phone (" + NAME + ", 2.4 GHz), and the hotspot is off. The tablet joins "
                 + "it by itself.";
+    }
+
+    /**
+     * Audit 2026-12-13 (8): the switch failed after the hotspot was stopped: the mode goes off again (the saved setting would say "on" with
+     * nothing running) and a hotspot that was on comes back, best effort. Returns the sentence to add to the reason. Nothing is done when
+     * another call took over meanwhile (the mode was switched off or on again: that call decides).
+     */
+    private static String rollback(Context c, int g, boolean hotspotWas) {
+        if (g != GEN.get()) {
+            return "";
+        }
+        Cfg.setFastDirect(c, false);
+        remove(5000L); // a group whose answer came late (start timed out) must not appear next to the hotspot (end() sees the mode off now)
+        if (!hotspotWas) {
+            return " Fast Wi-Fi without the hotspot is off again.";
+        }
+        try {
+            Actions.perform(c, "hotspot_on", false);
+            return " The hotspot was switched back on.";
+        } catch (IOException | RuntimeException e) {
+            return " The hotspot could not be switched back on: " + e.getMessage();
+        }
     }
 
     /** fast_direct_off: the group goes, then the hotspot comes back (as Home's Hotspot on does it). */

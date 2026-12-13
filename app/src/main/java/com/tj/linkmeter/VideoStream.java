@@ -379,7 +379,8 @@ final class VideoStream {
             why = streaming ? "Nothing came from the phone for " + (BEAT_TIMEOUT_MS / 1000) + " s" // pre-release R8: the right words for each wait
                     : "The phone did not answer in time";
         } catch (IOException | RuntimeException e) {
-            why = "The video stopped: " + e.getMessage();
+            String broken = drainError;
+            why = broken != null ? "The video stopped: " + broken : "The video stopped: " + e.getMessage();
         } finally {
             run = false;
             VideoWifi.letGo();
@@ -518,6 +519,12 @@ final class VideoStream {
             } catch (RuntimeException e) {
                 if (run) {
                     drainError = "the decoder failed: " + e;
+                    // audit 2026-12-13 (12): the error used to be seen only when the next picture was fed; on a still screen none comes,
+                    // so the stream sat on "Starting" for good. Closing the line ends the read now, and the loop ends with this reason.
+                    Client.Stream s = st;
+                    if (s != null) {
+                        s.close();
+                    }
                 }
                 return;
             }

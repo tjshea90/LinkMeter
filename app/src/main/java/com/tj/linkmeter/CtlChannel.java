@@ -103,6 +103,7 @@ final class CtlChannel {
             } catch (IOException | RuntimeException ignored) {
                 // closed: the owner makes a new channel at the next touch
             }
+            close(); // audit 2026-12-13 (11): the phone ended the line: this channel is dead now (isDead()), not only after a failed write
         }, "linkmeter-ctl-lines");
         t.setDaemon(true);
         t.start();

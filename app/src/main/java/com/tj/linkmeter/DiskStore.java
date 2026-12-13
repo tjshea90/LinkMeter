@@ -162,11 +162,10 @@ final class DiskStore implements Store {
             if (part.length() != len) {
                 throw new IOException("the file was cut short");
             }
-            if (dest.exists() && !dest.delete()) {
-                throw new IOException("couldn't replace " + dest.getName());
-            }
-            if (!part.renameTo(dest)) {
-                throw new IOException("couldn't finish " + dest.getName());
+            // audit 2026-12-13 (14): the rename replaces an old file in one step; the old one is deleted only if that did not work, so
+            // a failed finish no longer loses both the old file and the finished part
+            if (!part.renameTo(dest) && !(dest.exists() && dest.delete() && part.renameTo(dest))) {
+                throw new IOException(dest.exists() ? "couldn't replace " + dest.getName() : "couldn't finish " + dest.getName());
             }
             done = true;
             if (mtimeSec > 0) {

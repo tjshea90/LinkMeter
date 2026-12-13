@@ -463,7 +463,12 @@ public class MainActivity extends Activity {
         bar = new BarButton[tabs.length];
         for (int i = 0; i < tabs.length; i++) {
             final int idx = i;
-            BarButton b = new BarButton(this, tabs[i].icon(), tabs[i].title(), v -> showTab(idx, true));
+            BarButton b = new BarButton(this, tabs[i].icon(), tabs[i].title(), v -> {
+                if (cur == tabs[idx]) {
+                    return; // audit 2026-12-13 (2): a tap on the tab already shown rebuilt it (and the Screen tab could put the phone to sleep)
+                }
+                showTab(idx, true);
+            });
             b.setLabelSize(11f);
             barRow.addView(b, new LinearLayout.LayoutParams(0, Ui.dp(this, 58), 1f));
             bar[i] = b;
@@ -686,7 +691,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static final int REQ_VPN = 11;
+    private static final int REQ_VPN = 11; // (the same number as REQ_CALLS, but that one answers in onRequestPermissionsResult, this in onActivityResult: no clash; 12 is REQ_ACTIVITY_VPN)
     private static final int REQ_ACTIVITY_VPN = 12;
     /** Held only across the brief gap between asking Android's VPN question and {@link #onActivityResult} answering it; never
      * written to {@code Cfg} or any file (see {@link ActivityVpn}'s own class comment for why the key itself never is). */

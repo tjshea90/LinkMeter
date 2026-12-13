@@ -1075,7 +1075,15 @@ final class TextThread {
      * Puts a message in the conversation at once, as "Sending...", and gives it to the phone in the background. Several can be on their
      * way at once: they go to the phone one after the other, in the order they were written.
      */
+    /** Audit 2026-12-13 (5): the number a bubble was sent with, so "Send again" of one whose answer was lost carries the same one (the phone sends once). */
+    private final Map<String, String> cidOf = new HashMap<>();
+
     private void sendMessage(final String text, final List<Attach.Item> items) {
+        sendMessage(text, items, null);
+    }
+
+    private void sendMessage(final String text, final List<Attach.Item> items, String again) {
+        final String cid = again == null || again.isEmpty() ? java.util.UUID.randomUUID().toString() : again;
         // the message is in the conversation at once, as "Sending..."
         final Sms.Msg temp = new Sms.Msg();
         temp.id = "t" + System.nanoTime();
@@ -1092,6 +1100,7 @@ final class TextThread {
             temp.parts.add(p);
         }
         shownWhenSent.put(temp.id, idsOnScreen());
+        cidOf.put(temp.id, cid);
         temps.add(temp);
         updateSend();
         scrollNext = true;
@@ -1109,7 +1118,7 @@ final class TextThread {
                 for (Attach.Item it : items) {
                     ids.add(upload(sms, it));
                 }
-                Sms.SendResult r = sms.send(addresses, "", text, ids);
+                Sms.SendResult r = sms.send(addresses, "", text, ids, cid);
                 recorded = r.ok || !r.id.isEmpty();
                 if (!r.ok) {
                     error = r.error;
@@ -1290,13 +1299,15 @@ final class TextThread {
         }
         TextsViews.show(new AlertDialog.Builder(act).setTitle("Send again?").setMessage(m.body)
                 .setPositiveButton("Send again", (d, w) -> {
+                    String again = null;
                     if (temps.remove(m)) {
                         shownWhenSent.remove(m.id);
                         recordedAt.remove(m.id);
+                        again = cidOf.remove(m.id);
                     } else { // the phone's record of the failed one: hidden here, the new one takes its place
                         tab.local().hide(java.util.Collections.singletonList(m.id));
                     }
-                    sendMessage(m.body, new ArrayList<Attach.Item>()); // as it was written the first time: not translated again
+                    sendMessage(m.body, new ArrayList<Attach.Item>(), again); // as it was written the first time: not translated again
                 }).setNeutralButton("Delete", (d, w) -> doDelete(java.util.Collections.singletonList(m)))
                 .setNegativeButton("Cancel", null));
     }

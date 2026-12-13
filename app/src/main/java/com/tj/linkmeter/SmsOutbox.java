@@ -148,8 +148,16 @@ final class SmsOutbox {
             throw ex;
         }
         entries.add(e);
-        prune();
-        save();
+        try {
+            prune();
+            save();
+        } catch (IOException ex) {
+            entries.remove(e); // audit 2026-12-13 (21): the caller is told it failed, so no phantom entry stays in memory
+            for (File f : made) {
+                f.delete();
+            }
+            throw ex;
+        }
         changed();
         return e.copy();
     }

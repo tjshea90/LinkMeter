@@ -235,6 +235,12 @@ final class RemoteProfile {
             if (wr.length() > 0) {
                 Priv.Result w = Priv.run(wr.append("true").toString(), 20);
                 if (!w.ok()) {
+                    // audit 2026-12-13 (9): the journal already says "on" (and something may have changed): the watchdog must watch it,
+                    // or the brightness and the timeout stay changed until something else restores them
+                    seen();
+                    if (plan.any()) {
+                        arm(app);
+                    }
                     return "Some of the phone's screen settings could not be changed: " + w.out;
                 }
                 String[] back = read(); // the phone may round or limit a value: remember what it kept

@@ -195,7 +195,7 @@ final class Http {
                 r.token = val;
             } else if (name.equals("content-length")) {
                 try {
-                    r.length = Long.parseLong(val);
+                    r.length = Math.max(0, Long.parseLong(val)); // audit 2026-12-13 (23): a negative length is an empty body
                 } catch (NumberFormatException ignored) {
                     r.length = 0;
                 }

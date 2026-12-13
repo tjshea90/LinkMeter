@@ -424,3 +424,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-13T01:15:22Z WORK IN PROGRESS (not finished, not built): Round 44: verdicts doc and handoff (run 300 built green)
 - 2026-12-13T01:34:07Z Round 44 step: pre-release review fixes R1-R10 (build check)
 - 2026-12-13T01:38:25Z Round 44: own audit + the good claims of the Gemini and Mica v0.2.297 reviews, pre-release review fixed
+- 2026-12-13T06:07:16Z Round 45: fixes from the merged audit of v0.2.302 (Run app surface restart, same-tab tap, per-start refusal, text resend cid, Fast Wi-Fi rollback, profile watchdog, sound and touch recovery, decoder failure, safe replace, holdCpu, thumbnails); pre-release review in docs/PRERELEASE_REVIEW_v0.2.303.md

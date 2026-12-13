@@ -247,7 +247,7 @@ final class Thumbs {
 
     /** A loader for the other device: asks it for a small JPEG, keeping a copy on disk. */
     Loader remote(final RemoteStore rs) {
-        return bytes(rs::thumbnail, ".jpg", false);
+        return bytes(rs::thumbnail, ".jpg", true); // audit 2026-12-13 (22): a network error is tried again later, not remembered as "no thumbnail" until a restart
     }
 
     /**

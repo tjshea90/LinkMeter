@@ -559,6 +559,7 @@ final class AppStream {
             @Override
             public void surfaceDestroyed(SurfaceHolder holder) {
                 surfaceReady = false;
+                started = false; // audit 2026-12-13 (1): the next surfaceCreated must be able to start the picture again
                 stopVideo();
             }
         });
@@ -709,7 +710,7 @@ final class AppStream {
         final int g = ++gen;
         say(failures > 0 ? (retry.worked() ? "Reconnecting…" : "Trying again…") : "Starting " + label + (real ? " on the phone's own screen…" : " on the phone…"));
         VideoWifi.use(act);
-        refusedCode = 0;
+        final int[] refusal = new int[1]; // audit 2026-12-13 (3): this start's own refusal; one shared field let an old stream's late 4xx stop a newer start
         video = new VideoStream(host, Cfg.token(act), q, vid.getHolder().getSurface(), prefs.decoder(), prefs.lowDelay() != 2,
                 new VideoStream.Events() {
                     @Override
@@ -788,12 +789,12 @@ final class AppStream {
 
                     @Override
                     public void onRefused(int code) {
-                        refusedCode = code;
+                        refusal[0] = code;
                     }
 
                     @Override
                     public void onEnd(final String why, boolean screenOff) {
-                        final int code = refusedCode;
+                        final int code = refusal[0];
                         act.ui.post(() -> ended(g, why, code));
                     }
                 });
@@ -803,9 +804,6 @@ final class AppStream {
         act.ui.removeCallbacks(beat);
         act.ui.postDelayed(beat, BEAT_MS);
     }
-
-    /** Round 44 (pre-release R1): the code of the phone's refusal for the start under way (0: none). */
-    private volatile int refusedCode;
 
     private void ended(int g, String why, int code) {
         if (g != gen || !open || paused) {
@@ -831,6 +829,10 @@ final class AppStream {
             return;
         }
         failures = Math.max(1, retry.tries());
+        // audit 2026-12-13 (10): the picture dropped for a link reason, so the sound stream (no read timeout: a quiet app sends nothing for
+        // minutes) may be a dead socket; the first picture of the reconnect starts a fresh one (startSound is a no-op while one is alive)
+        stopSound();
+        soundFails = 0;
         say(retry.worked() ? "Reconnecting…" : "Trying again…"); // pre-release R10: a start that never connected is not a reconnect
         act.ui.postDelayed(() -> {
             if (g == gen && open && !paused) {

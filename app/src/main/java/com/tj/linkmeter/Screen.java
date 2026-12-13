@@ -68,7 +68,7 @@ final class Screen {
     }
 
     private static String body(Http.Req r, int max) throws IOException {
-        int n = (int) Math.min(r.length, max);
+        int n = (int) Math.max(0, Math.min(r.length, max)); // audit 2026-12-13 (23): a negative length is an empty body, not a 500
         byte[] b = new byte[n];
         int off = 0;
         while (off < n) {
@@ -1749,17 +1749,18 @@ final class Screen {
             beat.reading();
             int len = b.in.readInt();
             beat.helperAlive();
+            // audit 2026-12-13 (15): the hold is refreshed before the still-screen `continue` below, or a still screen let it run out
+            if (holdCpu && SystemClock.elapsedRealtime() - heldAt > 20000) {
+                // an app that runs for the tablet while the phone's own screen is off must not be put to sleep under it
+                heldAt = SystemClock.elapsedRealtime();
+                Awake.work(c, b, 45000);
+            }
             if (len == 0) { // round 44: a still screen's sign of life from the helper (ScreenEncoder.ALIVE_MS), not a picture
                 continue;
             }
             long waited = SystemClock.elapsedRealtime() - wroteAt; // how long the pump waited for this picture (BitrateGovernor: a still screen's repeats)
             if (len < 0 || len > (4 << 20)) {
                 return; // the helper ended (or sent nonsense)
-            }
-            if (holdCpu && SystemClock.elapsedRealtime() - heldAt > 20000) {
-                // an app that runs for the tablet while the phone's own screen is off must not be put to sleep under it
-                heldAt = SystemClock.elapsedRealtime();
-                Awake.work(c, b, 45000);
             }
             if (buf.length < len + 4) {
                 buf = new byte[len + 4];

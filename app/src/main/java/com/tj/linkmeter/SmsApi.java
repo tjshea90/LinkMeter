@@ -631,6 +631,11 @@ final class SmsApi {
             forgetSend(cid);
             throw e;
         }
+        if (!cid.isEmpty()) {
+            synchronized (recentSends) {
+                recentSends.put(cid, logged.id); // audit 2026-12-13 (6): a duplicate that arrives while this one is still sending gets this id, not ""
+            }
+        }
         try {
             backend.send(out, logged.id);
         } catch (IOException | RuntimeException e) {
