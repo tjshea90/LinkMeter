@@ -67,4 +67,6 @@ Speed and function first: a claim that would cost either was not done, even when
 | K9, K10, K11 icon cache first open, sourceDir, bottom bar rotation | Small or needs the device | Nothing. |
 | tools/test.sh can run an old class after a failed compile | True but harmless: the failed compile already fails the run. | Nothing. |
 
+Pre-release review: `docs/PRERELEASE_REVIEW_v0.2.302.md` (3 Medium, 8 Low; the fixes are listed there).
+
 Not tested on the phone or tablet: everything above is checked by the offline tests and CI only.
