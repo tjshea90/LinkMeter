@@ -541,7 +541,18 @@ final class Screen {
         synchronized (UNLOCK_LOCK) {
             try {
                 KeyguardManager km = (KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
-                if (km == null || !km.isKeyguardLocked() || !PhonePin.mayType(c)) {
+                if (km == null) {
+                    return "";
+                }
+                if (!km.isKeyguardLocked()) {
+                    // pre-release N1: unlocked by hand, face or finger resets Android's own count, so LinkMeter's goes too; else doubts spread
+                    // over days could still switch the PIN off for good without a word
+                    if (PhonePin.hasCounts(c)) {
+                        PhonePin.typed(c, UnlockTry.UNLOCKED);
+                    }
+                    return "";
+                }
+                if (!PhonePin.mayType(c)) {
                     return "";
                 }
                 PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
@@ -646,7 +657,8 @@ final class Screen {
             return " The phone is locked: the saved PIN did not unlock it in its last tries, so LinkMeter stopped typing it. Save the PIN again in the"
                     + " tablet's Settings, or unlock the phone by hand.";
         }
-        return " The phone is still locked" + (unlockSaid == null || unlockSaid.isEmpty() ? "." : ": " + unlockSaid);
+        boolean said = unlockSaid != null && (unlockSaid.startsWith("Still") || unlockSaid.startsWith("Unlock failed")); // N2: never "locked: Unlocked."
+        return " The phone is still locked" + (said ? ": " + unlockSaid : ".");
     }
 
     // ------------------------------------------------------------ live touch channel

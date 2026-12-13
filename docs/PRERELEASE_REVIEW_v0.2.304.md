@@ -27,3 +27,22 @@ a `wip:` commit), the repo and the user's report.
 ## Writer's note on the cause
 
 Agreed with the reviewer: the stronger half of the cause is the old 1.8 s wait for the lock screen to go (a PIN that DID unlock counted as a failure on One UI), not the slow wake. Both are fixed; HANDOFF says so.
+
+## Re-check (same reviewer, against the fixes in the working tree)
+
+| ID | Verdict | Notes |
+|----|---------|-------|
+| R1 | Resolved | `/screen/pin` calls `unlock(km, pm, pin, new int[1])`. `pm` is in scope in that handler. UnlockTryTest passes here. The writer reports `assembleRelease` green; I did not rebuild. |
+| R2 | Resolved | `isKeyguardLocked()` is checked before the swipe and again before the digits. Also, no digits are typed when `isDeviceLocked()` is false. What is left is the shell start-up gap of tens of ms, which cannot be avoided. |
+| R3 | Resolved | DOUBT (digits on a lit screen, then the screen went dark or the wait was cut short) has a cap of 3 in a row. WRONG adds to both counts. Typing into a dark screen is still not counted, which is safe because a dark lock screen does not take digits. At most 3 tries reach Android's count since the last good unlock. With R5 (the old "fails" forgotten once), that is at most 5, so the worst case is one 30 s lockout. It never reaches 15. |
+| R4 | Resolved enough | The wake wait now runs only when the screen is dark. With the screen on, one try takes about 1 s (swipe) + 0.5 s (digits) + up to 3 s ≈ 4.5 s, close to the old 3.5 s. A second unlock for the same pick returns at once. I accept the remaining worst case. |
+| R6 | Resolved | `UNLOCK_LOCK` is held around the PIN typed by hand. |
+| R7 | Resolved | videoRun keeps what `unlockIfSaved` said and passes it to `lockedNote`. |
+| N1 (new) | Medium | PhonePin.java `typed` / Screen.java `unlockIfSaved`: the counts reset ONLY on an UNLOCKED verdict from an automatic try. If the user unlocks the phone by hand (or with face or fingerprint), `unlockIfSaved` returns "" before typing anything, and nothing is reset. Android's own count resets at that unlock, but LinkMeter's does not. So 3 DOUBTs (or 2 WRONGs) spread over days, each followed by a good unlock by hand, switch the PIN off for good without a word on the tablet. That is the same silent switch-off as the user's report, only rarer. Fix: in `unlockIfSaved`, when `km.isKeyguardLocked()` is false, clear FAILS and DOUBTS (for example `PhonePin.typed(c, UnlockTry.UNLOCKED)`, written only when they are not 0). The `/screen/pin` route can do the same when its verdict is UNLOCKED. |
+| N2 (new) | Low | Screen.java `lockedNote`: the phone can lock again after an earlier unlock, for example when it goes dark during the 12 s wait. `unlockSaid` is then "Unlocked." or "The phone is already unlocked.", and the error reads "The phone is still locked: Unlocked.", which contradicts itself. Fix: add `unlockSaid` only when it starts with "Still" or "Unlock failed". Otherwise say "The phone locked itself again." |
+
+## What was done about the re-check
+
+- N1 (Medium): FIXED. `unlockIfSaved` clears both counts (`PhonePin.hasCounts`, `typed(UNLOCKED)`) whenever it finds the phone already unlocked (by hand, face or finger, which resets Android's own count too).
+- N2 (Low): FIXED. `lockedNote` adds the unlock text only when it starts with "Still" or "Unlock failed".
+- Re-checked after the fix: `./gradlew assembleRelease` and `tools/test.sh` green.

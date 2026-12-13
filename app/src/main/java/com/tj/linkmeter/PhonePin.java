@@ -46,6 +46,12 @@ final class PhonePin {
         return valid(s.getString("pin", "")) && s.getInt(FAILS, 0) < MAX_FAILS && s.getInt(DOUBTS, 0) < MAX_DOUBTS;
     }
 
+    /** True when a wrong or unsure try is on either count (pre-release N1: cleared when the phone is found unlocked). */
+    static boolean hasCounts(Context c) {
+        SharedPreferences s = sp(c);
+        return s.getInt(FAILS, 0) > 0 || s.getInt(DOUBTS, 0) > 0;
+    }
+
     /** Writes down what one try told (UnlockTry): unlocked clears both counts, a wrong PIN adds to both, a doubt to the second only. */
     static void typed(Context c, int verdict) {
         SharedPreferences s = sp(c);
