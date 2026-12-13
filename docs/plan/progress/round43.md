@@ -50,3 +50,8 @@ correctness/efficiency fixes; tests; assembleRelease; ONE pre-release reviewer -
 - [ ] M-K6 zone/full lift from picture bottom
 - [ ] M-K8 font strict number + retry
 - Not done (reasons): G-E4 not a bug (WakeTail 8/30 s); G-E6 no gain; G-E7/M-B2 deferred; G-A1 no effect; M-F6, K3, K7, K9, K10, K11, F11, F2d/e/f, cross-slot, auto-wake
+
+## Round 44 status (2026-12-13)
+- All planned code done; tools/test.sh rc 0; docs/ROUND44_FINDINGS.md written; HANDOFF updated.
+- Run 300 (80343f3) = NO_RELEASE build check. Then pre-release review (fresh Agent) on git diff e707bcb..HEAD -> docs/PRERELEASE_REVIEW_v0.2.N.md; fix High/Medium; release; report.
+- RELEASED v0.2.302 (run 302, b302e0d, main = b302e0d, 2026-12-13T01:41Z). Report sent next.
