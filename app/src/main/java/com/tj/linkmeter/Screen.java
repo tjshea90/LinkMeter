@@ -1039,6 +1039,7 @@ final class Screen {
         String codecNote = "";
         boolean hevcUsed = false;
         final StringBuilder why = new StringBuilder();
+        String hevcFailed = null;
         final boolean eng = !onScreen && "1".equals(r.q("eng")); // an app that stays on the phone's own screen never gets the built-in engine (it makes a display)
         if (!appMode && eng && SystemClock.elapsedRealtime() < builtInBadUntil) {
             why.append("not tried again for a few minutes after it failed: ").append(builtInBadWhy); // each failed try costs seconds
@@ -1057,7 +1058,7 @@ final class Screen {
                 }
                 if (built == null) {
                     codecNote = ", H.264 (H.265 not used: " + whyHevc.toString().replaceAll("[^\\x20-\\x7e]", " ") + ")";
-                    noteHevcBad(whyHevc.toString());
+                    hevcFailed = whyHevc.toString(); // remembered below only if H.264 then works (pre-release R6)
                 } else {
                     codecNote = ", H.265";
                     hevcUsed = true;
@@ -1070,6 +1071,9 @@ final class Screen {
                 built = BuiltInVideo.open(c, !appMode, tw, th, (int) (br / 1000), fps, dpiAsked, false, vbr, !appMode, why, gone);
                 if (!own(gone, cur, built)) {
                     return;
+                }
+                if (built != null && hevcFailed != null) {
+                    noteHevcBad(hevcFailed); // H.264 opened where H.265 did not: the H.265 encoder is the problem, not the phone or Shizuku
                 }
             }
             if (built == null && !appMode && oldMirrorLate) {
@@ -1189,6 +1193,7 @@ final class Screen {
             if (appMode) {
                 APP_DISPLAY.set(built.displayId); // round 40 (H1): only an app video sets it; the phone's own screen never touches it
                 APP_SHOWN.set(app); // round 41: what the next switch on this display starts from
+                SHOWN_VIA.set("");
             }
             startDark(c, r, appMode); // black screen and/or panel off, undone by AppDark.stop in serve()
             rec.engine = "built-in " + (hevcUsed ? "H.265" : "H.264");
@@ -1741,9 +1746,10 @@ final class Screen {
         long wroteAt = SystemClock.elapsedRealtime();
         beat.watchHelper(); // round 44 (Mica F1): the helper's own signs of life count from here
         while (!gone.get()) {
+            beat.reading();
             int len = b.in.readInt();
-            if (len == 0) {
-                beat.helperAlive(); // round 44: a still screen's sign of life from the helper (ScreenEncoder.ALIVE_MS), not a picture
+            beat.helperAlive();
+            if (len == 0) { // round 44: a still screen's sign of life from the helper (ScreenEncoder.ALIVE_MS), not a picture
                 continue;
             }
             long waited = SystemClock.elapsedRealtime() - wroteAt; // how long the pump waited for this picture (BitrateGovernor: a still screen's repeats)
@@ -1762,7 +1768,9 @@ final class Screen {
             buf[1] = (byte) (len >>> 16);
             buf[2] = (byte) (len >>> 8);
             buf[3] = (byte) len;
+            beat.reading();
             b.in.readFully(buf, 4, len);
+            beat.helperAlive();
             long t0;
             long t1;
             synchronized (beat.lock) { // round 43: a sign of life never lands inside a picture (VideoBeat)
@@ -1772,7 +1780,6 @@ final class Screen {
                 t1 = SystemClock.elapsedRealtime();
                 beat.wrote();
             }
-            beat.helperAlive();
             wroteAt = t1;
             boolean ask = false;
             if (smart) {
@@ -1848,6 +1855,8 @@ final class Screen {
     private static final AtomicInteger LAUNCH_SEQ = new AtomicInteger();
     /** The app last opened on the shown display (its video request's app, then each switch that opened): the "before" of the next switch. */
     private static final AtomicReference<String> APP_SHOWN = new AtomicReference<>("");
+    /** Round 44 (pre-release R2): when APP_SHOWN is another app's screen that a switch handed off to, the app that was asked for; else "". */
+    private static final AtomicReference<String> SHOWN_VIA = new AtomicReference<>("");
     /** Round 43: the one app resumed on the shown display at the last look of a switch ("" when none or several). */
     private static final AtomicReference<String> ONLY_ON_DISPLAY = new AtomicReference<>("");
     /** The last switch's confirmation for the Probe (round 41, Mica B1.1/B8): the outcome, how long, how many looks, what was seen. */
@@ -1891,6 +1900,11 @@ final class Screen {
             return "{\"err\":\"No app is being shown on the tablet now.\"}"; // never display 0, the phone's own screen
         }
         String before = APP_SHOWN.get();
+        if (pkg.equals(SHOWN_VIA.get())) {
+            // pre-release R2: the app that handed off to the app shown now (a chat that opened a browser tab in its own task) is asked for
+            // again: its task comes forward with the other app's screen still on top, which is it being there, as before round 44
+            before = pkg;
+        }
         boolean[] seen = new boolean[2];
         ONLY_ON_DISPLAY.set(""); // pre-release R1: only this switch's own look counts (a failed launch never looks)
         String err = launchOnDisplay(c, pkg, d);
@@ -1905,6 +1919,7 @@ final class Screen {
             // round 43 (Tj: "the new gui thinks one app is open and on screen even though it isn't"): a switch that failed still says what
             // the display really shows, so the next switch starts from it and the tablet can show the truth
             APP_SHOWN.set(onIt);
+            SHOWN_VIA.set("");
             return "{\"err\":" + org.json.JSONObject.quote(err) + ",\"shown\":" + org.json.JSONObject.quote(onIt) + "}";
         }
         if (err == null && APP_DISPLAY.get() == d) {
@@ -1916,7 +1931,9 @@ final class Screen {
             // says yes at once); a dialog or system screen (not an app of the list) leaves it unknown; a switch overtaken by a newer one
             // counts only when its look already saw it there. Unknown is the careful "before": nothing else is then taken for a hand-off.
             String sole = ONLY_ON_DISPLAY.get();
-            APP_SHOWN.set(AppShown.after(pkg, sole, !sole.isEmpty() && launchable(c, sole), seen[0], seen[1]));
+            String now = AppShown.after(pkg, sole, !sole.isEmpty() && launchable(c, sole), seen[0], seen[1]);
+            APP_SHOWN.set(now);
+            SHOWN_VIA.set(!now.isEmpty() && !now.equals(pkg) ? pkg : ""); // pre-release R2: the app that handed off to it
         }
         return err == null ? "{\"ok\":true}" : "{\"err\":" + org.json.JSONObject.quote(err) + "}";
     }

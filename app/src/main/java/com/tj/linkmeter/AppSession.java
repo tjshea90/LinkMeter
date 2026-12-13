@@ -499,7 +499,7 @@ final class AppSession {
      * and are never written down or put back (the regex before took any run of digits and dots).
      */
     static boolean isScale(String v) {
-        if (v == null || !v.matches("[0-9]{1,2}(\\.[0-9]{1,6})?")) {
+        if (v == null || !v.matches("[0-9]{1,2}(\\.[0-9]{1,12})?")) {
             return false;
         }
         double d = Double.parseDouble(v);

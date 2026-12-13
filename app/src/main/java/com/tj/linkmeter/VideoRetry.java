@@ -9,7 +9,7 @@ package com.tj.linkmeter;
  * try again" after three reconnects. Now: a video that has worked is tried again with a growing wait (0.6, 1.2, 2.4, then 5 s each time,
  * plus up to a tenth more so two tablets never knock in step), and the wait starts again from 0.6 s once a video has run 30 s. Only a
  * video that never showed a picture (three starts in a row), or one that worked and then failed six starts in a row, gives up; the
- * Screen tab then shows pictures and tries the video again by itself after 20 s, 40 s, 80 s and then every 2 minutes.
+ * Screen tab then shows pictures and tries the video again by itself after 20 s, 40 s, 80 s, then every 2 minutes five times and every 5 minutes after.
  */
 final class VideoRetry {
     static final long[] WAIT_MS = {600, 1200, 2400, 5000};

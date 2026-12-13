@@ -13,11 +13,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * "slow connection" and frozen picture of the phone probe). Now an empty packet (length 0, which every tablet since the first version
  * skips) goes out after 2 s with nothing sent (1 s until round 44), and the video head says "X-Caps: beat", so a tablet of this round
  * reads with a time limit (VideoStream.BEAT_TIMEOUT_MS, 8 s) and reconnects at once when the link is gone. Two bytes a second; it sleeps
- * until the beat is due, so pictures that flow wake it only once per 2 s.
+ * until the beat is due, at most 1 s at a time (for the helper check below).
  *
  * <p>Round 44 (Mica F1, a different way): the beat alone could not tell a still screen from a built-in helper that hung, because the
  * beat comes from this app, not from the helper. The helper now sends its own sign of life on a still screen (ScreenEncoder.ALIVE_MS),
- * and once {@link #watchHelper()} was called, a helper silent for {@link #HELPER_SILENT_MS} ends the video: the connection is closed,
+ * and once {@link #watchHelper()} was called, a helper silent for {@link #HELPER_SILENT_MS} while the pump waits on it ends the video: the connection is closed,
  * the video's watch thread ends the helper, and the tablet starts a new video. A beat that cannot be written ends the video too, at
  * once, instead of waiting for the next picture to find the closed connection.
  *
@@ -37,6 +37,7 @@ final class VideoBeat implements Runnable {
     private volatile boolean stopped;
     private volatile boolean watching;
     private volatile long helperSeen;
+    private volatile boolean reading; // pre-release R3: silence counts only while the pump waits on the helper, not while it writes
     /** Round 44: why the beat ended the video ("" when it did not), for the Probe's last videos (VideoRing). */
     volatile String endWhy = "";
     private final Thread thread;
@@ -66,7 +67,14 @@ final class VideoBeat implements Runnable {
 
     /** Round 44: the built-in helper sent a picture or its own sign of life. */
     void helperAlive() {
+        reading = false;
         helperSeen = SystemClock.elapsedRealtime();
+    }
+
+    /** Pre-release R3: the pump now waits for the helper (a slow hotspot that holds up the pump's writes is not the helper's silence). */
+    void reading() {
+        helperSeen = SystemClock.elapsedRealtime();
+        reading = true;
     }
 
     void stop() {
@@ -86,7 +94,7 @@ final class VideoBeat implements Runnable {
                 return;
             }
             now = SystemClock.elapsedRealtime();
-            if (watching && now - helperSeen > HELPER_SILENT_MS) {
+            if (watching && reading && now - helperSeen > HELPER_SILENT_MS) {
                 endWhy = "the helper sent nothing for " + HELPER_SILENT_MS / 1000 + " s";
                 end(); // the helper hung: the watch thread ends it when the connection closes, and the tablet starts again
                 return;

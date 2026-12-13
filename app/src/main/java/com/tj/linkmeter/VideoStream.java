@@ -59,6 +59,10 @@ final class VideoStream {
 
         void onEnd(String why, boolean screenOff);
 
+        /** Round 44 (pre-release R1): the phone answered with this code instead of a video (a refusal: 4xx; busy: 503). Before onEnd. */
+        default void onRefused(int code) {
+        }
+
         /** A picture arrived from the phone (every one, from the video thread: keep it cheap). */
         default void onPacket() {}
 
@@ -309,6 +313,7 @@ final class VideoStream {
                         why = "The phone's screen is off.";
                     } else {
                         why = errText(text);
+                        ev.onRefused(s.code);
                     }
                     break body;
                 }
@@ -318,7 +323,7 @@ final class VideoStream {
                 final int vh = num(vs[1]);
                 ev.onEngine(s.engine);
                 ev.onInfo(num(ps[0]), num(ps[1]), vw, vh);
-                // round 43 (Mica D1/C4): a phone of this round sends a sign of life each second while the picture is still (VideoBeat):
+                // round 43 (Mica D1/C4): a phone of this round sends a sign of life while the picture is still (each second until round 44, every 2 s since) (VideoBeat):
                 // 8 s (BEAT_TIMEOUT_MS) with nothing at all means the link is gone, so the video reconnects instead of waiting on a frozen picture.
                 // An older phone sends nothing while the screen is still: no time limit then, as before.
                 s.sock.setSoTimeout(beats(s.caps) ? BEAT_TIMEOUT_MS : 0);

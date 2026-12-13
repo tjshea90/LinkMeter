@@ -1026,12 +1026,12 @@ final class ScreenTab extends Tab {
      * nothing in 30 s (it used to go to pictures at once, past these waits).
      */
     private void retryOrFall(int gen, String why, boolean hadPicture) {
-        retryCount++;
         long wait = retry.ended(hadPicture, android.os.SystemClock.elapsedRealtime(), (int) (Math.random() * 1000));
         if (wait < 0) {
             fallBack(why, true);
             return;
         }
+        retryCount++; // pre-release R10: only starts again, not falls to pictures
         failures = retry.tries();
         setStatus("Video interrupted (" + why + "). Reconnecting…");
         if (failures >= 3) {
@@ -1097,7 +1097,7 @@ final class ScreenTab extends Tab {
 
     /**
      * Video would not start here: use pictures for now (the saved choice is left alone). Round 43: when the reason can pass ({@code soft})
-     * and video is the saved choice, video is tried again by itself after 20 s, 40 s, 80 s and then every 2 minutes (VideoRetry).
+     * and video is the saved choice, video is tried again by itself after 20 s, 40 s, 80 s, then every 2 minutes five times and every 5 minutes after (VideoRetry).
      */
     private void fallBack(String why, boolean soft) {
         fellBack = true;

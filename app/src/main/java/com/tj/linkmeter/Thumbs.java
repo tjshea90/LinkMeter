@@ -121,15 +121,15 @@ final class Thumbs {
         }
     }
 
-    /**
-     * Shows the thumbnail in target when it is ready. The caller has already put the file-type icon in target; target is only
-     * changed if it still wants this key by then (a recycled list row may want another file).
-     */
     /** Round 44 (Gemini E3): the picture when it is in memory now, else null (nothing is fetched). */
     Bitmap peek(String key) {
         return cache.get(key);
     }
 
+    /**
+     * Shows the thumbnail in target when it is ready. The caller has already put the file-type icon in target; target is only
+     * changed if it still wants this key by then (a recycled list row may want another file).
+     */
     void load(final ImageView target, final String key, final String path, final FileKind kind, final int px, final Loader loader) {
         target.setTag(key);
         Bitmap b = cache.get(key);

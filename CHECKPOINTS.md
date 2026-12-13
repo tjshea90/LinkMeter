@@ -422,3 +422,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-13T01:04:58Z WORK IN PROGRESS (not finished, not built): Round 44 WIP: own audit + Gemini/Mica claims (half done)
 - 2026-12-13T01:11:45Z Round 44 step: own audit and the good claims of the Gemini and Mica v0.2.297 reviews (build check)
 - 2026-12-13T01:15:22Z WORK IN PROGRESS (not finished, not built): Round 44: verdicts doc and handoff (run 300 built green)
+- 2026-12-13T01:34:07Z Round 44 step: pre-release review fixes R1-R10 (build check)

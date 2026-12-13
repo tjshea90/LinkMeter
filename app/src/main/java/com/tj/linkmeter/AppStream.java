@@ -707,8 +707,9 @@ final class AppStream {
         }
         gotFrame = false;
         final int g = ++gen;
-        say(failures > 0 ? "Reconnecting…" : "Starting " + label + (real ? " on the phone's own screen…" : " on the phone…"));
+        say(failures > 0 ? (retry.worked() ? "Reconnecting…" : "Trying again…") : "Starting " + label + (real ? " on the phone's own screen…" : " on the phone…"));
         VideoWifi.use(act);
+        refusedCode = 0;
         video = new VideoStream(host, Cfg.token(act), q, vid.getHolder().getSurface(), prefs.decoder(), prefs.lowDelay() != 2,
                 new VideoStream.Events() {
                     @Override
@@ -786,8 +787,14 @@ final class AppStream {
                     }
 
                     @Override
+                    public void onRefused(int code) {
+                        refusedCode = code;
+                    }
+
+                    @Override
                     public void onEnd(final String why, boolean screenOff) {
-                        act.ui.post(() -> ended(g, why));
+                        final int code = refusedCode;
+                        act.ui.post(() -> ended(g, why, code));
                     }
                 });
         video.start();
@@ -797,18 +804,22 @@ final class AppStream {
         act.ui.postDelayed(beat, BEAT_MS);
     }
 
-    private void ended(int g, String why) {
+    /** Round 44 (pre-release R1): the code of the phone's refusal for the start under way (0: none). */
+    private volatile int refusedCode;
+
+    private void ended(int g, String why, int code) {
         if (g != gen || !open || paused) {
             return;
         }
         video = null;
         // Round 43 (Mica D2, Gemini C1): an app that has shown pictures is reconnected with a growing wait (0.6 s up to 5 s), also when a
-        // reconnect ended before its first picture, and it no longer stops at "Tap here" after three drops. An app that never showed a
-        // picture still stops at once (the phone's answer is then usually a refusal that a second try would only repeat), and so does one
-        // whose reconnects keep showing nothing (VideoRetry).
-        // Round 44 (Mica F2b): a first start that met a busy phone or a weak hotspot is tried again too (three starts with no picture, as
-        // the Screen tab), instead of stopping at "Tap here" on the first refusal
-        long wait = retry.ended(gotFrame, android.os.SystemClock.elapsedRealtime(), (int) (Math.random() * 1000));
+        // reconnect ended before its first picture, and it no longer stops at "Tap here" after three drops; one whose reconnects keep
+        // showing nothing stops (VideoRetry). Round 44 (Mica F2b): a first start that met a busy phone or a weak hotspot is tried again too
+        // (three starts with no picture, as the Screen tab). A start that never showed a picture and that the phone refused (an answer of
+        // 400 to 499: not an app it opens, settings it could not put back, an app that showed nothing) still stops at once with the phone's
+        // reason: a second try would only repeat it, and change the phone's settings again (pre-release R1)
+        long wait = !retry.worked() && code >= 400 && code < 500 ? -1
+                : retry.ended(gotFrame, android.os.SystemClock.elapsedRealtime(), (int) (Math.random() * 1000));
         if (wait < 0) {
             say(why + (engine.isEmpty() ? "" : "\n(video engine: " + engine + ")") + "\n\nTap here to try again.");
             msg.setOnClickListener(v -> {
@@ -820,7 +831,7 @@ final class AppStream {
             return;
         }
         failures = Math.max(1, retry.tries());
-        say("Reconnecting…");
+        say(retry.worked() ? "Reconnecting…" : "Trying again…"); // pre-release R10: a start that never connected is not a reconnect
         act.ui.postDelayed(() -> {
             if (g == gen && open && !paused) {
                 startVideo();
@@ -976,7 +987,7 @@ final class AppStream {
                 if (old != null && old != fc) {
                     old.close(); // the dead one this replaces
                 }
-                if (gotFrame) { // round 44 (K5): before the first picture it waits for the picture (onFrame sends it)
+                if (gotFrame || real) { // round 44 (K5): before the first picture it waits for the picture (onFrame sends it)
                     for (String l : held.drain(android.os.SystemClock.elapsedRealtime())) {
                         fc.send(l); // what was touched or typed while it came back
                     }
@@ -994,9 +1005,10 @@ final class AppStream {
 
     private void send(String line) {
         CtlChannel cc = ctl;
-        if (cc != null && !cc.isDead() && !gotFrame) {
+        if (cc != null && !cc.isDead() && !gotFrame && !real) {
             // Round 44 (Mica K5): before the first picture of a start (the first one, or a reconnect) the phone has no display for the app
-            // yet and drops every touch and key: held (2.5 s at most, whole touches) and sent when the picture comes
+            // yet and drops every touch and key: held (2.5 s at most, whole touches) and sent when the picture comes. Not for an app on the
+            // phone's own screen (Novig), whose screen is always there (pre-release R4)
             held.add(line, android.os.SystemClock.elapsedRealtime());
         } else if (cc != null && !cc.isDead()) {
             cc.send(line);
