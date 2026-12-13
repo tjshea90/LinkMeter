@@ -23,3 +23,8 @@ correctness/efficiency fixes; tests; assembleRelease; ONE pre-release reviewer -
 - Tj said yes. MirrorRate + MirrorRatePlan built; run 298 (1cc3522) green NO_RELEASE.
 - Review docs/PRERELEASE_REVIEW_v0.2.299.md: 1 Medium + 10 Low, all fixed (stub-compiled, 29 plan checks pass).
 - Next: plain checkpoint = release 299; check CI; report to Tj.
+
+## 2026-12-13 round 44 (Tj 00:51Z: own audit + Gemini v0.2.297 + Mica v0.2.297, implement agreed claims)
+- Inputs saved: /mnt/project-files/linkmeter-reviews/inputs/Linkmeter_Release_Review_V0_2_297_Gemini_2026_12_12.md, LinkMeter_v0.2.297_audit_Mica.md
+- Release 299 (60 Hz) CI run 49047972139 in progress when round 44 began.
+- Plan: verdicts in docs/ROUND44_FINDINGS.md; build on branch claude/linkmeter-round43 (CI merges to main).
