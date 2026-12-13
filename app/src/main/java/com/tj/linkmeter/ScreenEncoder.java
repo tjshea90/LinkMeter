@@ -40,6 +40,8 @@ import java.nio.ByteBuffer;
  * screenrecord when this does not give a first picture.
  */
 final class ScreenEncoder {
+    /** Round 44: a still screen's sign of life to the phone app (a packet length of 0) after this long with nothing sent. */
+    static final long ALIVE_MS = 2000;
     private ScreenEncoder() {}
 
     // DisplayManager.VIRTUAL_DISPLAY_FLAG_*
@@ -205,11 +207,21 @@ final class ScreenEncoder {
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         byte[] config = new byte[0];
         byte[] tmp = new byte[256 * 1024];
+        long lastOut = 0; // round 44: when the last packet went out (0: no picture yet)
         try {
             while (true) {
                 int i = codec.dequeueOutputBuffer(info, 200_000);
                 if (i < 0) {
-                    continue; // timeout, or the output format or buffers changed: nothing to send
+                    // timeout, or the output format or buffers changed: nothing to send. Round 44 (Mica F1): after the first picture, a
+                    // still screen sends a length of 0 every 2 s, so the phone app can tell a still screen from a helper or encoder that
+                    // stopped (this loop no longer coming round) and end the video, which the tablet then starts again
+                    long now = android.os.SystemClock.elapsedRealtime();
+                    if (lastOut > 0 && now - lastOut >= ALIVE_MS) {
+                        out.writeInt(0);
+                        out.flush();
+                        lastOut = now;
+                    }
+                    continue;
                 }
                 try {
                     if (info.size > 0) {
@@ -232,6 +244,7 @@ final class ScreenEncoder {
                             }
                             out.write(tmp, 0, info.size);
                             out.flush();
+                            lastOut = android.os.SystemClock.elapsedRealtime();
                         }
                     }
                 } finally {

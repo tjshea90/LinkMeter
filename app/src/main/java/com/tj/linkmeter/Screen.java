@@ -852,7 +852,25 @@ final class Screen {
      * boundaries itself (AnnexBFramer). A negative length means "the next -length bytes are a
      * message" (why video could not start). screenrecord stops after 3 minutes, so it is restarted.
      */
+    /** Round 44 (Mica F12): the last 20 videos, for the Probe. */
+    private static final VideoRing RING = new VideoRing();
+
     private static void video(Context c, Http.Req r, OutputStream out, PowerManager pm) throws IOException {
+        VideoRing.Rec rec = new VideoRing.Rec(SystemClock.elapsedRealtime());
+        try {
+            videoRun(c, r, out, pm, rec);
+        } catch (IOException | RuntimeException e) {
+            if (rec.end.isEmpty()) {
+                rec.end = "error: " + e.getMessage();
+            }
+            throw e;
+        } finally {
+            RING.add(VideoRing.line(rec, SystemClock.elapsedRealtime(),
+                    new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date())));
+        }
+    }
+
+    private static void videoRun(Context c, Http.Req r, OutputStream out, PowerManager pm, VideoRing.Rec rec) throws IOException {
         r.sock.setSoTimeout(0);
         // ?app=<package>: the app runs on a display of its own (not on the phone's screen) and only this video shows it
         final String app = r.q("app").replaceAll("[^0-9A-Za-z._]", "");
@@ -864,10 +882,18 @@ final class Screen {
         // controlled when it ran on a display of its own, not when the phone's screen was shared the ordinary way.
         final String launch = appMode ? "" : r.q("launch").replaceAll("[^0-9A-Za-z._]", "");
         final boolean onScreen = !launch.isEmpty();
+        rec.kind = appMode ? "app " + app : onScreen ? "on the phone's screen " + launch : "screen";
         // made here (round 40), not after the reply's head: a newer app request must be able to end this one from its very start
         final AtomicBoolean gone = new AtomicBoolean();
         final AtomicReference<Process> cur = new AtomicReference<>();
         boolean oldMirrorLate = false;
+        if (appMode && !mayClose(c, app)) {
+            rec.end = "refused: not an app LinkMeter opens";
+            // Round 44 (Gemini B4): an app LinkMeter never shows (itself, Shizuku, the system, no launcher icon) is refused here, before the
+            // newest-wins step below ends the app the tablet shows now for a request that cannot start anything
+            Http.err(out, 400, "That is not an app LinkMeter opens on the tablet.");
+            return;
+        }
         if (appMode || onScreen) {
             // Round 40 (H1 of docs/REVIEW_v0.2.279.md): the newest app request wins. The tablet asks again after a Wi-Fi drop, but the phone may
             // never hear that the old request lost its tablet (a still picture writes nothing, so nothing fails, and the video socket has no read
@@ -889,9 +915,15 @@ final class Screen {
             LiveApp old = LIVE_MIRROR.getAndSet(me);
             if (old != null && !old.endAndWait(10000)) {
                 oldMirrorLate = true; // pre-release R13: a failed start next to it is not the engine's fault
+                rec.oldLate = true;
+            }
+            if (gone.get()) {
+                rec.end = "ended by a newer request";
+                return; // round 44: a newer request of the phone's screen ended this one while it waited: it opens nothing
             }
         }
         if (!appMode && !onScreen && !pm.isInteractive()) {
+            rec.end = "the phone's screen was off";
             Http.json(out, 200, "{\"off\":true}");
             return;
         }
@@ -1014,14 +1046,18 @@ final class Screen {
             final int dpiAsked = (int) Math.max(120, Math.min(640, r.qLong("dpi", 320)));
             final boolean vbr = "1".equals(r.q("vbr"));
             // ?codec=hevc is H.265: about a third fewer bits for the same picture, if this phone's encoder and the tablet's decoder both do it
-            if ("hevc".equals(r.q("codec"))) {
+            if ("hevc".equals(r.q("codec")) && SystemClock.elapsedRealtime() < hevcBadUntil) {
+                // round 44 (Mica F4): an H.265 encoder that failed is not tried again for 10 minutes: each try cost seconds of every start
+                codecNote = ", H.264 (H.265 not tried again for a few minutes after it failed: " + hevcBadWhy + ")";
+            } else if ("hevc".equals(r.q("codec"))) {
                 StringBuilder whyHevc = new StringBuilder();
-                built = BuiltInVideo.open(c, !appMode, tw, th, (int) (br / 1000), fps, dpiAsked, true, vbr, !appMode, whyHevc);
+                built = BuiltInVideo.open(c, !appMode, tw, th, (int) (br / 1000), fps, dpiAsked, true, vbr, !appMode, whyHevc, gone);
                 if (!own(gone, cur, built)) {
                     return;
                 }
                 if (built == null) {
                     codecNote = ", H.264 (H.265 not used: " + whyHevc.toString().replaceAll("[^\\x20-\\x7e]", " ") + ")";
+                    noteHevcBad(whyHevc.toString());
                 } else {
                     codecNote = ", H.265";
                     hevcUsed = true;
@@ -1031,7 +1067,7 @@ final class Screen {
                 if (codecNote.isEmpty()) {
                     codecNote = ", H.264";
                 }
-                built = BuiltInVideo.open(c, !appMode, tw, th, (int) (br / 1000), fps, dpiAsked, false, vbr, !appMode, why);
+                built = BuiltInVideo.open(c, !appMode, tw, th, (int) (br / 1000), fps, dpiAsked, false, vbr, !appMode, why, gone);
                 if (!own(gone, cur, built)) {
                     return;
                 }
@@ -1060,8 +1096,9 @@ final class Screen {
                     built.close();
                     hevcUsed = false;
                     codecNote = ", H.264 (H.265 gave no picture: " + why.toString().replaceAll("[^\\x20-\\x7e]", " ") + ")";
+                    String hevcWhy = "it gave no picture: " + why;
                     why.setLength(0);
-                    built = BuiltInVideo.open(c, false, tw, th, (int) (br / 1000), fps, dpiAsked, false, vbr, false, why);
+                    built = BuiltInVideo.open(c, false, tw, th, (int) (br / 1000), fps, dpiAsked, false, vbr, false, why, gone);
                     if (!own(gone, cur, built)) {
                         return;
                     }
@@ -1070,8 +1107,12 @@ final class Screen {
                     if (built != null && launchErr == null && !built.awaitFirst(12000, why, gone)) {
                         launchErr = "The app was opened on the other display but it showed nothing: " + why;
                     }
+                    if (launchErr == null) {
+                        noteHevcBad(hevcWhy); // only when H.264 then worked: an app that shows nothing either way is not H.265's fault
+                    }
                 }
                 if (launchErr != null) {
+                    rec.end = "could not start: " + launchErr;
                     if (built == null) {
                         Http.err(out, 409, launchErr);
                         return;
@@ -1083,6 +1124,7 @@ final class Screen {
             }
         }
         if (appMode && built == null) {
+            rec.end = "could not start: the built-in engine failed: " + why;
             Http.err(out, 409, "The phone could not show that app on a display of its own: " + why);
             return;
         }
@@ -1119,7 +1161,7 @@ final class Screen {
             throw e;
         }
         DataOutputStream dout = new DataOutputStream(out);
-        // round 43: an empty packet after 1 s with nothing sent, so the tablet can tell a still picture from a dead link (VideoBeat)
+        // round 43: an empty packet after 2 s (round 44; 1 s before) with nothing sent, so the tablet can tell a still picture from a dead link (VideoBeat)
         final VideoBeat beat = new VideoBeat(out, r.sock, gone);
         beat.start();
         int failures = 0;
@@ -1149,8 +1191,16 @@ final class Screen {
                 APP_SHOWN.set(app); // round 41: what the next switch on this display starts from
             }
             startDark(c, r, appMode); // black screen and/or panel off, undone by AppDark.stop in serve()
+            rec.engine = "built-in " + (hevcUsed ? "H.265" : "H.264");
+            rec.firstMs = SystemClock.elapsedRealtime() - rec.t0;
             try {
                 pumpBuiltIn(c, appMode, built, out, r.sock, br, fps, smart, hevcUsed, gone, beat);
+                if (rec.end.isEmpty()) {
+                    rec.end = !beat.endWhy.isEmpty() ? beat.endWhy : gone.get() ? "ended by the tablet or a newer request" : "the helper ended";
+                }
+            } catch (IOException e) {
+                rec.end = !beat.endWhy.isEmpty() ? beat.endWhy : gone.get() ? "ended by the tablet or a newer request" : "the link was lost: " + e.getMessage();
+                throw e;
             } finally {
                 beat.stop();
                 Awake.workDone(built);
@@ -1163,6 +1213,7 @@ final class Screen {
             return;
         }
         startDark(c, r, appMode);
+        rec.engine = "screenrecord";
         try {
             r.sock.setSendBufferSize(128 * 1024);
         } catch (java.net.SocketException ignored) {
@@ -1207,6 +1258,9 @@ final class Screen {
                     rd.setDaemon(true);
                     rd.start();
                     bytes = PacketCutter.pump(q, pkt -> {
+                        if (rec.firstMs < 0) {
+                            rec.firstMs = SystemClock.elapsedRealtime() - rec.t0;
+                        }
                         synchronized (beat.lock) {
                             dout.writeInt(pkt.length);
                             dout.write(pkt);
@@ -1226,6 +1280,7 @@ final class Screen {
                 }
                 if (bytes == 0 && SystemClock.elapsedRealtime() - started < 2500) {
                     if (++failures >= 2) {
+                        rec.end = "screenrecord did not run";
                         synchronized (beat.lock) {
                             sendError(dout, screenrecordError());
                         }
@@ -1239,7 +1294,25 @@ final class Screen {
             Thread.currentThread().interrupt();
         } finally {
             beat.stop();
+            if (rec.end.isEmpty()) {
+                rec.end = !beat.endWhy.isEmpty() ? beat.endWhy : gone.get() ? "ended by the tablet or a newer request" : "";
+            }
         }
+    }
+
+    /** Round 44 (Mica F4): after H.265 failed on this phone it is not tried again for 10 minutes (H.264 then, with the reason). */
+    private static volatile long hevcBadUntil;
+    private static volatile String hevcBadWhy = "";
+
+    private static void noteHevcBad(String why) {
+        if (why.contains("ended by a newer request")) {
+            return; // not the encoder's fault
+        }
+        hevcBadWhy = why.replaceAll("[^\\x20-\\x7e]", " ");
+        if (hevcBadWhy.length() > 160) {
+            hevcBadWhy = hevcBadWhy.substring(0, 160);
+        }
+        hevcBadUntil = SystemClock.elapsedRealtime() + 10 * 60 * 1000L;
     }
 
     /** After the built-in engine failed on this phone it is not tried again for a while (1, 3, then 10 minutes; the tablet sees why in X-Engine). */
@@ -1623,7 +1696,8 @@ final class Screen {
                 + "\nRun app switch: " + lastSwitch
                 + "\nRun app settings: " + (AppSession.status().isEmpty() ? "nothing changed since LinkMeter started" : AppSession.status())
                 + (AppSession.holding(c).isEmpty() ? "" : " (still held: " + AppSession.holding(c) + ")")
-                + "\nScreen tab 60 Hz: " + MirrorRate.status(); // round 43
+                + "\nScreen tab 60 Hz: " + MirrorRate.status() // round 43
+                + "\nLast videos (oldest first):\n" + RING.report(); // round 44 (Mica F12)
         BitrateGovernor g = lastGov;
         if (g == null) {
             return "no built-in video since LinkMeter started" + touch;
@@ -1665,10 +1739,15 @@ final class Screen {
         }
         buf = new byte[256 * 1024];
         long wroteAt = SystemClock.elapsedRealtime();
+        beat.watchHelper(); // round 44 (Mica F1): the helper's own signs of life count from here
         while (!gone.get()) {
             int len = b.in.readInt();
+            if (len == 0) {
+                beat.helperAlive(); // round 44: a still screen's sign of life from the helper (ScreenEncoder.ALIVE_MS), not a picture
+                continue;
+            }
             long waited = SystemClock.elapsedRealtime() - wroteAt; // how long the pump waited for this picture (BitrateGovernor: a still screen's repeats)
-            if (len <= 0 || len > (4 << 20)) {
+            if (len < 0 || len > (4 << 20)) {
                 return; // the helper ended (or sent nonsense)
             }
             if (holdCpu && SystemClock.elapsedRealtime() - heldAt > 20000) {
@@ -1693,6 +1772,7 @@ final class Screen {
                 t1 = SystemClock.elapsedRealtime();
                 beat.wrote();
             }
+            beat.helperAlive();
             wroteAt = t1;
             boolean ask = false;
             if (smart) {
@@ -1831,7 +1911,12 @@ final class Screen {
             // round 41 (pre-release R6a): only a switch seen on the display is the "before" of the next one; one taken as done is not known
             // round 43 (Mica C1): a switch overtaken by a newer one was opened (am start said so), so it is what the display most likely
             // shows now: it is the newer switch's "before" (blank, the newer switch could never see its target hand off to another app)
-            APP_SHOWN.set(seen[0] || seen[1] ? pkg : "");
+            // Round 44 (Mica K2): the one app the last look saw on the display is the truth, not the app asked for. An app that handed off
+            // to another app's screen leaves that app as the "before" (else the next switch takes the other app for its own hand-off and
+            // says yes at once); a dialog or system screen (not an app of the list) leaves it unknown; a switch overtaken by a newer one
+            // counts only when its look already saw it there. Unknown is the careful "before": nothing else is then taken for a hand-off.
+            String sole = ONLY_ON_DISPLAY.get();
+            APP_SHOWN.set(AppShown.after(pkg, sole, !sole.isEmpty() && launchable(c, sole), seen[0], seen[1]));
         }
         return err == null ? "{\"ok\":true}" : "{\"err\":" + org.json.JSONObject.quote(err) + "}";
     }

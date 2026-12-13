@@ -94,6 +94,12 @@ final class AppStream {
     private long downAt;
     /** The phone field's cursor, in the app display's pixels (null: none since the keyboard was last asked for). */
     private int[] caret;
+    /**
+     * Round 44 (Gemini B1, Mica K4): the cursor line as it was when the tablet's keyboard was closed here (Back, its hide key). Closing the
+     * keyboard forgets {@link #caret} (the picture goes back down), and the tap on the same field that should open it again then had only
+     * the loose band around the first tap. Kept until the phone's field changes (a new "show", "let go") or the app does.
+     */
+    private int[] closedCaret;
     private int showTries;
     private FrameLayout panel;
     /** Round 42: the side panel's buttons (one column, two when the tablet is held sideways) and the drawer of the phone's apps. */
@@ -533,7 +539,7 @@ final class AppStream {
                 // pre-release R3: a tap only (no scroll or drag, not a long press), so scrolling near the field does not pop the keyboard
                 int slop = appH > 0 && vid.getHeight() > 0 ? Math.max(1, Ui.dp(act, 10) * appH / vid.getHeight()) : 20;
                 boolean tap = Math.abs(x - downPx) <= slop && Math.abs(y - downPy) <= slop
-                        && android.os.SystemClock.uptimeMillis() - downAt <= 400;
+                        && android.os.SystemClock.uptimeMillis() - downAt <= 400 && !vid.lastCancelled; // round 44 (K4): a cancelled touch is no tap
                 if (tap && fieldWanted && prefs.appAutoKeyboard() && !keyboardUp()) {
                     act.ui.postDelayed(reopenOnField, 350);
                 }
@@ -659,7 +665,14 @@ final class AppStream {
         stopVideo();
         final String host = Net.phoneHost(act);
         if (host.isEmpty()) {
-            say("The tablet is not on the phone's hotspot.");
+            say("The tablet is not on the phone's hotspot. Waiting for it…");
+            // round 44 (Mica F2a): asked again every 3 s while this window is open, so the video starts by itself once the hotspot is back
+            final int hg = gen;
+            act.ui.postDelayed(() -> {
+                if (open && !paused && video == null && hg == gen) {
+                    startVideo();
+                }
+            }, 3000);
             return;
         }
         int sw = stage.getWidth();
@@ -720,6 +733,12 @@ final class AppStream {
                         act.ui.post(() -> {
                             if (g == gen) {
                                 gotFrame = true;
+                                CtlChannel hc = ctl;
+                                if (hc != null && !hc.isDead()) {
+                                    for (String l : held.drain(android.os.SystemClock.elapsedRealtime())) {
+                                        hc.send(l); // round 44 (K5): what was touched or typed while the display was coming up
+                                    }
+                                }
                                 failures = 0;
                                 retry.picture(android.os.SystemClock.elapsedRealtime());
                                 msg.setVisibility(View.GONE);
@@ -787,7 +806,9 @@ final class AppStream {
         // reconnect ended before its first picture, and it no longer stops at "Tap here" after three drops. An app that never showed a
         // picture still stops at once (the phone's answer is then usually a refusal that a second try would only repeat), and so does one
         // whose reconnects keep showing nothing (VideoRetry).
-        long wait = retry.worked() ? retry.ended(gotFrame, android.os.SystemClock.elapsedRealtime(), (int) (Math.random() * 1000)) : -1;
+        // Round 44 (Mica F2b): a first start that met a busy phone or a weak hotspot is tried again too (three starts with no picture, as
+        // the Screen tab), instead of stopping at "Tap here" on the first refusal
+        long wait = retry.ended(gotFrame, android.os.SystemClock.elapsedRealtime(), (int) (Math.random() * 1000));
         if (wait < 0) {
             say(why + (engine.isEmpty() ? "" : "\n(video engine: " + engine + ")") + "\n\nTap here to try again.");
             msg.setOnClickListener(v -> {
@@ -955,8 +976,10 @@ final class AppStream {
                 if (old != null && old != fc) {
                     old.close(); // the dead one this replaces
                 }
-                for (String l : held.drain(android.os.SystemClock.elapsedRealtime())) {
-                    fc.send(l); // what was touched or typed while it came back
+                if (gotFrame) { // round 44 (K5): before the first picture it waits for the picture (onFrame sends it)
+                    for (String l : held.drain(android.os.SystemClock.elapsedRealtime())) {
+                        fc.send(l); // what was touched or typed while it came back
+                    }
                 }
                 if (forApp) {
                     fc.listen(line -> act.ui.post(() -> {
@@ -971,7 +994,11 @@ final class AppStream {
 
     private void send(String line) {
         CtlChannel cc = ctl;
-        if (cc != null && !cc.isDead()) {
+        if (cc != null && !cc.isDead() && !gotFrame) {
+            // Round 44 (Mica K5): before the first picture of a start (the first one, or a reconnect) the phone has no display for the app
+            // yet and drops every touch and key: held (2.5 s at most, whole touches) and sent when the picture comes
+            held.add(line, android.os.SystemClock.elapsedRealtime());
+        } else if (cc != null && !cc.isDead()) {
             cc.send(line);
         } else {
             // Round 39 (M7): held, not lost, while the connection comes back; sent in order once it is up (HeldLines keeps only fresh
@@ -1065,6 +1092,7 @@ final class AppStream {
 
     private void closeKeyboard() {
         act.ui.removeCallbacks(showTry);
+        act.ui.removeCallbacks(reopenOnField); // round 44 (Gemini B1)
         InputMethodManager imm = (InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE);
         imm.hideSoftInputFromWindow(typing.getWindowToken(), 0);
         keyboardClosed();
@@ -1075,6 +1103,9 @@ final class AppStream {
     private void keyboardClosed() {
         typingOn = false;
         act.ui.removeCallbacks(showTry);
+        if (caret != null) {
+            closedCaret = caret; // round 44 (K4): the field's line, for a tap on it that opens the keyboard again
+        }
         caret = null;
         repan();
     }
@@ -1168,11 +1199,12 @@ final class AppStream {
         if (!open || !fieldWanted || keyboardUp() || drawerShowing() || !prefs.appAutoKeyboard() || vid == null || lastTapY < 0) {
             return;
         }
-        int near = Ui.dp(act, 64);
+        int near = Ui.dp(act, 40); // round 44 (K4): was 64 dp, which took in a chat's Send and attach buttons beside a bottom prompt
+        int[] line = caret != null ? caret : closedCaret;
         boolean onField;
-        if (caret != null && appH > 0) {
-            int top = RemoteField.toView(caret[1], vid.getTop(), vid.getHeight(), appH);
-            int bottom = RemoteField.toView(caret[2], vid.getTop(), vid.getHeight(), appH);
+        if (line != null && appH > 0) {
+            int top = RemoteField.toView(line[1], vid.getTop(), vid.getHeight(), appH);
+            int bottom = RemoteField.toView(line[2], vid.getTop(), vid.getHeight(), appH);
             int band = Ui.dp(act, 32); // pre-release R3: the caret's own line and a little around it (a field's height), not a whole row of controls
             onField = lastTapY >= top - band && lastTapY <= bottom + band;
         } else {
@@ -1191,6 +1223,7 @@ final class AppStream {
             act.ui.removeCallbacks(reopenOnField);
             act.ui.removeCallbacks(hideLater);
             caret = null;
+            closedCaret = null;
             boolean changed = typing.setField(show[0], show[1]);
             if (prefs.appAutoKeyboard() && !drawerShowing()) { // round 42: never over the drawer of apps (its search box has the keyboard)
                 if (!typingOn || changed || !keyboardUp()) {
@@ -1202,6 +1235,8 @@ final class AppStream {
         }
         if (RemoteField.HIDE.equals(line)) {
             fieldWanted = false;
+            closedCaret = null;
+            act.ui.removeCallbacks(reopenOnField);
             // a field that hands over to the next one says "let go" and "show" a moment apart: only a "let go" that stays closes the keyboard
             act.ui.removeCallbacks(hideLater);
             act.ui.postDelayed(hideLater, 300);
@@ -1322,6 +1357,7 @@ final class AppStream {
         // from the drawer's search box and send the letters to the phone's app
         act.ui.removeCallbacks(showTry);
         act.ui.removeCallbacks(hideLater);
+        act.ui.removeCallbacks(reopenOnField); // round 44 (Gemini B1): a tap just before cannot pop the keyboard over the drawer
         if (typingOn || keyboardUp()) {
             closeKeyboard();
         }
@@ -1408,7 +1444,8 @@ final class AppStream {
         }
         // round 43 (Tj): the app this window takes as shown is opened again too (was: nothing happened). What it takes as shown can be out
         // of date (the app opened another app's screen, or a switch the phone did not see come up in time), and a second "am start" of the
-        // app that is really in front changes nothing.
+        // app that is really in front only brings it forward as it was (round 44, Mica K1: the phone opens it as the launcher does, so its
+        // screen, scroll and draft stay).
         if (RealScreenRules.stays(newPkg, newLabel, prefs.realScreenWords())) {
             // Novig and the like never go on a display of their own: this view ends (the app shown now stays open on the phone, as with a
             // pause) and the chosen app opens on the phone's own screen, exactly as from the list
@@ -1420,6 +1457,11 @@ final class AppStream {
             return;
         }
         say("Opening " + newLabel + "…");
+        // round 44 (Mica K4): the field of the app before is not this app's: no keyboard from a tap at the same height in the next one
+        fieldWanted = false;
+        fieldTapY = -1;
+        closedCaret = null;
+        act.ui.removeCallbacks(reopenOnField);
         final int gen = ++switchGen; // round 40 (Mica A1): two quick switches: only the newest one's answer counts
         Call.runOverHotspot(act, "POST", "/screen/launch?app=" + Http.enc(newPkg) + "&rw=" + Http.enc(prefs.realScreenWords()), 20000, (ok, text, json) -> {
             if (!open) {
@@ -1674,6 +1716,7 @@ final class AppStream {
             }
             // the tablet's screen went elsewhere (Home, another app, the screen turning off): the video would only waste both batteries
             paused = true;
+            act.ui.removeCallbacks(reopenOnField);
             stopVideo();
             stopSound();
             CtlChannel cc = ctl;
@@ -1719,6 +1762,7 @@ final class AppStream {
             }
         }
         act.ui.removeCallbacks(autoPause);
+        act.ui.removeCallbacks(reopenOnField); // round 44 (Gemini B1)
         stopVideo();
         stopSound();
         CtlChannel cc = ctl;
@@ -1741,7 +1785,7 @@ final class AppStream {
         if (closeOnPhone) {
             // "Close app" closes it on the phone too (its process is stopped; a paused or dropped picture leaves it alone)
             RECENT.closed(pkg); // round 40 (Gemini B4, Mica A9): a closed app leaves Recents
-            Call.runOverHotspot(act, "POST", "/screen/appclose?app=" + pkg, 10000, (ok, text, json) -> {
+            Call.runOverHotspot(act, "POST", "/screen/appclose?app=" + Http.enc(pkg), 10000, (ok, text, json) -> {
                 if (!ok) {
                     Toast.makeText(act, "The app could not be closed on the phone: " + text, Toast.LENGTH_LONG).show();
                 }

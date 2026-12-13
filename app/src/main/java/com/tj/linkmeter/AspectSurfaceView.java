@@ -16,6 +16,8 @@ final class AspectSurfaceView extends SurfaceView {
     private int phoneH;
     private Listener listener;
     private boolean tracking;
+    /** Round 44 (Mica K4): the last touch that ended was taken away by the system (ACTION_CANCEL), not lifted: never a tap. */
+    boolean lastCancelled;
     private long lastMove;
 
     AspectSurfaceView(Context c) {
@@ -77,6 +79,7 @@ final class AspectSurfaceView extends SurfaceView {
             case MotionEvent.ACTION_CANCEL:
                 if (tracking) {
                     tracking = false;
+                    lastCancelled = e.getActionMasked() == MotionEvent.ACTION_CANCEL;
                     listener.touch(2, x, y);
                 }
                 return true;

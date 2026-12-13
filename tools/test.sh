@@ -33,6 +33,11 @@ java -cp "$out" com.tj.linkmeter.VideoRetryTest || fail=1
 echo "== Phone screen at 60 Hz while shared (MirrorRatePlan: reading dumpsys display, the commands, putting back only what is still ours)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/MirrorRatePlan.java tools/test/MirrorRatePlanTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.MirrorRatePlanTest || fail=1
+echo "== Run app switch truth and the Probe's last videos (AppShown, VideoRing; round 44)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/AppShown.java tools/test/AppShownTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.AppShownTest || fail=1
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/VideoRing.java tools/test/VideoRingTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.VideoRingTest || fail=1
 echo "== Phone video packets (PacketCutter: bytes are sent when the pipe goes quiet or a pile builds up, nothing lost, nothing polled)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/PacketCutter.java tools/test/PacketCutterTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.PacketCutterTest || fail=1

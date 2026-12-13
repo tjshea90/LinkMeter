@@ -81,6 +81,16 @@ final class BuiltInVideo {
     /** Starts the helper and waits for its first picture. Returns null and says why in {@code why} when it does not come. */
     static BuiltInVideo open(Context c, boolean mirror, int w, int h, int kbps, int fps, int dpi, boolean hevc, boolean vbr, boolean waitFirst,
             StringBuilder why) {
+        return open(c, mirror, w, h, kbps, fps, dpi, hevc, vbr, waitFirst, why, null);
+    }
+
+    /**
+     * As above; gone (may be null) ends the start at once when a newer request ended this one (round 44, Gemini B2, Mica F3): the wait for
+     * the helper's first line and for its first picture look at it every tenth of a second, so the newer request no longer waits up to
+     * 10 s for an old start and then runs a second encoder beside it.
+     */
+    static BuiltInVideo open(Context c, boolean mirror, int w, int h, int kbps, int fps, int dpi, boolean hevc, boolean vbr, boolean waitFirst,
+            StringBuilder why, java.util.concurrent.atomic.AtomicBoolean gone) {
         Process p = null;
         try {
             // the helper's own error text goes to a file the phone app reads when the helper fails (the pipe carries the video)
@@ -105,7 +115,15 @@ final class BuiltInVideo {
             Thread t = new Thread(() -> line[0] = readLine(din), "linkmeter-stream-head");
             t.setDaemon(true);
             t.start();
-            t.join(9000);
+            long headUntil = android.os.SystemClock.elapsedRealtime() + 9000;
+            long left;
+            while (t.isAlive() && (left = headUntil - android.os.SystemClock.elapsedRealtime()) > 0) {
+                if (gone != null && gone.get()) {
+                    fail(p, why, "ended by a newer request");
+                    return null;
+                }
+                t.join(Math.min(100, left));
+            }
             if (line[0] == null) {
                 fail(p, why, "the helper did not answer in 9 seconds" + errFile());
                 return null;
@@ -137,7 +155,7 @@ final class BuiltInVideo {
             }
             // A display of its own shows nothing until an app is opened on it, so the caller opens the app first and then waits
             // (awaitFirst); the phone's own screen has something to show at once.
-            if (waitFirst && !b.awaitFirst(6000, why)) {
+            if (waitFirst && !b.awaitFirst(6000, why, gone)) {
                 p.destroy();
                 return null;
             }
@@ -224,7 +242,10 @@ final class BuiltInVideo {
     private static byte[] readPacket(DataInputStream in) {
         try {
             int len = in.readInt();
-            if (len <= 0 || len > (4 << 20)) {
+            while (len == 0) {
+                len = in.readInt(); // round 44: the helper's sign of life (ScreenEncoder.ALIVE_MS) is not a picture
+            }
+            if (len < 0 || len > (4 << 20)) {
                 return null;
             }
             byte[] b = new byte[4 + len];

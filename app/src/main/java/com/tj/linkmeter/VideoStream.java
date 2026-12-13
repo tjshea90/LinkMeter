@@ -319,7 +319,7 @@ final class VideoStream {
                 ev.onEngine(s.engine);
                 ev.onInfo(num(ps[0]), num(ps[1]), vw, vh);
                 // round 43 (Mica D1/C4): a phone of this round sends a sign of life each second while the picture is still (VideoBeat):
-                // 6 s with nothing at all means the link is gone, so the video reconnects instead of waiting on a frozen picture.
+                // 8 s (BEAT_TIMEOUT_MS) with nothing at all means the link is gone, so the video reconnects instead of waiting on a frozen picture.
                 // An older phone sends nothing while the screen is still: no time limit then, as before.
                 s.sock.setSoTimeout(beats(s.caps) ? BEAT_TIMEOUT_MS : 0);
                 streaming = true;

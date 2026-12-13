@@ -34,7 +34,8 @@ final class VideoRetry {
         }
         everWorked = true;
         noPicture = 0;
-        returns = 0;
+        // round 44 (Mica F5): the returns from pictures start again only after a video that ran 30 s (ended), not at its first picture:
+        // a video that shows one picture and breaks every time no longer comes back every 20 s for ever
     }
 
     /**
@@ -45,6 +46,7 @@ final class VideoRetry {
         if (hadPicture) {
             if (workingSince >= 0 && now - workingSince >= STABLE_MS) {
                 attempt = 0; // it ran a good while: this is a fresh drop, not one of a run of them
+                returns = 0;
             }
         } else {
             noPicture++;
@@ -78,8 +80,13 @@ final class VideoRetry {
         return everWorked || returns < RETURNS_NEVER;
     }
 
+    /** Round 44 (Mica F5): after the 20, 40 and 80 s returns, five every 2 minutes, then every 5 minutes (a phone that keeps refusing). */
+    static final int RETURNS_AT_TWO_MIN = 5;
+    static final long RETURN_LATE_MS = 300000;
+
     long nextReturn() {
-        long w = RETURN_MS[Math.min(returns, RETURN_MS.length - 1)];
+        long w = returns < RETURN_MS.length - 1 ? RETURN_MS[returns]
+                : returns < RETURN_MS.length - 1 + RETURNS_AT_TWO_MIN ? RETURN_MS[RETURN_MS.length - 1] : RETURN_LATE_MS;
         returns++;
         return w;
     }
@@ -93,9 +100,12 @@ final class VideoRetry {
         returns = 0;
     }
 
-    /** Given up and tried again by itself: the next start with no picture gives up at once (it goes back to pictures). */
+    /**
+     * Given up and tried again by itself: two starts with no picture go back to pictures (round 44, Mica F5: was one, so a single busy
+     * answer cost the next 20 s to 2 minutes).
+     */
     void returning() {
         attempt = 0;
-        noPicture = everWorked ? GIVE_UP_AFTER_WORKING - 1 : GIVE_UP_NEVER - 1;
+        noPicture = everWorked ? GIVE_UP_AFTER_WORKING - 2 : GIVE_UP_NEVER - 2;
     }
 }

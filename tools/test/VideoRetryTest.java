@@ -19,8 +19,13 @@ public class VideoRetryTest {
         check(r.ended(false, 3000, 0) == -1, "third start with no picture: give up");
         check(r.nextReturn() == 20000 && r.nextReturn() == 40000 && r.nextReturn() == 80000, "back to video after 20, 40, 80 s");
         check(r.nextReturn() == 120000 && r.nextReturn() == 120000, "then every 2 minutes");
+        r.nextReturn();
+        r.nextReturn();
+        check(r.nextReturn() == 120000, "five times at 2 minutes");
+        check(r.nextReturn() == 300000 && r.nextReturn() == 300000, "then every 5 minutes");
         r.returning();
-        check(r.ended(false, 0, 0) == -1, "a try back that shows nothing goes back to pictures at once");
+        check(r.ended(false, 0, 0) >= 0, "a try back gets a second start");
+        check(r.ended(false, 1000, 0) == -1, "two starts back that show nothing go back to pictures");
         r.reset();
         r.picture(0);
         check(r.nextReturn() == 20000, "reset: returns start again");
@@ -68,6 +73,16 @@ public class VideoRetryTest {
             n.nextReturn();
         }
         check(n.mayReturn(), "worked once: back to video every time");
+        // round 44: one picture and a break does not start the returns over; 30 s of video does
+        VideoRetry q = new VideoRetry();
+        q.picture(0);
+        q.nextReturn();
+        q.nextReturn();
+        q.picture(1000);
+        check(q.nextReturn() == 80000, "a first picture keeps the returns' count");
+        q.picture(2000);
+        q.ended(true, 40000, 0);
+        check(q.nextReturn() == 20000, "after 30 s of video the returns start again");
         n.reset();
         check(n.mayReturn(), "reset: starts over");
         System.out.println(checks + " checks, " + fails + " failed");

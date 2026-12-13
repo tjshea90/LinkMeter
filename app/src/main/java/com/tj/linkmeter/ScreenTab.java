@@ -116,6 +116,9 @@ final class ScreenTab extends Tab {
     /** The phone's app version from its last answer: null = it has not answered yet, "" = an older phone that does not say. */
     private String phoneVersion;
     private int failures;
+    /** Round 44 (Mica F12): this visit's reconnects and returns from pictures, for the Information box. */
+    private int retryCount;
+    private int returnCount;
     /** Round 43: when to try a video again, and when to show pictures for a while (VideoRetry). */
     private final VideoRetry retry = new VideoRetry();
     /** Round 43: the fall to pictures was for a reason that can pass (a weak link, a busy phone): video is tried again by itself. */
@@ -824,7 +827,14 @@ final class ScreenTab extends Tab {
         stopVideo();
         String host = Net.phoneHost(act);
         if (host.isEmpty()) {
-            showNote("The tablet is not on the phone's hotspot.");
+            showNote("The tablet is not on the phone's hotspot. Waiting for it…");
+            // round 44 (Mica F2a): asked again every 3 s while the tab shows video, so it starts by itself once the hotspot is back
+            final int hg = videoGen;
+            act.ui.postDelayed(() -> {
+                if (shown && mode == 0 && surfaceReady && video == null && hg == videoGen && !appShown) {
+                    startVideo();
+                }
+            }, 3000);
             return;
         }
         gotFrame = false;
@@ -1006,10 +1016,18 @@ final class ScreenTab extends Tab {
             }, 100);
             return;
         }
-        // Round 43 (Mica D2, Gemini C1/C5): a video that ends is tried again with a growing wait, also when the try ended before its
-        // first picture (a busy phone, a weak hotspot); only starts that keep showing nothing go to pictures, and pictures go back to
-        // video by itself (VideoRetry). The last picture stays on the screen meanwhile.
-        long wait = retry.ended(gotFrame, android.os.SystemClock.elapsedRealtime(), (int) (Math.random() * 1000));
+        retryOrFall(gen, why, gotFrame);
+    }
+
+    /**
+     * Round 43 (Mica D2, Gemini C1/C5): a video that ends is tried again with a growing wait, also when the try ended before its first
+     * picture (a busy phone, a weak hotspot); only starts that keep showing nothing go to pictures, and pictures go back to video by
+     * itself (VideoRetry). The last picture stays on the screen meanwhile. Round 44 (Gemini B3, Mica F2c): also the start that showed
+     * nothing in 30 s (it used to go to pictures at once, past these waits).
+     */
+    private void retryOrFall(int gen, String why, boolean hadPicture) {
+        retryCount++;
+        long wait = retry.ended(hadPicture, android.os.SystemClock.elapsedRealtime(), (int) (Math.random() * 1000));
         if (wait < 0) {
             fallBack(why, true);
             return;
@@ -1059,9 +1077,12 @@ final class ScreenTab extends Tab {
             act.ui.postDelayed(() -> noPictureCheck(gen, true, true), 10000);
             return;
         }
-        if (fed == 0 || !prefs.stillImage()) {
+        if (fed == 0) {
             stopVideo();
-            fallBack(fed == 0 ? "no video from the phone" : "no picture on screen", fed == 0);
+            retryOrFall(videoGen, "no video from the phone in 30 s", false);
+        } else if (!prefs.stillImage()) {
+            stopVideo();
+            fallBack("no picture on screen", false);
         }
     }
 
@@ -1098,14 +1119,15 @@ final class ScreenTab extends Tab {
     private final Runnable tryVideoAgain = new Runnable() {
         @Override
         public void run() {
-            if (!fellBack || !softFall || mode != 1 || prefs.mode() != 0 || appShown) {
+            if (!fellBack || !softFall || mode != 1 || prefs.mode() != 0) {
                 return;
             }
-            if (!shown || !phoneOn) {
+            if (!shown || !phoneOn || appShown) { // round 44 (Mica F5): also while Run app is over the tab (it was lost then)
                 act.ui.postDelayed(this, 20000); // later: not now, and not while the tab is away or the phone is off (pre-release R10: no try used up)
                 return;
             }
             retry.returning();
+            returnCount++;
             mode = 0;
             paintChips();
             applyMode();
@@ -1121,8 +1143,14 @@ final class ScreenTab extends Tab {
                 return;
             }
             maybeStill();
-            // the sharp still only exists for the video mode; in pictures mode the tick had nothing to look at, five times a second
-            act.ui.postDelayed(this, mode == 0 ? 200 : 1000);
+            // the sharp still only exists for the video mode; in pictures mode the tick had nothing to look at, five times a second.
+            // Round 44 (Gemini E5): in video mode the next look comes when the quiet time can have passed (was every 200 ms)
+            long next = 1000;
+            if (mode == 0) {
+                long idle = SystemClock.elapsedRealtime() - lastPacketAt;
+                next = packetSeq == stillSeq || stillBusy || idle >= STILL_IDLE_MS ? 400 : Math.max(60, Math.min(400, STILL_IDLE_MS - idle + 10));
+            }
+            act.ui.postDelayed(this, next);
         }
     };
 
