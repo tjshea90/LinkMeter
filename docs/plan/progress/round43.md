@@ -18,3 +18,8 @@ correctness/efficiency fixes; tests; assembleRelease; ONE pre-release reviewer -
 - Item 4 (Screen tab smoothness): cause = phone 90 Hz panel -> 60 cap keeps 2 of 3 (11/22 ms cadence). Fix would set phone refresh to 60 while sharing = phone setting: ask Tj, not built.
 - NEXT: pre-release review (one Agent) -> docs/PRERELEASE_REVIEW_v0.2.N.md -> fix High/Medium -> plain checkpoint release.
 - RELEASED v0.2.297 (run 49043863347 green, main at 1f1a999). Review file docs/PRERELEASE_REVIEW_v0.2.297.md. Left for Tj: 60 Hz phone screen while sharing.
+
+## 2026-12-13 round 43b (60 Hz)
+- Tj said yes. MirrorRate + MirrorRatePlan built; run 298 (1cc3522) green NO_RELEASE.
+- Review docs/PRERELEASE_REVIEW_v0.2.299.md: 1 Medium + 10 Low, all fixed (stub-compiled, 29 plan checks pass).
+- Next: plain checkpoint = release 299; check CI; report to Tj.
