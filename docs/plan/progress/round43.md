@@ -17,3 +17,4 @@ correctness/efficiency fixes; tests; assembleRelease; ONE pre-release reviewer -
 - docs/ROUND43_FINDINGS.md written; HANDOFF RESUME HERE updated.
 - Item 4 (Screen tab smoothness): cause = phone 90 Hz panel -> 60 cap keeps 2 of 3 (11/22 ms cadence). Fix would set phone refresh to 60 while sharing = phone setting: ask Tj, not built.
 - NEXT: pre-release review (one Agent) -> docs/PRERELEASE_REVIEW_v0.2.N.md -> fix High/Medium -> plain checkpoint release.
+- RELEASED v0.2.297 (run 49043863347 green, main at 1f1a999). Review file docs/PRERELEASE_REVIEW_v0.2.297.md. Left for Tj: 60 Hz phone screen while sharing.
