@@ -538,8 +538,12 @@ final class Screen {
                 if (km == null || !km.isKeyguardLocked() || !PhonePin.mayType(c)) {
                     return "";
                 }
-                String res = unlock(km, PhonePin.get(c));
-                PhonePin.typed(c, res.startsWith("Unlocked"));
+                PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+                int[] verdict = {UnlockTry.UNSURE};
+                String res = unlock(km, pm, PhonePin.get(c), verdict);
+                if (verdict[0] != UnlockTry.UNSURE) {
+                    PhonePin.typed(c, verdict[0] == UnlockTry.UNLOCKED); // round 46: an unsure try (dark screen, slow wake) counts for nothing
+                }
                 return res;
             } catch (IOException | RuntimeException e) {
                 return "Unlock failed: " + e.getMessage();
@@ -547,35 +551,86 @@ final class Screen {
         }
     }
 
-    /** Types the PIN on the lock screen. Only if the phone really is locked, so it never types into an app. */
-    private static String unlock(KeyguardManager km, String pin) throws IOException {
+    /**
+     * Types the PIN on the lock screen. Only if the phone really is locked, so it never types into an app. verdict[0] says what the try
+     * tells about the PIN (UnlockTry): round 46, only a try that surely reached a lit PIN pad can count as a wrong PIN.
+     */
+    private static String unlock(KeyguardManager km, PowerManager pm, String pin, int[] verdict) throws IOException {
         if (!pin.matches("[0-9]{4,16}")) {
             throw new IllegalArgumentException("A PIN is 4 to 16 digits.");
         }
         if (!km.isKeyguardLocked()) {
+            verdict[0] = UnlockTry.UNLOCKED;
             return "The phone is already unlocked.";
         }
+        // round 46: wake first and WAIT for the screen (deep sleep takes longer than the half second the old line gave it); the swipe and
+        // the digits go only to a lit screen
+        Priv.run("input keyevent 224", 8);
+        long until = SystemClock.elapsedRealtime() + UnlockTry.WAKE_WAIT_MS;
+        while (!pm.isInteractive() && SystemClock.elapsedRealtime() < until && !Thread.currentThread().isInterrupted()) {
+            nap(100);
+        }
+        if (!pm.isInteractive()) {
+            verdict[0] = UnlockTry.UNSURE;
+            return "Still locked: the phone's screen did not come on, so the PIN was not typed.";
+        }
+        nap(400); // the lock screen draws itself
         StringBuilder keys = new StringBuilder();
         for (int i = 0; i < pin.length(); i++) {
             keys.append(7 + (pin.charAt(i) - '0')).append(' '); // KEYCODE_0 is 7
         }
         String cmd = "S=$(wm size | grep -o '[0-9]*x[0-9]*' | tail -1); W=${S%x*}; H=${S#*x}; "
-                + "input keyevent 224; sleep 0.5; "
+                + "input keyevent 224; "
                 + "input swipe $((W/2)) $((H*85/100)) $((W/2)) $((H*20/100)) 250; sleep 0.7; "
                 + "input keyevent " + keys + "; sleep 0.2; input keyevent 66";
+        boolean awakeBefore = pm.isInteractive();
         Priv.run(cmd, 20);
-        for (int i = 0; i < 12 && km.isKeyguardLocked(); i++) { // the lock screen takes a moment to go
-            try {
-                Thread.sleep(150);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
-            }
+        long gone = SystemClock.elapsedRealtime() + UnlockTry.GONE_WAIT_MS; // the lock screen takes a moment to go (longer on Samsung)
+        while (km.isKeyguardLocked() && SystemClock.elapsedRealtime() < gone && !Thread.currentThread().isInterrupted()) {
+            nap(150);
         }
-        return km.isKeyguardLocked()
+        boolean locked = km.isKeyguardLocked();
+        // an interrupted wait did not see the lock screen out: unsure, not a wrong PIN
+        verdict[0] = Thread.currentThread().isInterrupted() && locked ? UnlockTry.UNSURE : UnlockTry.judge(awakeBefore, pm.isInteractive(), locked);
+        if (!locked) {
+            return "Unlocked.";
+        }
+        return verdict[0] == UnlockTry.WRONG
                 ? "Still locked. The PIN may be wrong, or this lock screen did not take the keys. "
                 + "Too many wrong tries make Android lock you out for a while."
-                : "Unlocked.";
+                : "Still locked: the phone's screen went dark while the PIN was typed (not counted as a wrong PIN).";
+    }
+
+    private static void nap(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * Round 46: why an app on a display of its own showed nothing, when the reason is the lock screen (a locked phone keeps the app from
+     * drawing). "" when the phone is not locked.
+     */
+    static String lockedNote(Context c) {
+        try {
+            KeyguardManager km = (KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
+            if (km == null || !km.isKeyguardLocked()) {
+                return "";
+            }
+        } catch (RuntimeException e) {
+            return "";
+        }
+        String st = PhonePin.state(c);
+        if ("none".equals(st)) {
+            return " The phone is locked and no PIN is saved for LinkMeter to unlock it: unlock the phone, or save its PIN in the tablet's Settings.";
+        }
+        if ("failed".equals(st)) {
+            return " The phone is locked: the saved PIN did not unlock it twice, so LinkMeter stopped typing it. Save the PIN again in the"
+                    + " tablet's Settings, or unlock the phone by hand.";
+        }
+        return " The phone is still locked: typing the saved PIN did not unlock it this time.";
     }
 
     // ------------------------------------------------------------ live touch channel
@@ -1093,9 +1148,9 @@ final class Screen {
                 // round 41 (Mica B2): a request ended meanwhile opens nothing on its display, and stops waiting for a picture at once
                 String launchErr = gone.get() ? "ended by a newer request" : launchOnDisplay(c, app, built.displayId);
                 if (launchErr == null && !built.awaitFirst(12000, why, gone)) {
-                    launchErr = "The app was opened on the other display but it showed nothing: " + why;
+                    launchErr = "The app was opened on the other display but it showed nothing: " + why + lockedNote(c);
                 }
-                if (launchErr != null && hevcUsed && !gone.get()) { // never a second display for a request that was ended (R1)
+                if (launchErr != null && hevcUsed && !gone.get() && lockedNote(c).isEmpty()) { // round 46: a locked phone shows nothing with H.264 either // never a second display for a request that was ended (R1)
                     // an H.265 encoder that starts but makes no picture: the same again with H.264, instead of failing the app
                     built.close();
                     hevcUsed = false;
@@ -1109,7 +1164,7 @@ final class Screen {
                     launchErr = built == null ? "The phone could not show that app on a display of its own: " + why
                             : gone.get() ? "ended by a newer request" : launchOnDisplay(c, app, built.displayId);
                     if (built != null && launchErr == null && !built.awaitFirst(12000, why, gone)) {
-                        launchErr = "The app was opened on the other display but it showed nothing: " + why;
+                        launchErr = "The app was opened on the other display but it showed nothing: " + why + lockedNote(c);
                     }
                     if (launchErr == null) {
                         noteHevcBad(hevcWhy); // only when H.264 then worked: an app that shows nothing either way is not H.265's fault

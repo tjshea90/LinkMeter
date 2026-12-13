@@ -33,6 +33,9 @@ java -cp "$out" com.tj.linkmeter.VideoRetryTest || fail=1
 echo "== Phone screen at 60 Hz while shared (MirrorRatePlan: reading dumpsys display, the commands, putting back only what is still ours)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/MirrorRatePlan.java tools/test/MirrorRatePlanTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.MirrorRatePlanTest || fail=1
+echo "== PIN typing (UnlockTry, round 46: only a PIN typed on a lit lock screen that stayed locked counts as wrong; a dark screen or slow wake does not)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/UnlockTry.java tools/test/UnlockTryTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.UnlockTryTest || fail=1
 echo "== Run app switch truth and the Probe's last videos (AppShown, VideoRing; round 44)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/AppShown.java tools/test/AppShownTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.AppShownTest || fail=1
