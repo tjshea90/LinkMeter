@@ -157,9 +157,18 @@ final class Screen {
                     DARK_STARTED.set(Boolean.FALSE);
                     SESSION_BEGUN.set(Boolean.FALSE);
                     SESSION_GEN.set(-1);
+                    // round 43 (Tj said yes): the phone's own screen at 60 Hz while the Screen tab shares it (?hz=60), put back after
+                    // (MirrorRate). Never for Run app or an app kept on the phone's own screen (Novig).
+                    final boolean rate60 = r.q("app").isEmpty() && r.q("launch").isEmpty() && "60".equals(r.q("hz")) && pm.isInteractive();
+                    if (rate60) {
+                        MirrorRate.begin(c);
+                    }
                     try {
                         video(c, r, out, pm);
                     } finally {
+                        if (rate60) {
+                            MirrorRate.end(c);
+                        }
                         AppDark.stop(c, DARK_STARTED.get());
                         DARK_STARTED.set(Boolean.FALSE);
                         AppSession.end(c, SESSION_BEGUN.get(), SESSION_GEN.get());
@@ -1613,7 +1622,8 @@ final class Screen {
                 // what the phone's settings are doing for the app shown (text size, density, keyboard, animations)
                 + "\nRun app switch: " + lastSwitch
                 + "\nRun app settings: " + (AppSession.status().isEmpty() ? "nothing changed since LinkMeter started" : AppSession.status())
-                + (AppSession.holding(c).isEmpty() ? "" : " (still held: " + AppSession.holding(c) + ")");
+                + (AppSession.holding(c).isEmpty() ? "" : " (still held: " + AppSession.holding(c) + ")")
+                + "\nScreen tab 60 Hz: " + MirrorRate.status(); // round 43
         BitrateGovernor g = lastGov;
         if (g == null) {
             return "no built-in video since LinkMeter started" + touch;

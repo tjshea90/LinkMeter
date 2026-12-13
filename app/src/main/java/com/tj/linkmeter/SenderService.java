@@ -86,6 +86,7 @@ public class SenderService extends Service {
                 part("KeeperGone", KeeperGone::stopOld); // a keeper process an older version left running (the helper is gone from the app) is told to quit, once
                 part("AppDark", () -> AppDark.recover(app)); // a panel left off for an app shown on the tablet is switched on again
                 part("AppSession", () -> AppSession.recover(app)); // the phone's density and location, changed for an app shown on the tablet, are put back
+                part("MirrorRate", () -> MirrorRate.recover(app)); // round 43: a refresh rate left at 60 Hz by a cut-off screen share is put back
                 part("BandLeftover", () -> BandLeftover.undoOnce(app)); // a hotspot an older version left on 5 GHz is put back, once
                 part("Guard", () -> Guard.resume(app)); // anything LinkMeter changed and left: watch it again, finish a cut-off radio-off
                 part("BootAssist", () -> BootAssist.start(app)); // after a restart: wireless debugging on and the Shizuku notification, if the user switched Boot assist on

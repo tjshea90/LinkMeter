@@ -191,6 +191,15 @@ final class ScreenPrefs {
         Cfg.setBool(c, "appSound", v);
     }
 
+    /** Round 43 (Tj): the phone's screen at 60 Hz while it is shared here, put back after (the phone's MirrorRate). On by default. */
+    boolean mirror60() {
+        return Cfg.getBool(c, "mirror60", true);
+    }
+
+    void setMirror60(boolean v) {
+        Cfg.setBool(c, "mirror60", v);
+    }
+
     /** EXPERIMENTAL. While the phone's own screen is shared on the tablet: switch the phone's display panel off, the phone stays awake (scrcpy's "turn screen off"). */
     boolean mirrorPanelOff() {
         return Cfg.getBool(c, "mirrorPanelOff", false);

@@ -327,6 +327,13 @@ final class AdvancedPanel {
         col.addView(note("The phone sends what it plays (AAC, 128 kbit/s) and the tablet plays it; the phone's own speaker is silent meanwhile "
                 + "(its notification sounds come to the tablet too). Silence sends nothing. If the sound does not start, a message says why. "
                 + "Applies the next time an app is opened; the app's side panel has a Sound button to switch it off and on at once."), Ui.lp(c, 2));
+        col.addView(check("Phone's screen at 60 Hz while it is shared", prefs.mirror60(), v -> {
+            prefs.setMirror60(v);
+            dirtyVideo = true;
+        }), Ui.lp(c, 8));
+        col.addView(note("The phone's screen draws 90 pictures a second and this tablet shows 60, so moving pictures step unevenly. "
+                + "With this on, the phone runs its screen at 60 Hz while it is shared here and goes back to its own setting when you stop "
+                + "(also after a drop or a restart). Applies at the next start of the video."), Ui.lp(c, 2));
         col.addView(check("Switch the phone's screen panel off while its screen is shared (experimental)", prefs.mirrorPanelOff(), v -> {
             prefs.setMirrorPanelOff(v);
             dirtyVideo = true;

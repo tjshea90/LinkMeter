@@ -834,6 +834,7 @@ final class ScreenTab extends Tab {
         String q = "w=" + prefs.vidWidth() + "&br=" + (prefs.vidKbps() * 1000L) + "&fps=" + prefs.vidFps()
                 + "&eng=" + (prefs.builtInEngine() ? 1 : 0) + "&smart=" + (prefs.smartBitrate() ? 1 : 0)
                 + (prefs.mirrorPanelOff() ? "&panel=1" : "") // the phone's own panel off while its screen is shared (experimental)
+                + (prefs.mirror60() ? "&hz=60" : "") // round 43: the phone's screen at 60 Hz while shared (MirrorRate); an older phone ignores it
                 // round 43 (Gemini C3): while the tab keeps the phone's screen on, the phone holds it on (dimmed) for as long as this video
                 // is watched; its own screen timeout used to end a video that was only being watched
                 + (prefs.keepIndex() > 0 ? "&hold=1" : "")
@@ -1829,6 +1830,7 @@ final class ScreenTab extends Tab {
                 .append(" (asked for: ").append(prefs.builtInEngine() ? "built-in" : "screenrecord").append(", ")
                 .append(prefs.vidFps() == 0 ? "no frame-rate cap" : "at most " + prefs.vidFps() + " fps").append(", smart bitrate ")
                 .append(prefs.smartBitrate() ? "on" : "off").append(")\n");
+        sb.append("Phone screen at 60 Hz while sharing: ").append(prefs.mirror60() ? "on (the phone reports it in its probe, \"Screen tab 60 Hz\")" : "off (Options)").append("\n");
         sb.append("Phone panel off while sharing: ").append(!prefs.mirrorPanelOff() ? "off (Options)" : panelText.isEmpty() ? "asked for, no answer yet" : panelText).append("\n");
         sb.append("Low-delay tuning: ").append(ScreenPrefs.FIX_NAMES[prefs.lowDelay()])
                 .append(tuneOff ? " (switched off for this visit because the decoder showed nothing)" : "").append('\n');

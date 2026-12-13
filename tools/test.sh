@@ -30,6 +30,9 @@ java -cp "$out" com.tj.linkmeter.RealScreenRulesTest || fail=1
 echo "== Video reconnects (VideoRetry: a growing wait of 0.6 to 5 s, back to 0.6 s after 30 s of video, pictures only after starts that show nothing, and back to video by itself after 20, 40, 80 s and every 2 minutes)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/VideoRetry.java tools/test/VideoRetryTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.VideoRetryTest || fail=1
+echo "== Phone screen at 60 Hz while shared (MirrorRatePlan: reading dumpsys display, the commands, putting back only what is still ours)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/MirrorRatePlan.java tools/test/MirrorRatePlanTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.MirrorRatePlanTest || fail=1
 echo "== Phone video packets (PacketCutter: bytes are sent when the pipe goes quiet or a pile builds up, nothing lost, nothing polled)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/PacketCutter.java tools/test/PacketCutterTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.PacketCutterTest || fail=1
