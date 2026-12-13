@@ -418,3 +418,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-13T00:07:00Z Round 43: drop-outs fixed (reconnects that never give up and come back to video, phone heartbeat, newest mirror wins, tablet Wi-Fi awake), Run app keyboard (bottom prompt above the keyboard, reopens on the field, corrections keep their order), failed switches follow the real app, tablet bottom bar always shown, Mica C4; pre-release review R1-R13 fixed
 - 2026-12-13T00:12:04Z WORK IN PROGRESS (not finished, not built): note: round 43 released as v0.2.297
 - 2026-12-13T00:37:04Z Round 43b step: phone's screen at 60 Hz while the Screen tab shares it (MirrorRate), put back after, also after a drop or restart
+- 2026-12-13T00:52:01Z Round 43b: phone's screen at 60 Hz while the Screen tab shares it, put back after (also after a drop or restart); pre-release review fixes R1-R11

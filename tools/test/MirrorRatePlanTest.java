@@ -54,6 +54,11 @@ public class MirrorRatePlanTest {
         check(MirrorRatePlan.modeRestore(1, 1080, 2340, 90f).contains("set-user-preferred-display-mode 1080 2340 90.0"), "a mode: chosen again");
         check(MirrorRatePlan.modeRestore(-2, 1080, 2340, 90f) == null && MirrorRatePlan.modeRestore(1, 1080, 2340, -1) == null, "unknown: no command");
 
+        check(p.fps60 == 60f, "the 60 Hz mode's own rate");
+        check(MirrorRatePlan.helpsAt(0) && MirrorRatePlan.helpsAt(60) && MirrorRatePlan.helpsAt(20), "helps with no cap, 60 and 20 fps");
+        check(!MirrorRatePlan.helpsAt(45) && !MirrorRatePlan.helpsAt(30) && !MirrorRatePlan.helpsAt(15) && !MirrorRatePlan.helpsAt(10), "not at 45, 30, 15, 10 fps");
+        check("1 null".equals(MirrorRatePlan.own("1\nnull\n")), "Samsung's own choices as one line");
+        check(MirrorRatePlan.own("Exception: x") == null && MirrorRatePlan.own(" ") == null && MirrorRatePlan.own(null) == null, "unreadable own choices");
         System.out.println("MirrorRatePlan: " + checks + " checks, " + fails + " failed");
         if (fails > 0) {
             System.exit(1);

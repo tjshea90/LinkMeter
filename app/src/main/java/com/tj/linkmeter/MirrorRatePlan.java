@@ -30,6 +30,7 @@ final class MirrorRatePlan {
         int height = -1;
         float preferredFps = -1; // the fps of the user-preferred mode, when one is chosen
         boolean has60; // a 60 Hz mode at the panel's own size
+        float fps60 = -1; // that mode's own rate as Android prints it (the mode command wants an exact match)
 
         boolean known() {
             return renderFps > 0 && width > 0 && height > 0;
@@ -69,6 +70,7 @@ final class MirrorRatePlan {
             float fps = Float.parseFloat(m.group(4));
             if (w == p.width && h == p.height && Math.abs(fps - 60f) < 0.5f) {
                 p.has60 = true;
+                p.fps60 = fps;
             }
             if (id == p.userPreferredModeId) {
                 p.preferredFps = fps;
@@ -115,7 +117,30 @@ final class MirrorRatePlan {
     }
 
     static String modeWrite(Panel p) {
-        return "cmd display set-user-preferred-display-mode " + p.width + " " + p.height + " " + TARGET + ".0 2>&1";
+        return "cmd display set-user-preferred-display-mode " + p.width + " " + p.height + " " + (p.fps60 > 0 ? p.fps60 : 60f) + " 2>&1";
+    }
+
+    /**
+     * Review R6: the phone maker's own rate choices (Samsung's Motion smoothness, its lowest rate). Written down at the first change; if they
+     * differ at the put-back, the user changed the rate themselves meanwhile and it is left as they set it.
+     */
+    static final String OWN = "settings get secure refresh_rate_mode 2>&1; settings get system min_refresh_rate 2>&1";
+
+    /** The OWN read as one comparable line; null when it could not be read. */
+    static String own(String out) {
+        if (out == null) {
+            return null;
+        }
+        String v = out.trim().replaceAll("\\s+", " ");
+        return v.isEmpty() || v.contains("xception") || v.contains("rror") ? null : v;
+    }
+
+    /**
+     * Review R4: whether 60 Hz helps the video at a frame-rate cap (0 = none). 60 and 20 divide 60 evenly but not 90, so they step unevenly
+     * from a 90 Hz screen; 10, 15 and 30 divide 90 evenly already, and 45 steps evenly only at 90.
+     */
+    static boolean helpsAt(int fpsCap) {
+        return fpsCap == 0 || fpsCap == 60 || fpsCap == 20;
     }
 
     /**

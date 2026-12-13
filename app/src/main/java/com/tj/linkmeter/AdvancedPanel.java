@@ -333,7 +333,8 @@ final class AdvancedPanel {
         }), Ui.lp(c, 8));
         col.addView(note("The phone's screen draws 90 pictures a second and this tablet shows 60, so moving pictures step unevenly. "
                 + "With this on, the phone runs its screen at 60 Hz while it is shared here and goes back to its own setting when you stop "
-                + "(also after a drop or a restart). Applies at the next start of the video."), Ui.lp(c, 2));
+                + "(also after a drop or a restart). It is used with no frame-rate cap or at 60 or 20 fps, and not with the panel switched off. If you change "
+                + "Motion smoothness on the phone while sharing, your choice is kept. Applies at the next start of the video."), Ui.lp(c, 2));
         col.addView(check("Switch the phone's screen panel off while its screen is shared (experimental)", prefs.mirrorPanelOff(), v -> {
             prefs.setMirrorPanelOff(v);
             dirtyVideo = true;

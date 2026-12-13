@@ -159,7 +159,7 @@ final class Screen {
                     SESSION_GEN.set(-1);
                     // round 43 (Tj said yes): the phone's own screen at 60 Hz while the Screen tab shares it (?hz=60), put back after
                     // (MirrorRate). Never for Run app or an app kept on the phone's own screen (Novig).
-                    final boolean rate60 = r.q("app").isEmpty() && r.q("launch").isEmpty() && "60".equals(r.q("hz")) && pm.isInteractive();
+                    final boolean rate60 = r.q("app").isEmpty() && r.q("launch").isEmpty() && "60".equals(r.q("hz")) && !"1".equals(r.q("panel")) && pm.isInteractive(); // review R10: not with the panel switched off (untried together)
                     if (rate60) {
                         MirrorRate.begin(c);
                     }
