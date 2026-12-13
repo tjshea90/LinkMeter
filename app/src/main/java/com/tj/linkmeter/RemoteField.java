@@ -223,12 +223,35 @@ final class RemoteField {
      * lifts the picture by the whole keyboard (its bottom edge then rests on the keyboard's top, as on the phone); anywhere else, pan().
      */
     static int panBottomAware(int focusBottom, int stageHeight, int keyboardHeight, int margin, int bottomZone) {
+        return panBottomAware(focusBottom, stageHeight, keyboardHeight, margin, bottomZone, stageHeight);
+    }
+
+    /**
+     * Round 44 (Mica K6): the same, measured from the bottom of the PICTURE (pictureBottom, in the stage's pixels), which is not the
+     * stage's bottom when the picture is letterboxed or the stage has a bar under it. The whole lift puts the picture's bottom on the
+     * keyboard's top (no more: a letterboxed picture was lifted past it). It is whole in the lower two thirds of the zone and grows
+     * smoothly over its top third from what pan() gives, so a field moving across the zone's edge no longer makes the picture jump.
+     */
+    static int panBottomAware(int focusBottom, int stageHeight, int keyboardHeight, int margin, int bottomZone, int pictureBottom) {
         int p = pan(focusBottom, stageHeight, keyboardHeight, margin);
-        if (keyboardHeight > 0 && stageHeight > 0 && focusBottom >= stageHeight - Math.max(0, bottomZone)
-                && focusBottom <= stageHeight + keyboardHeight) {
-            p = Math.max(p, Math.min(keyboardHeight, stageHeight));
+        int zone = Math.max(0, bottomZone);
+        if (keyboardHeight <= 0 || stageHeight <= 0 || zone <= 0) {
+            return p;
         }
-        return p;
+        int bottom = pictureBottom > 0 ? Math.min(pictureBottom, stageHeight) : stageHeight;
+        if (focusBottom < bottom - zone || focusBottom > stageHeight + keyboardHeight) {
+            return p;
+        }
+        int full = Math.max(0, Math.min(keyboardHeight, bottom - (stageHeight - keyboardHeight)));
+        if (full <= p) {
+            return p;
+        }
+        int ramp = Math.max(1, zone / 3); // the zone's top third
+        int into = focusBottom - (bottom - zone); // 0 at the zone's top edge
+        if (into >= ramp) {
+            return full;
+        }
+        return p + (int) ((long) (full - p) * into / ramp);
     }
 
     /** The bottom zone of panBottomAware: the last sixth of the picture's height (about a chat's prompt and its buttons). */

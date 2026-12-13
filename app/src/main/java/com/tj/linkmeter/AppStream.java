@@ -1281,7 +1281,9 @@ final class AppStream {
             }
             if (focusBottom >= 0) {
                 // round 43 (Tj, Claude Duet): a box at the bottom edge of the app goes up with the whole keyboard, as on the phone
-                pan = RemoteField.panBottomAware(focusBottom, sh, kb, Ui.dp(act, 16), RemoteField.bottomZone(sh));
+                // round 44 (Mica K6): measured from the picture's own bottom (a letterboxed picture or a bar under it is not the stage's)
+                int picBottom = vid.getBottom() > 0 ? vid.getBottom() : sh;
+                pan = RemoteField.panBottomAware(focusBottom, sh, kb, Ui.dp(act, 16), RemoteField.bottomZone(picBottom - vid.getTop()), picBottom);
             }
         }
         if (Math.round(-stage.getTranslationY()) != pan) {

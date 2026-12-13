@@ -363,6 +363,16 @@ final class AppDrawer extends FrameLayout {
 
     /** A letter in a circle now, the phone's icon when it comes (from memory at once, else from disk or the phone in the background). */
     private void bindIcon(ImageView iv, DrawerModel.App a, int px) {
+        if (phoneIcons) {
+            // round 44 (Gemini E3): an icon already in memory is shown at once, with no letter drawn first (one draw, no flash on scroll)
+            String key = DrawerModel.iconKey(a.pkg, a.updated, iconPx);
+            android.graphics.Bitmap hit = thumbs.peek(key);
+            if (hit != null) {
+                iv.setTag(key);
+                iv.setImageBitmap(hit);
+                return;
+            }
+        }
         String lk = px + "|" + a.pkg;
         Drawable letter = letters.get(lk);
         if (letter == null) {

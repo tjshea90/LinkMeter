@@ -133,6 +133,11 @@ for name, text in sources.items():
     for m in re.finditer(r"am start", text):
         check(text[m.start():m.start() + len("am start -n '")] == "am start -n '",
               "every `am start` opens a screen by name (am start -n '...'), never by action or address: %s near %r" % (name, text[m.start():m.start() + 40]))
+# round 44 (Mica K1): an app is opened as the launcher does; the one action ever added after the name is the launcher's own
+for name, text in sources.items():
+    for m in re.finditer(r"am start -n '[^\n]*", text):
+        for act in re.findall(r" -a (\S+)", m.group(0)):
+            check(act == "android.intent.action.MAIN", "`am start` adds no action but the launcher's: %s has %s" % (name, act))
 for name, text in sources.items():
     check("SECRET_CODE" not in text and "android_secret_code" not in text, "no secret-code broadcast or look-up: found in %s" % name)
 

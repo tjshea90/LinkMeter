@@ -420,3 +420,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-13T00:37:04Z Round 43b step: phone's screen at 60 Hz while the Screen tab shares it (MirrorRate), put back after, also after a drop or restart
 - 2026-12-13T00:52:01Z Round 43b: phone's screen at 60 Hz while the Screen tab shares it, put back after (also after a drop or restart); pre-release review fixes R1-R11
 - 2026-12-13T01:04:58Z WORK IN PROGRESS (not finished, not built): Round 44 WIP: own audit + Gemini/Mica claims (half done)
+- 2026-12-13T01:11:45Z Round 44 step: own audit and the good claims of the Gemini and Mica v0.2.297 reviews (build check)

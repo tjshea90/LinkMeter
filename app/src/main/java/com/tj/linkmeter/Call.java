@@ -83,9 +83,21 @@ final class Call {
         run(act, method, target, readMs, true, d);
     }
 
+    /**
+     * Round 44 (Gemini E1): the calls' threads are kept 30 s for the next call instead of a new thread per call (the status every few
+     * seconds made one each time; on the 2 GB tablet each new thread is a new stack and a little garbage). No queue and no limit, as
+     * before: a call never waits behind another (a slow phone must not hold up a quick one), and an idle pool has no thread at all.
+     */
+    private static final java.util.concurrent.ThreadPoolExecutor POOL = new java.util.concurrent.ThreadPoolExecutor(0, Integer.MAX_VALUE,
+            30, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.SynchronousQueue<Runnable>(), job -> {
+                Thread t = new Thread(job, "linkmeter-call");
+                t.setDaemon(true);
+                return t;
+            });
+
     private static void run(final MainActivity act, final String method, final String target,
             final int readMs, final boolean hotspotOnly, final Done d) {
-        new Thread(() -> {
+        POOL.execute(() -> {
             boolean ok = false;
             String text;
             JSONObject json = null;
@@ -121,6 +133,6 @@ final class Call {
             final String fText = text;
             final JSONObject fJson = json;
             act.ui.post(() -> d.done(fOk, fText, fJson));
-        }, "linkmeter-call").start();
+        });
     }
 }

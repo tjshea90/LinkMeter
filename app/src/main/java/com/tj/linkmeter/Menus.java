@@ -45,8 +45,8 @@ final class Menus {
         // Round 44 (Mica K1): as the launcher's own tap (MAIN + LAUNCHER), so an app already open on that display is brought forward as the
         // user left it (its screen, scroll and draft), not started again as a new screen on top. A bare -n started a fresh copy of the
         // launcher screen in apps whose screen is "standard", which reset what was there. A first start is the same as before.
-        Priv.Result r = Priv.run("am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n '" + component + "' --display "
-                + displayId + " 2>&1 | head -8", 20);
+        Priv.Result r = Priv.run("am start -n '" + component + "' -a android.intent.action.MAIN -c android.intent.category.LAUNCHER --display "
+                + displayId + " 2>&1 | head -8", 20); // still by name: -n fixes the screen, the action and category are the launcher's own
         return MenuScan.started(r.out) ? null : firstLines(r.out);
     }
 

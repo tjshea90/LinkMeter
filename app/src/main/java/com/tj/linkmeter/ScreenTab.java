@@ -1856,7 +1856,7 @@ final class ScreenTab extends Tab {
                 .append(prefs.picWidth()).append(" px quality ").append(prefs.picQuality()).append('\n');
         sb.append("Video engine: ").append(engineText.isEmpty() ? "not reported (an older phone build uses screenrecord)" : engineText)
                 .append(" (asked for: ").append(prefs.builtInEngine() ? "built-in" : "screenrecord").append(", ")
-                .append(prefs.vidFps() == 0 ? "no frame-rate cap" : "at most " + prefs.vidFps() + " fps").append(", smart bitrate ")
+                .append(prefs.vidFps() == 0 ? "no frame-rate cap (at most 60 fps with the built-in engine)" : "at most " + prefs.vidFps() + " fps").append(", smart bitrate ")
                 .append(prefs.smartBitrate() ? "on" : "off").append(")\n");
         sb.append("Phone screen at 60 Hz while sharing: ").append(!prefs.mirror60() ? "off (Options)" : MirrorRatePlan.helpsAt(prefs.vidFps()) ? "on (the phone reports it in its probe, \"Screen tab 60 Hz\")" : "on, not used at " + prefs.vidFps() + " fps (it helps with no cap, 60 or 20 fps)").append("\n");
         sb.append("Phone panel off while sharing: ").append(!prefs.mirrorPanelOff() ? "off (Options)" : panelText.isEmpty() ? "asked for, no answer yet" : panelText).append("\n");
@@ -1872,6 +1872,9 @@ final class ScreenTab extends Tab {
         sb.append("Last Sleep/Wake: ").append(lastPowerText.isEmpty() ? "none yet" : lastPowerText).append('\n');
         sb.append("Last video problem: ").append(lastError.isEmpty() ? "none" : lastError).append('\n');
         sb.append("Video restarts because a picture arrived damaged: ").append(resyncs).append('\n');
+        // round 44 (Mica F12): how often the video started again after it ended, and how often it came back after pictures
+        sb.append("Video starts again after it ended: ").append(retryCount).append(", back to video after still pictures: ")
+                .append(returnCount).append('\n');
         sb.append("Phone settings: ").append(profileText).append('\n');
         String ime = Settings.Secure.getString(act.getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
         sb.append("Keyboard: ").append(ime == null || ime.isEmpty() ? "app unknown" : ime).append(", Type field ")

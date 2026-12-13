@@ -424,6 +424,10 @@ final class AdvancedPanel {
             prefs.setKeepIndex(i);
             dirtyPower = true;
         }));
+        // round 44 (Mica F7): what the choice does since round 43, said where it is chosen
+        col.addView(note("With any choice but Off, the phone's screen also stays on (dimmed) for as long as this tab shows its "
+                + "video, so the video never ends because the phone went to sleep. It goes back to normal when you leave the tab."),
+                Ui.lp(c, 2));
         col.addView(Ui.text(c, "Phone screen brightness", 13, Ui.FG, false), Ui.lp(c, 8));
         col.addView(choice(ScreenPrefs.DIM_NAMES, prefs.dimIndex(), i -> {
             prefs.setDimIndex(i);

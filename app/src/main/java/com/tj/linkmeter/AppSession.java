@@ -373,7 +373,7 @@ final class AppSession {
             if (p.getBoolean("fontOn", false)) {
                 step(s, "text size", () -> {
                     String orig = p.getString("origFont", "null");
-                    Priv.Result r = Priv.run(orig.matches("[0-9.]+") ? "settings put system font_scale " + orig : "settings delete system font_scale", 10);
+                    Priv.Result r = Priv.run(isScale(orig) ? "settings put system font_scale " + orig : "settings delete system font_scale", 10);
                     if (r.ok()) {
                         p.edit().putBoolean("fontOn", false).commit();
                         return "text size back";
@@ -494,21 +494,35 @@ final class AppSession {
         }
     }
 
+    /**
+     * Round 44 (Mica K8): a text size as Android writes it, a plain number of a believable size ("1.15"); "...", "1.2.3" or "" are not,
+     * and are never written down or put back (the regex before took any run of digits and dots).
+     */
+    static boolean isScale(String v) {
+        if (v == null || !v.matches("[0-9]{1,2}(\\.[0-9]{1,6})?")) {
+            return false;
+        }
+        double d = Double.parseDouble(v);
+        return d >= 0.25 && d <= 4;
+    }
+
     /** The system text size (Settings > font size) for as long as an app is shown: some apps size their text by it and clip it when it is large. */
     private static String fontLocked(Context c, int pct, String read, int[] settle) {
         SharedPreferences p = prefs(c);
         try {
             String v = read != null ? read.trim() : Priv.run("settings get system font_scale 2>&1", 8).out.trim(); // round 40: begin's one read
-            if (!v.matches("[0-9.]+") && !"null".equals(v) && read != null) {
-                v = Priv.run("settings get system font_scale 2>&1", 8).out.trim(); // round 43 (Mica C4): begin's read came back empty, ask once more
+            if (!isScale(v) && !"null".equals(v)) {
+                // round 43 (Mica C4): begin's read came back empty, ask once more; round 44 (Mica K8): a read of its own that came back
+                // garbled gets its second ask too
+                v = Priv.run("settings get system font_scale 2>&1", 8).out.trim();
             }
-            if (!p.getBoolean("fontOn", false) && !v.matches("[0-9.]+") && !"null".equals(v)) {
+            if (!p.getBoolean("fontOn", false) && !isScale(v) && !"null".equals(v)) {
                 // round 43 (Mica C4): an empty or garbled answer used to be written down as "null" (never set), and the restore then deleted
                 // the user's own text size. Not knowing the phone's value now means not changing it.
                 return "text size not changed: could not read it (" + v + ")";
             }
             if (!p.getBoolean("fontOn", false)) {
-                p.edit().putString("origFont", v.matches("[0-9.]+") ? v : "null").putBoolean("fontOn", true).commit(); // written down first
+                p.edit().putString("origFont", isScale(v) ? v : "null").putBoolean("fontOn", true).commit(); // written down first
             }
             String scale = String.format(java.util.Locale.US, "%.2f", pct / 100.0);
             if (sameNumber(v, scale)) {

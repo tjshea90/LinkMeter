@@ -141,6 +141,24 @@ public final class RemoteFieldTest {
         check(RemoteField.panBottomAware(1100, 1200, 0, 40, 200) == 0, "no keyboard: no move");
         check(RemoteField.panBottomAware(5000, 1200, 500, 40, 200) == 540, "a wild cursor: as pan()");
         check(RemoteField.panBottomAware(560, 600, 330, 16, RemoteField.bottomZone(600)) == 330, "sideways prompt: the whole keyboard");
+        // round 44 (Mica K6): from the picture's bottom, never past it, and no jump at the zone's edge
+        check(RemoteField.panBottomAware(1060, 1200, 500, 10, 200, 1100) == 400, "letterboxed prompt: the picture's bottom on the keyboard, not 500");
+        check(RemoteField.panBottomAware(1080, 1200, 500, 40, 200, 1100) == RemoteField.pan(1080, 1200, 500, 40), "letterboxed: never less than pan()");
+        int edge = RemoteField.panBottomAware(1000, 1200, 500, 40, 200);
+        check(edge == RemoteField.pan(1000, 1200, 500, 40), "zone's top edge: as pan()");
+        check(Math.abs(RemoteField.panBottomAware(1001, 1200, 500, 40, 200) - edge) <= 10, "one pixel into the zone: no jump");
+        int prev = -1;
+        boolean grows = true;
+        for (int f = 990; f <= 1200; f++) {
+            int v = RemoteField.panBottomAware(f, 1200, 500, 40, 200);
+            if (v < prev) {
+                grows = false;
+            }
+            prev = v;
+        }
+        check(grows, "the lift only grows as the field goes down");
+        check(RemoteField.panBottomAware(1070, 1200, 500, 40, 200) == 500, "two thirds into the zone: the whole keyboard");
+        check(RemoteField.panBottomAware(1100, 1200, 500, 40, 200, 0) == 500, "unknown picture bottom: the stage's");
         // after the move the field's bottom + margin is at or above the keyboard's top (or the move is the whole keyboard)
         for (int stage = 400; stage <= 2400; stage += 200) {
             for (int kb = 100; kb < stage; kb += 150) {
