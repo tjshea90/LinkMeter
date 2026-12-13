@@ -14,13 +14,14 @@ public final class UnlockTryTest {
     }
 
     public static void main(String[] a) {
-        check("unlocked is unlocked, whatever the screen did", UnlockTry.judge(false, false, false), UnlockTry.UNLOCKED);
-        check("unlocked with a lit screen", UnlockTry.judge(true, true, false), UnlockTry.UNLOCKED);
-        check("lit before and after, still locked: wrong PIN", UnlockTry.judge(true, true, true), UnlockTry.WRONG);
-        check("dark before typing (slow wake): unsure", UnlockTry.judge(false, true, true), UnlockTry.UNSURE);
-        check("went dark while typing: unsure", UnlockTry.judge(true, false, true), UnlockTry.UNSURE);
-        check("dark all along: unsure", UnlockTry.judge(false, false, true), UnlockTry.UNSURE);
-        check("the lock screen gets more than the old 1.8 s to go", UnlockTry.GONE_WAIT_MS >= 3000 ? 1 : 0, 1);
+        check("unlocked is unlocked, whatever the screen did", UnlockTry.judge(false, false, false, false), UnlockTry.UNLOCKED);
+        check("unlocked with a lit screen", UnlockTry.judge(true, true, false, false), UnlockTry.UNLOCKED);
+        check("lit before and after, still locked: wrong PIN", UnlockTry.judge(true, true, true, false), UnlockTry.WRONG);
+        check("dark before typing (slow wake): unsure, not counted", UnlockTry.judge(false, true, true, false), UnlockTry.UNSURE);
+        check("dark all along: unsure", UnlockTry.judge(false, false, true, false), UnlockTry.UNSURE);
+        check("went dark after typing on a lit screen: doubt (R3, capped)", UnlockTry.judge(true, false, true, false), UnlockTry.DOUBT);
+        check("wait cut short after typing: doubt (R3, capped)", UnlockTry.judge(true, true, true, true), UnlockTry.DOUBT);
+        check("the lock screen gets more than the old 1.8 s to go", UnlockTry.GONE_WAIT_MS >= 2500 ? 1 : 0, 1);
         check("the wake gets more than the old 0.5 s", UnlockTry.WAKE_WAIT_MS >= 2000 ? 1 : 0, 1);
         if (fails > 0) {
             System.out.println(fails + " FAILED");

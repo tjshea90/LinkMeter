@@ -426,3 +426,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-13T01:38:25Z Round 44: own audit + the good claims of the Gemini and Mica v0.2.297 reviews, pre-release review fixed
 - 2026-12-13T06:07:16Z Round 45: fixes from the merged audit of v0.2.302 (Run app surface restart, same-tab tap, per-start refusal, text resend cid, Fast Wi-Fi rollback, profile watchdog, sound and touch recovery, decoder failure, safe replace, holdCpu, thumbnails); pre-release review in docs/PRERELEASE_REVIEW_v0.2.303.md
 - 2026-12-13T21:01:29Z WORK IN PROGRESS (not finished, not built): Round 46 WIP: PIN unlock no longer switched off by dark-screen/slow tries (UnlockTry), locked-phone reason in Run app error; next: tests, pre-release review
+- 2026-12-13T21:09:39Z Round 46 step: PIN unlock fixes + pre-release review fixes R1-R7 (build and tests green); re-check pending

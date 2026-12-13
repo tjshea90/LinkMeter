@@ -18,6 +18,9 @@ final class PhonePin {
      * PIN: see UnlockTry) are forgotten once and a PIN that was switched off by them is typed again.
      */
     private static final String FAILS = "fails2";
+    /** Pre-release R3 (round 46): tries typed on a lit lock screen that stayed locked, wrong or not sure (UnlockTry); at most this many in a row. */
+    private static final String DOUBTS = "doubts";
+    private static final int MAX_DOUBTS = 3;
 
     private static SharedPreferences sp(Context c) {
         return c.getApplicationContext().getSharedPreferences("phonepin", Context.MODE_PRIVATE);
@@ -34,18 +37,25 @@ final class PhonePin {
 
     /** Saves a PIN (4 to 16 digits) or clears it (empty text). A new PIN gives the wrong-tries count a fresh start. */
     static void set(Context c, String pin) {
-        sp(c).edit().putString("pin", pin == null ? "" : pin).putInt(FAILS, 0).apply();
+        sp(c).edit().putString("pin", pin == null ? "" : pin).putInt(FAILS, 0).putInt(DOUBTS, 0).apply();
     }
 
     /** True when the PIN may be typed now: one is saved and the last tries did not fail. */
     static boolean mayType(Context c) {
         SharedPreferences s = sp(c);
-        return valid(s.getString("pin", "")) && s.getInt(FAILS, 0) < MAX_FAILS;
+        return valid(s.getString("pin", "")) && s.getInt(FAILS, 0) < MAX_FAILS && s.getInt(DOUBTS, 0) < MAX_DOUBTS;
     }
 
-    static void typed(Context c, boolean worked) {
+    /** Writes down what one try told (UnlockTry): unlocked clears both counts, a wrong PIN adds to both, a doubt to the second only. */
+    static void typed(Context c, int verdict) {
         SharedPreferences s = sp(c);
-        s.edit().putInt(FAILS, worked ? 0 : s.getInt(FAILS, 0) + 1).apply();
+        if (verdict == UnlockTry.UNLOCKED) {
+            s.edit().putInt(FAILS, 0).putInt(DOUBTS, 0).apply();
+        } else if (verdict == UnlockTry.WRONG) {
+            s.edit().putInt(FAILS, s.getInt(FAILS, 0) + 1).putInt(DOUBTS, s.getInt(DOUBTS, 0) + 1).apply();
+        } else if (verdict == UnlockTry.DOUBT) {
+            s.edit().putInt(DOUBTS, s.getInt(DOUBTS, 0) + 1).apply();
+        }
     }
 
     /** For the status the tablet shows: "none", "saved" or "saved, but it did not work (save it again)". */
@@ -54,6 +64,6 @@ final class PhonePin {
         if (!valid(s.getString("pin", ""))) {
             return "none";
         }
-        return s.getInt(FAILS, 0) >= MAX_FAILS ? "failed" : "saved";
+        return s.getInt(FAILS, 0) >= MAX_FAILS || s.getInt(DOUBTS, 0) >= MAX_DOUBTS ? "failed" : "saved";
     }
 }
