@@ -88,6 +88,10 @@ final class AppStream {
     private int navBottom;
     /** Round 43: where the last tap was when the phone's field asked for the keyboard (-1: not known). */
     private int fieldTapY = -1;
+    /** Pre-release R3: where (phone pixels) and when the last finger went down, to tell a tap from a scroll. */
+    private int downPx;
+    private int downPy;
+    private long downAt;
     /** The phone field's cursor, in the app display's pixels (null: none since the keyboard was last asked for). */
     private int[] caret;
     private int showTries;
@@ -513,6 +517,9 @@ final class AppStream {
 
         vid.setListener((action, x, y) -> {
             if (action == 0) {
+                downPx = x;
+                downPy = y;
+                downAt = android.os.SystemClock.uptimeMillis();
                 lastTapY = RemoteField.toView(y, vid.getTop(), vid.getHeight(), appH > 0 ? appH : vid.getHeight());
                 if (typingOn) {
                     // the tap may move the phone's cursor: the keyboard's copy of the text typed so far no longer matches what is around it,
@@ -523,7 +530,11 @@ final class AppStream {
             send((action == 0 ? "d " : (action == 1 ? "m " : "u ")) + x + " " + y);
             if (action == 2) {
                 act.ui.removeCallbacks(reopenOnField);
-                if (fieldWanted && prefs.appAutoKeyboard() && !keyboardUp()) {
+                // pre-release R3: a tap only (no scroll or drag, not a long press), so scrolling near the field does not pop the keyboard
+                int slop = appH > 0 && vid.getHeight() > 0 ? Math.max(1, Ui.dp(act, 10) * appH / vid.getHeight()) : 20;
+                boolean tap = Math.abs(x - downPx) <= slop && Math.abs(y - downPy) <= slop
+                        && android.os.SystemClock.uptimeMillis() - downAt <= 400;
+                if (tap && fieldWanted && prefs.appAutoKeyboard() && !keyboardUp()) {
                     act.ui.postDelayed(reopenOnField, 350);
                 }
             }
@@ -1078,7 +1089,8 @@ final class AppStream {
 
     /** KeyboardWatch: the keyboard's height changed. */
     private void keyboardHeight(int px) {
-        watchKb = px;
+        // pre-release R11: from Android 11 the watch reads the keyboard's inset, which includes the tablet's bar now that it stays shown
+        watchKb = Build.VERSION.SDK_INT >= 30 && px > 0 ? Math.max(0, px - navBottom) : px;
         keyboardNow();
     }
 
@@ -1161,7 +1173,8 @@ final class AppStream {
         if (caret != null && appH > 0) {
             int top = RemoteField.toView(caret[1], vid.getTop(), vid.getHeight(), appH);
             int bottom = RemoteField.toView(caret[2], vid.getTop(), vid.getHeight(), appH);
-            onField = lastTapY >= top - near && lastTapY <= bottom + near;
+            int band = Ui.dp(act, 32); // pre-release R3: the caret's own line and a little around it (a field's height), not a whole row of controls
+            onField = lastTapY >= top - band && lastTapY <= bottom + band;
         } else {
             onField = fieldTapY >= 0 && Math.abs(lastTapY - fieldTapY) <= near;
         }
@@ -1496,7 +1509,7 @@ final class AppStream {
                 boolean panelOut = panel != null && panel.getVisibility() == View.VISIBLE;
                 // round 42 (Mica A5/B10): only the middle of the edge is held (a tap on an app's top or bottom corner goes straight on),
                 // and never while the drawer of apps is open
-                if (!panelOut && !drawerShowing() && EdgeSwipe.atEdge(e.getX(), e.getY(), getWidth(), getHeight(), edgePx)) {
+                if (!panelOut && !drawerShowing() && EdgeSwipe.atEdge(e.getX(), e.getY(), getWidth() - getPaddingRight(), getHeight() - getPaddingBottom(), edgePx) /* pre-release R2: measured from the tablet bar's edge, which sits on the right when the tablet is sideways */) {
                     mode = 1;
                     downX = e.getX();
                     downY = e.getY();

@@ -858,6 +858,7 @@ final class Screen {
         // made here (round 40), not after the reply's head: a newer app request must be able to end this one from its very start
         final AtomicBoolean gone = new AtomicBoolean();
         final AtomicReference<Process> cur = new AtomicReference<>();
+        boolean oldMirrorLate = false;
         if (appMode || onScreen) {
             // Round 40 (H1 of docs/REVIEW_v0.2.279.md): the newest app request wins. The tablet asks again after a Wi-Fi drop, but the phone may
             // never hear that the old request lost its tablet (a still picture writes nothing, so nothing fails, and the video socket has no read
@@ -877,8 +878,8 @@ final class Screen {
             LiveApp me = new LiveApp(gone, cur, r.sock);
             LIVE_MINE.set(me);
             LiveApp old = LIVE_MIRROR.getAndSet(me);
-            if (old != null) {
-                old.endAndWait(5000);
+            if (old != null && !old.endAndWait(10000)) {
+                oldMirrorLate = true; // pre-release R13: a failed start next to it is not the engine's fault
             }
         }
         if (!appMode && !onScreen && !pm.isInteractive()) {
@@ -1026,7 +1027,9 @@ final class Screen {
                     return;
                 }
             }
-            if (built == null && !appMode) {
+            if (built == null && !appMode && oldMirrorLate) {
+                why.append(" (an earlier video was still ending)"); // pre-release R13: no pause of the built-in engine for this one
+            } else if (built == null && !appMode) {
                 // not tried again for 1 minute after a first failure, 3 after a second, 10 after more (a one-off failure, such as a
                 // phone busy at that moment, no longer costs the built-in engine for ten minutes); a picture made resets it
                 int n = Math.min(3, ++builtInFails);
@@ -1435,7 +1438,8 @@ final class Screen {
         }
 
         /** Ends it as if its tablet had hung up (the same as its watcher does), then waits for its end to finish. */
-        void endAndWait(long ms) {
+        /** Ends it and waits up to ms for it to be over; true when it was over in time. */
+        boolean endAndWait(long ms) {
             gone.set(true);
             Process p = cur.get();
             if (p != null) {
@@ -1449,9 +1453,12 @@ final class Screen {
             try {
                 if (!done.await(ms, TimeUnit.MILLISECONDS)) {
                     HotspotJournal.note("old app video did not end within " + ms + " ms");
+                    return false;
                 }
+                return true;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                return false;
             }
         }
     }
@@ -1775,6 +1782,15 @@ final class Screen {
         return null;
     }
 
+    /** Whether a package has a launcher entry (an app the tablet's list can show and switch to). */
+    private static boolean launchable(Context c, String p) {
+        try {
+            return c.getPackageManager().getLaunchIntentForPackage(p) != null;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     private static String launchHereLocked(Context c, String pkg, String tabletWords, int mine) {
         String refused = launchRefusal(c, pkg, tabletWords); // again, now that this switch has its turn (the display may have ended)
         if (refused != null) {
@@ -1786,11 +1802,15 @@ final class Screen {
         }
         String before = APP_SHOWN.get();
         boolean[] seen = new boolean[2];
+        ONLY_ON_DISPLAY.set(""); // pre-release R1: only this switch's own look counts (a failed launch never looks)
         String err = launchOnDisplay(c, pkg, d);
         if (err == null) {
             err = confirmOnDisplay(pkg, d, before, mine, seen);
         }
         String onIt = ONLY_ON_DISPLAY.get();
+        if (!onIt.isEmpty() && !onIt.equals(pkg) && !launchable(c, onIt)) {
+            onIt = ""; // pre-release R12: a dialog or system screen (a permission prompt) is not an app the tablet can follow
+        }
         if (err != null && APP_DISPLAY.get() == d && !onIt.isEmpty()) {
             // round 43 (Tj: "the new gui thinks one app is open and on screen even though it isn't"): a switch that failed still says what
             // the display really shows, so the next switch starts from it and the tablet can show the truth

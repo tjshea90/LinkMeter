@@ -18,6 +18,8 @@ final class VideoRetry {
     /** Starts in a row with no picture before giving up: never worked / worked before. */
     static final int GIVE_UP_NEVER = 3;
     static final int GIVE_UP_AFTER_WORKING = 6;
+    /** Pre-release R5: back to video by itself at most this many times while video never showed a picture since the last reset. */
+    static final int RETURNS_NEVER = 3;
 
     private int attempt;
     private int noPicture;
@@ -67,6 +69,15 @@ final class VideoRetry {
     }
 
     /** After giving up: how long until the video is tried again by itself. */
+    /**
+     * Pre-release R5: whether pictures should go back to video by themselves again. Always once video worked (a link that drops comes
+     * back); while it never worked (the phone keeps refusing, "screenrecord does not run here"), only {@link #RETURNS_NEVER} times, so
+     * the pictures are not blanked every 2 minutes for ever. Choosing Video again (reset) starts over.
+     */
+    boolean mayReturn() {
+        return everWorked || returns < RETURNS_NEVER;
+    }
+
     long nextReturn() {
         long w = RETURN_MS[Math.min(returns, RETURN_MS.length - 1)];
         returns++;

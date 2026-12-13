@@ -54,6 +54,22 @@ public class VideoRetryTest {
         r.reset();
         check(r.ended(true, 0, 999) == 659, "jitter adds at most a tenth");
         check(r.ended(true, 0, -5) == 1200 && r.ended(true, 0, 99999) == 2639, "jitter kept in its range");
+        // pre-release R5: a phone that never gave a picture is gone back to only three times; once video worked, always
+        VideoRetry n = new VideoRetry();
+        check(n.mayReturn(), "never worked: may go back at first");
+        n.nextReturn();
+        n.nextReturn();
+        check(n.mayReturn(), "never worked: a third time");
+        n.nextReturn();
+        check(!n.mayReturn(), "never worked: not a fourth time");
+        n.picture(0);
+        check(n.mayReturn(), "a picture came: may go back again");
+        for (int i = 0; i < 10; i++) {
+            n.nextReturn();
+        }
+        check(n.mayReturn(), "worked once: back to video every time");
+        n.reset();
+        check(n.mayReturn(), "reset: starts over");
         System.out.println(checks + " checks, " + fails + " failed");
         if (fails > 0) {
             System.exit(1);

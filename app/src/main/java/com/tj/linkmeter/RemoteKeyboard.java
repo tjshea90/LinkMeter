@@ -156,7 +156,8 @@ public final class RemoteKeyboard extends InputMethodService {
                     return;
                 }
             }
-            if ((code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_FORWARD_DEL) && android.text.TextUtils.isEmpty(ic.getSelectedText(0))) {
+            if ((code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_FORWARD_DEL) && android.text.TextUtils.isEmpty(ic.getSelectedText(0))
+                    && fieldEdits(ic, code == KeyEvent.KEYCODE_DEL)) {
                 // Round 43 (Tj: "the keyboard autocorrect doesn't work correctly"): a correction from the tablet's keyboard reaches the phone
                 // as Backspaces and then the corrected word (TypingMirror). A Backspace sent as a key press goes through the app's queue of
                 // key presses while the word goes straight into the field, so the word could land first and the Backspaces then ate its
@@ -172,6 +173,19 @@ public final class RemoteKeyboard extends InputMethodService {
             }
             k.sendDownUpKeyEvents(code);
         });
+    }
+
+    /**
+     * Pre-release R4: a delete goes through the field only when it is a real text field (not a terminal or game view, input type
+     * "none") and there is a character on that side of the cursor. Otherwise it stays a key press, as before: an empty code box steps
+     * back to the previous box, a chip field removes its last chip, and views that read only key presses still get one.
+     */
+    private static boolean fieldEdits(InputConnection ic, boolean before) {
+        if ((fieldType & android.text.InputType.TYPE_MASK_CLASS) == android.text.InputType.TYPE_NULL) {
+            return false;
+        }
+        CharSequence side = before ? ic.getTextBeforeCursor(1, 0) : ic.getTextAfterCursor(1, 0);
+        return side != null && side.length() > 0;
     }
 
     // ------------------------------------------------------------ the keyboard service

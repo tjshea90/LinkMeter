@@ -34,7 +34,7 @@ import org.json.JSONObject;
  */
 final class VideoStream {
     /** Round 43: with a phone that sends signs of life (VideoBeat), this long with nothing at all ends the video (it then reconnects). */
-    static final int BEAT_TIMEOUT_MS = 6000;
+    static final int BEAT_TIMEOUT_MS = 8000; // pre-release R9: past TCP's own resend after a 3 s blip (about 6.2 s), so a link that is coming back is not cut
 
     /** Whether the phone's video head says it sends signs of life ("X-Caps: beat", lower case, any other words beside it). */
     static boolean beats(String caps) {
@@ -276,6 +276,9 @@ final class VideoStream {
         throw new IOException("no video decoder could be started");
     }
 
+    /** Pre-release R8: the video head came and the reading started (a time-out before that is the phone not answering). */
+    private volatile boolean streaming;
+
     private void loop() {
         // the reading and feeding thread, and the drain below, at display priority (round 35): on this small tablet an ordinary-priority
         // thread waits behind the UI and the Wi-Fi stack, and a picture fed late is shown late or dropped
@@ -319,6 +322,7 @@ final class VideoStream {
                 // 6 s with nothing at all means the link is gone, so the video reconnects instead of waiting on a frozen picture.
                 // An older phone sends nothing while the screen is still: no time limit then, as before.
                 s.sock.setSoTimeout(beats(s.caps) ? BEAT_TIMEOUT_MS : 0);
+                streaming = true;
 
                 final boolean hevc = "hevc".equals(s.codec);
                 final MediaCodec dec = startDecoder(vw, vh, hevc ? "video/hevc" : "video/avc");
@@ -367,7 +371,8 @@ final class VideoStream {
             why = "The picture got damaged (" + d.getMessage() + ")";
             damaged = true;
         } catch (java.net.SocketTimeoutException e) {
-            why = "Nothing came from the phone for " + (BEAT_TIMEOUT_MS / 1000) + " s";
+            why = streaming ? "Nothing came from the phone for " + (BEAT_TIMEOUT_MS / 1000) + " s" // pre-release R8: the right words for each wait
+                    : "The phone did not answer in time";
         } catch (IOException | RuntimeException e) {
             why = "The video stopped: " + e.getMessage();
         } finally {

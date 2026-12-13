@@ -200,6 +200,7 @@ final class ScreenTab extends Tab {
         failures = 0;
         retry.reset();
         softFall = false;
+        act.ui.removeCallbacks(tryVideoAgain);
         advanced = null;
 
         // ---- the picture
@@ -602,6 +603,10 @@ final class ScreenTab extends Tab {
         act.ui.postDelayed(stillTick, 250);
         beginProfile();
         applyMode();
+        act.ui.removeCallbacks(tryVideoAgain);
+        if (fellBack && softFall && mode == 1 && prefs.mode() == 0 && retry.mayReturn()) {
+            act.ui.postDelayed(tryVideoAgain, 20000); // pre-release R10: the try back to video waits while the tab is away, not posted for ever
+        }
     }
 
     @Override
@@ -611,6 +616,7 @@ final class ScreenTab extends Tab {
         applyAwake();
         act.ui.removeCallbacks(statePoll);
         act.ui.removeCallbacks(stillTick);
+        act.ui.removeCallbacks(tryVideoAgain);
         stopStreams();
         CtlChannel c = ctl;
         ctl = null;
@@ -1022,6 +1028,10 @@ final class ScreenTab extends Tab {
 
     /** Checks that a picture really came out of the decoder; if not, finds out why and tries the next thing. */
     private void noPictureCheck(int gen, boolean second) {
+        noPictureCheck(gen, second, false);
+    }
+
+    private void noPictureCheck(int gen, boolean second, boolean late) {
         if (gen != videoGen || gotFrame || video == null || !shown) {
             return;
         }
@@ -1040,6 +1050,12 @@ final class ScreenTab extends Tab {
         if (!second) {
             // Few pictures came: the phone's screen is probably still. The still picture covers that; give it longer.
             act.ui.postDelayed(() -> noPictureCheck(gen, true), 12000);
+            return;
+        }
+        if (fed == 0 && !late) {
+            // pre-release R7: nothing at all yet at 20 s, while the phone may still be starting its encoder (its answer may take 25 s).
+            // A start that does not come ends by itself and goes through the waits of VideoRetry; look once more at 30 s
+            act.ui.postDelayed(() -> noPictureCheck(gen, true, true), 10000);
             return;
         }
         if (fed == 0 || !prefs.stillImage()) {
@@ -1069,7 +1085,7 @@ final class ScreenTab extends Tab {
         paintChips();
         applyMode();
         act.ui.removeCallbacks(tryVideoAgain);
-        if (soft && prefs.mode() == 0) {
+        if (soft && prefs.mode() == 0 && retry.mayReturn()) {
             act.ui.postDelayed(tryVideoAgain, retry.nextReturn());
             setStatus("Video interrupted (" + why + "). Pictures for now; trying video again shortly.");
         } else {
@@ -1085,7 +1101,7 @@ final class ScreenTab extends Tab {
                 return;
             }
             if (!shown || !phoneOn) {
-                act.ui.postDelayed(this, retry.nextReturn()); // later: not now, and not while the tab is away or the phone is off
+                act.ui.postDelayed(this, 20000); // later: not now, and not while the tab is away or the phone is off (pre-release R10: no try used up)
                 return;
             }
             retry.returning();

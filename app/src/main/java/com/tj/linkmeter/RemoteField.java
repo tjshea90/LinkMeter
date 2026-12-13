@@ -109,12 +109,14 @@ final class RemoteField {
         int t = remote & (CLASS_MASK | VARIATION_MASK | FLAGS_MASK);
         // Round 43 (Tj: "the keyboard autocorrect doesn't work correctly"). AUTO_COMPLETE says "this field shows its own completions", and
         // keyboards then hold back their own suggestions and corrections; the phone app's completions are never shown on the tablet, so
-        // the flag is not passed on. A text field that does not refuse suggestions asks for corrections (AUTO_CORRECT): the user chose
-        // suggestions on, and some phone fields leave the flag out.
+        // the flag is not passed on; such a field wanted suggestions, so the tablet's keyboard is asked for its corrections in their place.
+        // Any other field keeps the phone's own choice (pre-release R6: a field that left corrections off, such as a site's user name
+        // marked autocorrect=off, stays without them).
+        boolean ownCompletions = (t & FLAG_AUTO_COMPLETE) != 0;
         t &= ~FLAG_AUTO_COMPLETE;
         int v = t & VARIATION_MASK;
         boolean prose = v == 0 || v == 0x30 || v == 0x40 || v == 0x50 || v == 0xa0; // plain, subject, short / long message, web text
-        if ((t & FLAG_NO_SUGGESTIONS) == 0 && prose) {
+        if (ownCompletions && (t & FLAG_NO_SUGGESTIONS) == 0 && prose) {
             t |= FLAG_AUTO_CORRECT; // never for an e-mail, a web address, a name or a search filter
         }
         return t;

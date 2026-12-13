@@ -67,13 +67,14 @@ public final class RemoteFieldTest {
         check(RemoteField.tabletType(TEXT | PASSWORD, true) == plainOff, "password: exact letters, no suggestions");
         // round 43: corrections for prose, never the phone app's own completions
         check(RemoteField.tabletType(TEXT | 0x10000, true) == (TEXT | 0x8000), "auto-complete not passed on, corrections asked for");
-        check(RemoteField.tabletType(TEXT | 0x50 | MULTI_LINE, true) == (TEXT | 0x50 | MULTI_LINE | 0x8000), "long message: corrections");
+        check(RemoteField.tabletType(TEXT | 0x50 | MULTI_LINE, true) == (TEXT | 0x50 | MULTI_LINE), "long message without corrections: the phone's choice kept (pre-release R6)");
+        check(RemoteField.tabletType(TEXT | 0x50 | MULTI_LINE | 0x10000, true) == (TEXT | 0x50 | MULTI_LINE | 0x8000), "long message with its own completions: corrections in their place");
         check(RemoteField.tabletType(TEXT | 0x60, true) == (TEXT | 0x60), "a name: no corrections added");
         check(RemoteField.tabletType(TEXT | NO_SUGGEST, true) == (TEXT | NO_SUGGEST), "a field that refuses suggestions gets no corrections");
         check(RemoteField.tabletType(TEXT | EMAIL, false) == plainOff, "user chose exact letters");
         check(RemoteField.tabletType(TEXT | MULTI_LINE, false) == (plainOff | MULTI_LINE), "exact letters keep several lines");
         check(RemoteField.tabletType(0x7 /* unknown class */, true) == plainOn, "unknown class: plain");
-        check(RemoteField.tabletType(TEXT | 0x7f000000, true) == (TEXT | 0x8000), "bits outside class/variation/flags dropped (corrections asked for, round 43)");
+        check(RemoteField.tabletType(TEXT | 0x7f000000, true) == TEXT, "bits outside class/variation/flags dropped");
 
         // ---- tablet options
         int o = RemoteField.tabletOptions(TEXT, SEARCH, false);
