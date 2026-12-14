@@ -428,3 +428,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-13T21:01:29Z WORK IN PROGRESS (not finished, not built): Round 46 WIP: PIN unlock no longer switched off by dark-screen/slow tries (UnlockTry), locked-phone reason in Run app error; next: tests, pre-release review
 - 2026-12-13T21:09:39Z Round 46 step: PIN unlock fixes + pre-release review fixes R1-R7 (build and tests green); re-check pending
 - 2026-12-13T21:13:31Z Round 46: Run app 'no first picture' and Screen tab going dark after the phone slept: the saved PIN was switched off by false failures, so the phone stayed locked. Fixed PIN typing (UnlockTry), locked-phone reason in the error; pre-release review in docs/PRERELEASE_REVIEW_v0.2.304.md
+- 2026-12-14T05:18:36Z WORK IN PROGRESS (not finished, not built): Round 47 step: BitrateGovernor full-queue signal + onSkip, VideoQueue (pure, tested); next: pumpBuiltIn reader thread + queue, smaller buffers, stats

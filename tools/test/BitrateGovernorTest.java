@@ -282,7 +282,55 @@ public final class BitrateGovernorTest {
         yes(!g.takeKeyframe(t) && !g.takeKeyframe(t + 100), "and not again");
     }
 
+    /** Round 47: a link a little slower than the video keeps the send queue full; each write is short, but together they fill the time. */
+    private static void fullQueue() {
+        // 60 fps, 6 KB pictures (3 Mbit/s), each write waits 15 ms for its own picture to leave: 90% of the time waiting, no write "slow"
+        BitrateGovernor g = new BitrateGovernor(3_000_000);
+        long t = 10_000;
+        long firstCut = -1;
+        for (int i = 0; i < 200; i++) {
+            t += 16;
+            long nb = g.onPicture(t, 6000, 15, 1);
+            if (nb > 0 && firstCut < 0) {
+                firstCut = t - 10_000;
+            }
+        }
+        yes(firstCut > 0 && firstCut <= 1100, "a full queue cuts within about a second (" + firstCut + " ms)");
+        yes(g.target() < 3_000_000 && g.busyPct() >= 80, "and keeps cutting while it stays full (" + g.target() + ", busy " + g.busyPct() + "%)");
+        yes(g.summary().contains("times the link was full"), "the Probe says so: " + g.summary());
+
+        // the same pictures on a link with room: each write is taken at once (1 ms): nothing changes, ever
+        g = new BitrateGovernor(3_000_000);
+        t = 10_000;
+        boolean changed = false;
+        for (int i = 0; i < 3000; i++) {
+            t += 16;
+            changed |= g.onPicture(t, 6000, 1, 1) >= 0;
+        }
+        yes(!changed && g.target() == 3_000_000 && g.busyPct() < 20, "a link with room keeps the choice (busy " + g.busyPct() + "%)");
+
+        // a third of the time waiting (a link that copes, with ordinary jitter): no cut
+        g = new BitrateGovernor(3_000_000);
+        t = 10_000;
+        changed = false;
+        for (int i = 0; i < 3000; i++) {
+            t += 16;
+            changed |= g.onPicture(t, 6000, i % 3 == 0 ? 15 : 0, 1) >= 0;
+        }
+        yes(!changed, "a third of the time waiting is not a full link");
+
+        // a skip cuts a quarter at once, without waiting for the cooldown, never under the floor
+        g = new BitrateGovernor(3_000_000);
+        yes(g.onSkip(10_000) == 2_250_000, "a skip cuts a quarter (" + g.target() + ")");
+        yes(g.onSkip(10_001) == 1_687_500, "a second skip right after cuts again");
+        g.onSkip(10_002);
+        g.onSkip(10_003);
+        yes(g.target() == 1_000_000 && g.onSkip(10_004) == -1, "never under the floor (" + g.target() + ")");
+        yes(g.summary().contains("5 skips"), "skips are counted: " + g.summary());
+    }
+
     public static void main(String[] a) {
+        fullQueue();
         // a good link never changes anything
         BitrateGovernor g = new BitrateGovernor(3_000_000);
         long t = 10_000;

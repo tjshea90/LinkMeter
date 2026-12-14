@@ -58,6 +58,22 @@ final class BitrateGovernor {
     static final long STILL_MIN_MS = 80;
     static final long STILL_MAX_MS = 160;
 
+    /**
+     * Round 47 (Tj: Run app "sometimes fast and smooth, right now laggy"): a link only a little slower than the video kept every queue
+     * full (the phone's send queue, the helper's pipe) and the tablet saw the app half a second or more late, while this governor saw
+     * nothing: each write then waits only for its own picture to leave (about 20 ms, under {@link #SLOW_MS}) and a moving app's pictures
+     * are smaller than the 8000 bytes the rate check needs. A link with room to spare takes a write at once (the bytes go into the send
+     * queue), so the share of time the pump spends WAITING on the network is the honest sign: half of a second or more of every
+     * {@link #BUSY_WINDOW_MS} spent in writes means the queue is full and growing late, which counts as congestion like a cluster of
+     * slow writes.
+     */
+    static final long BUSY_WINDOW_MS = 1000;
+    private long busyFrom = Long.MIN_VALUE;
+    private long busySum;
+    private int busyPct;
+    private int saturations;
+    private int skips;
+
     BitrateGovernor(long capBps) {
         this(capBps, true);
     }
@@ -106,7 +122,34 @@ final class BitrateGovernor {
     String summary() {
         return (capBps / 1000) + " kbit/s chosen, " + (targetBps / 1000) + " now, lowest " + (lowestBps / 1000) + ", "
                 + cuts + " cuts, " + raises + " raises, " + keyframes + " keyframes asked for, " + stills
-                + " times back to the choice when the screen stopped";
+                + " times back to the choice when the screen stopped, " + saturations + " times the link was full, " + skips
+                + " skips to a fresh picture";
+    }
+
+    /** Round 47: the share of the last measured second the pump spent waiting on the network, in percent (0 when not measured yet). */
+    int busyPct() {
+        return busyPct;
+    }
+
+    /**
+     * Round 47: the pump skipped ahead to a fresh picture because the waiting ones had grown too old (VideoQueue): the link is clearly
+     * slower than the video. A cut of a quarter at once (no cooldown: the skip itself is the proof), so the next pictures fit.
+     * @return the new bitrate when it changed, else -1
+     */
+    long onSkip(long nowMs) {
+        skips++;
+        calmSinceMs = nowMs;
+        if (targetBps <= floorBps) {
+            return -1;
+        }
+        lastChangeMs = nowMs;
+        targetBps = Math.max(floorBps, targetBps * 75 / 100);
+        cuts++;
+        lowestBps = Math.min(lowestBps, targetBps);
+        if (targetBps * 10 < capBps * 7) {
+            degraded = true;
+        }
+        return targetBps;
     }
 
     long target() {
@@ -139,11 +182,26 @@ final class BitrateGovernor {
         boolean slow = writeMs > SLOW_MS
                 || (bytes > 8000 && writeMs > 30 && (long) bytes * 8000L / writeMs < targetBps * 3 / 2);
         boolean congested = false;
+        // round 47: the share of time spent waiting on the network (see BUSY_WINDOW_MS); measured over whole windows of wall time
+        if (busyFrom == Long.MIN_VALUE) {
+            busyFrom = nowMs - Math.max(0, writeMs);
+        }
+        busySum += Math.max(0, writeMs);
+        long span = nowMs - busyFrom;
+        if (span >= BUSY_WINDOW_MS) {
+            busyPct = (int) Math.min(100, busySum * 100 / span);
+            if (busySum * 2 >= span) {
+                congested = true;
+                saturations++;
+            }
+            busyFrom = nowMs;
+            busySum = 0;
+        }
         if (slow) {
             recent[recentAt] = nowMs;
             recentAt = (recentAt + 1) % recent.length;
             long oldest = recent[recentAt]; // the slot about to be overwritten next holds the oldest of the last three
-            congested = writeMs > STALL_MS || (oldest != Long.MIN_VALUE && nowMs - oldest <= CLUSTER_MS);
+            congested = congested || writeMs > STALL_MS || (oldest != Long.MIN_VALUE && nowMs - oldest <= CLUSTER_MS);
         }
         if (calmSinceMs == Long.MIN_VALUE) {
             calmSinceMs = nowMs;

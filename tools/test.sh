@@ -87,6 +87,9 @@ java -cp "$out" com.tj.linkmeter.PoolsTest || fail=1
 echo "== Video bitrate on a weak link (BitrateGovernor: slow writes lower it quickly, calm seconds raise it slowly, within the chosen limit)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/BitrateGovernor.java tools/test/BitrateGovernorTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.BitrateGovernorTest || fail=1
+echo "== Late pictures (VideoQueue, round 47: a picture that waited over 0.25 s to be sent makes the phone jump to a keyframe instead of staying late; never a keyframe dropped unless a newer one waits)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/VideoQueue.java tools/test/VideoQueueTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.VideoQueueTest || fail=1
 echo "== One clean picture when the shared screen settles (SettleKeyframe: real change, then a small picture 90 ms after it = a keyframe; never while it moves, never for a cursor or spinner alone, at most one a second; keyframes told from the header in front)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/SettleKeyframe.java tools/test/SettleKeyframeTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.SettleKeyframeTest || fail=1
