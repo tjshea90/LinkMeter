@@ -434,3 +434,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-14T05:28:55Z Round 47: HANDOFF entry (cause, fix, hotspot audit); CI run 49219302325 green (compile + tests)
 - 2026-12-14T05:40:34Z Round 47: pre-release review fixes R1-R10 (docs/PRERELEASE_REVIEW_v0.2.309.md); build check before release
 - 2026-12-14T05:43:32Z Round 47: Run app lag on a slow hotspot fixed (late pictures skip to a fresh one, busy-link bitrate cut, smaller buffers), Run app Numbers button; pre-release review in docs/PRERELEASE_REVIEW_v0.2.309.md
+- 2026-12-14T06:30:13Z Round 48: Android's own Battery saver is switched off while the phone's hotspot is on (Tj 2026-12-14); Eco's option and the pocket return never switch it on then; tests and 14 new syssaver breakages

@@ -74,6 +74,8 @@ final class PhoneScreenFacts {
      * saver is asked to switch it on, and whether LinkMeter did switch it on and will put it back.
      */
     Boolean androidOn;
+    /** Round 48: the hotspot rule's word (SystemSaver.HS_*; "" = not at work, the hotspot is off or not known). */
+    String androidHs = "";
     boolean androidWanted;
     boolean androidOurs;
     boolean screenControl;

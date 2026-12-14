@@ -788,7 +788,7 @@ final class HomeTab extends Tab {
                 fAndroid.set(PhoneTabRules.ANDROID_SAVER_OLD_APP, reachable ? Ui.AMBER : Ui.DIM);
             } else {
                 SystemSaver.Line l = SystemSaver.fact(Call.flag(p, "psm"), option.booleanValue(), p.optBoolean("esys", false),
-                        p.optBoolean("eco", false));
+                        p.optBoolean("eco", false), p.optString("psmHs", SystemSaver.HS_NONE));
                 fAndroid.set(l.text, Ui.tone(l.tone, reachable));
             }
         }

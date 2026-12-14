@@ -16,6 +16,11 @@ import java.io.IOException;
  * alone is not enough), it is put back at once when the hotspot went away with it, the setting's original value is stored before
  * anything is written, and it is only put back when LinkMeter switched it on (somebody else's Battery saver is left alone).
  *
+ * Round 48 (the user, 2026-12-14: "Make linkmeter turn the phone Android Samsung battery saver off when the hotspot is in use"): the
+ * hotspot rule. While the phone's hotspot is on, Android's own Battery saver is switched OFF whoever switched it on ({@link #offStep},
+ * {@link #switchOff}; HotspotSaverOff gives it the moments), and nothing of LinkMeter's switches it on ({@link #mayGoOn}). This replaces
+ * the 2026-11-21 rule that a saver the pocket return switched on stays on: it still does, but only while the hotspot is off.
+ *
  * The whole sequence is here (apply, restore), written against {@link Env}; Eco gives it the real phone and the test a fake one.
  * One rule runs through all of it, as in SaverPlan: only digits or the word null are ever handed to the shell, and only for the
  * one name in this file.
@@ -33,7 +38,8 @@ final class SystemSaver {
     /**
      * The Launcher's "Back to custom" (pocket return): Android's own Battery saver must be ON afterwards and STAY on. Switched on like
      * {@link #ACTION_ON}, but the original is forgotten once it is on, so LinkMeter's saver ending (the screen comes on, ten quiet minutes)
-     * never switches it off again (the user, 2026-11-21: "sometimes i think it turns it off").
+     * never switches it off again (the user, 2026-11-21: "sometimes i think it turns it off"). Since round 48 the hotspot rule is the one
+     * exception: while the hotspot is on it is switched off (the user, 2026-12-14), and keep is not carried out then.
      */
     static final String ACTION_KEEP = "eco_android_keep";
 
@@ -41,6 +47,15 @@ final class SystemSaver {
     static final long SETTLE_MS = 3000;
     /** After Android says it is on, how long to wait before looking at the hotspot again (a hotspot that goes, goes at once). */
     static final long HOTSPOT_LOOK_MS = 2000;
+
+    /**
+     * The hotspot rule (the user, 2026-12-14: "Make linkmeter turn the phone Android Samsung battery saver off when the hotspot is in use"):
+     * while the phone's hotspot is on, Android's own Battery saver is switched off, whoever switched it on. Something that keeps
+     * switching it back on (a schedule, the user's own tile) is not fought for ever: after this many switch-offs in {@link #OFF_WINDOW_MS}
+     * LinkMeter stops until the hotspot has been off and on again, and says so.
+     */
+    static final int OFF_MAX = 3;
+    static final long OFF_WINDOW_MS = 10 * 60 * 1000L;
 
     // ------------------------------------------------------------------------------------------ reading and writing
 
@@ -52,6 +67,15 @@ final class SystemSaver {
     /** The shell line that switches it on and prints what the phone then says for it. */
     static String writeCommand() {
         return "settings put " + NS + " " + KEY + " " + TARGET + "; echo L=$(settings get " + NS + " " + KEY + "); true";
+    }
+
+    /**
+     * The shell line that switches it OFF and prints what the phone then says for it. Android's own switch first (`cmd power set-mode 0`,
+     * what the quick settings tile does: it also clears the "sticky" form that would switch it on again after charging), then the
+     * setting itself, for a phone whose `cmd power` does not know set-mode. Fixed words only: nothing read from anywhere reaches it.
+     */
+    static String offCommand() {
+        return "cmd power set-mode 0 >/dev/null 2>&1; settings put " + NS + " " + KEY + " 0; echo L=$(settings get " + NS + " " + KEY + "); true";
     }
 
     /** The value the shell printed, or null when no usable line came back: only a number or the word null is believed. Later lines win. */
@@ -125,6 +149,46 @@ final class SystemSaver {
     /** The hotspot was on before and is off now. "Not known" on either side is never taken as lost. */
     static boolean hotspotLost(Boolean before, Boolean after) {
         return Boolean.TRUE.equals(before) && Boolean.FALSE.equals(after);
+    }
+
+    enum OffStep { NOTHING, SWITCH_OFF, NEEDS_SHIZUKU, GAVE_UP }
+
+    /**
+     * The hotspot rule: what to do now. Only a hotspot that is known to be on, and a Battery saver that Android itself says is on, lead to
+     * a switch-off ("not known" on either side does nothing). Without Shizuku nothing can be switched. After {@link #OFF_MAX} switch-offs
+     * in the last {@link #OFF_WINDOW_MS} (or once given up), it is left alone until the hotspot has been off.
+     *
+     * @param recentOffs switch-off tries in the last {@link #OFF_WINDOW_MS}
+     * @param gaveUp the rule already stopped for this time the hotspot is on
+     */
+    static OffStep offStep(Boolean hotspot, Boolean osOn, boolean shizuku, int recentOffs, boolean gaveUp) {
+        if (!Boolean.TRUE.equals(hotspot) || !Boolean.TRUE.equals(osOn)) {
+            return OffStep.NOTHING;
+        }
+        if (gaveUp || recentOffs >= OFF_MAX) {
+            return OffStep.GAVE_UP;
+        }
+        if (!shizuku) {
+            return OffStep.NEEDS_SHIZUKU;
+        }
+        return OffStep.SWITCH_OFF;
+    }
+
+    /** May LinkMeter switch Android's own Battery saver ON now (Eco's option, the pocket return)? Never while the hotspot is known to be on. */
+    static boolean mayGoOn(Boolean hotspot) {
+        return !Boolean.TRUE.equals(hotspot);
+    }
+
+    /** The switch-offs still inside the window at nowMs (times in the same clock, oldest first or in any order). */
+    static int recentOffs(long[] times, int n, long nowMs) {
+        int c = 0;
+        for (int i = 0; i < n; i++) {
+            long age = nowMs - times[i];
+            if (age >= 0 && age < OFF_WINDOW_MS) {
+                c++;
+            }
+        }
+        return c;
     }
 
     // ------------------------------------------------------------------------------------------ the sequence
@@ -263,6 +327,24 @@ final class SystemSaver {
         return Boolean.TRUE.equals(os) ? new Outcome(false, false, BACK_BUT_ON) : new Outcome(true, false, BACK);
     }
 
+    /**
+     * The hotspot rule's switch-off, and its check: the phone must read the setting back as 0 AND Android itself must say its Battery saver
+     * is off (a phone that will not say is not believed). Only then is a stored original forgotten: the saver is off, so there is nothing of
+     * LinkMeter's left to put back. Throws only when the line could not run (Shizuku is down).
+     */
+    static Outcome switchOff(Env env) throws IOException {
+        String out = env.shell(offCommand(), 20);
+        Boolean os = env.waitOs(false, SETTLE_MS);
+        if (!"0".equals(parseRead(out))) {
+            return new Outcome(false, false, OFF_NOT_TAKEN);
+        }
+        if (!Boolean.FALSE.equals(os)) {
+            return new Outcome(false, false, OFF_STAYED_ON);
+        }
+        env.forget();
+        return new Outcome(true, false, OFF_DONE);
+    }
+
     // ------------------------------------------------------------------------------------------ the words the user reads
 
     static final String ON = "Android's own Battery saver is on.";
@@ -281,6 +363,11 @@ final class SystemSaver {
             + "Switch it off in the phone's quick settings.";
     static final String NOT_PUT_BACK = "LinkMeter could not put its switch back yet. Switching the saver off or Restore everything tries again.";
     static final String UNUSABLE = "The saved value for Android's own Battery saver could not be used, so it is left as it is.";
+    static final String OFF_DONE = "Android's own Battery saver is switched off, because the hotspot is on.";
+    static final String OFF_NOT_TAKEN = "Android's own Battery saver could not be switched off: the phone did not take the switch.";
+    static final String OFF_STAYED_ON = "Android's own Battery saver could not be switched off: the phone took the switch but still says it is on.";
+    /** Eco's option and the pocket return, while the hotspot is on: the saver is not switched on (an answer, not an error). */
+    static final String HELD_OFF = "Android's own Battery saver stays off while the hotspot is on.";
     /** For an answer to the option's own switch. */
     static final String STORED_WAITING = "Stored. Android's own Battery saver switches on with LinkMeter's saver.";
     static final String STORED_SAVER_OFF = "Stored. Android's own Battery saver switches on with LinkMeter's saver, which is off now. Choose Automatic.";
@@ -300,6 +387,41 @@ final class SystemSaver {
             this.text = text;
             this.tone = tone;
         }
+    }
+
+    /** The phone's word for the hotspot rule, in the status ("psmHs"): the hotspot is off or not known (or an older phone app). */
+    static final String HS_NONE = "";
+    /** The hotspot is on and the rule is at work (Battery saver kept off, or being switched off now). */
+    static final String HS_KEEP = "keep";
+    /** The hotspot is on, Battery saver is on, and Shizuku is not running. */
+    static final String HS_WAIT = "wait";
+    /** The hotspot is on and the rule stopped: Battery saver kept coming back on. */
+    static final String HS_STOP = "stop";
+    /** The hotspot is on and the last switch-off did not take. */
+    static final String HS_FAIL = "fail";
+
+    /**
+     * {@link #fact(Boolean, boolean, boolean, boolean)} with the hotspot rule: while the phone says the rule is at work (hs not empty),
+     * its line comes first. An unknown word, or none, gives the line without it.
+     */
+    static Line fact(Boolean osOn, boolean wanted, boolean ours, boolean saverOn, String hs) {
+        boolean known = HS_KEEP.equals(hs) || HS_WAIT.equals(hs) || HS_STOP.equals(hs) || HS_FAIL.equals(hs);
+        if (osOn == null || !known) {
+            return fact(osOn, wanted, ours, saverOn);
+        }
+        if (!osOn.booleanValue()) {
+            return new Line("off (LinkMeter keeps it off while the hotspot is on)", Tone.GOOD);
+        }
+        if (HS_WAIT.equals(hs)) {
+            return new Line("on (LinkMeter switches it off while the hotspot is on, once Shizuku runs)", Tone.WARN);
+        }
+        if (HS_STOP.equals(hs)) {
+            return new Line("on (it kept coming back on, so LinkMeter stopped switching it off until the hotspot is off and on again)", Tone.WARN);
+        }
+        if (HS_FAIL.equals(hs)) {
+            return new Line("on (the phone did not take LinkMeter's switch-off)", Tone.WARN);
+        }
+        return new Line("on (LinkMeter is switching it off, because the hotspot is on)", Tone.WARN);
     }
 
     /**

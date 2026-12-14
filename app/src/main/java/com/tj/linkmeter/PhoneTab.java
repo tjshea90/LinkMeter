@@ -939,6 +939,8 @@ final class PhoneTab extends Tab {
         f.androidOn = Radios.powerSave(a);
         f.androidWanted = Cfg.ecoSystem(a);
         f.androidOurs = Eco.systemOn(a);
+        HotspotSaverOff.poll(a, f.hotspot, f.androidOn); // round 48: the phone's own screen nudges the hotspot rule too (at most every 30 s)
+        f.androidHs = HotspotSaverOff.word(f.hotspot);
         f.screenControl = Cfg.screenControl(a);
         f.autoStart = Cfg.autoStart(a);
         f.bootAssist = Boot.assist(a);

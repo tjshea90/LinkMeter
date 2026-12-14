@@ -353,6 +353,9 @@ final class Eco {
     private static String systemInLineLocked(Context app) throws IOException {
         boolean want = Cfg.ecoSystem(app);
         if (want && isOn(app)) {
+            if (!SystemSaver.mayGoOn(Radios.hotspot(app))) {
+                return SystemSaver.HELD_OFF; // round 48: never on while the hotspot is on (HotspotSaverOff switches it off then)
+            }
             SystemSaver.Outcome o = SystemSaver.apply(systemEnv(app));
             if (!o.ok) {
                 if (o.giveUp) {
@@ -424,6 +427,11 @@ final class Eco {
             if (!Priv.ready()) {
                 throw new Actions.NotDone(SystemSaver.STORED_NEEDS_SHIZUKU);
             }
+            // round 48: never on while the hotspot is on. The pocket return asks only after the phone said its hotspot is off; a hotspot
+            // that is still going off is given a few seconds.
+            if (!SystemSaver.mayGoOn(Radios.hotspot(app)) && !Boolean.TRUE.equals(Radios.waitHotspot(app, false, KEEP_HOTSPOT_WAIT_MS))) {
+                return SystemSaver.HELD_OFF;
+            }
             SystemSaver.Outcome o = SystemSaver.keep(systemEnv(app));
             if (!o.ok) {
                 if (o.giveUp) {
@@ -432,6 +440,20 @@ final class Eco {
                 throw new Actions.NotDone(o.text);
             }
             return o.text;
+        }
+    }
+
+    /** How long the pocket return's "on, for good" waits for a hotspot that is still going off. */
+    private static final long KEEP_HOTSPOT_WAIT_MS = 5000;
+
+    /**
+     * The hotspot rule's switch-off ({@link SystemSaver#switchOff}), under the same lock as everything else that touches Android's own
+     * Battery saver, with the same phone behind it (so a stored original of LinkMeter's is forgotten once the saver is off).
+     */
+    static SystemSaver.Outcome switchOffForHotspot(Context c) throws IOException {
+        Context app = c.getApplicationContext();
+        synchronized (Eco.class) {
+            return SystemSaver.switchOff(systemEnv(app));
         }
     }
 

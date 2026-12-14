@@ -347,6 +347,140 @@ public final class SystemSaverTest {
         }
     }
 
+    /** Round 48, the hotspot rule (the user, 2026-12-14: "turn the phone Android Samsung battery saver off when the hotspot is in use"). */
+    private static void hotspotRule() throws Exception {
+        // the command: fixed words only, the switch-off is read back
+        eq("cmd power set-mode 0 >/dev/null 2>&1; settings put global low_power 0; echo L=$(settings get global low_power); true",
+                SystemSaver.offCommand(), "the switch-off line: Android's own switch, then the setting, read back");
+        // the decision, every combination
+        for (Boolean hs : TRI) {
+            for (Boolean os : TRI) {
+                for (boolean sh : new boolean[] {true, false}) {
+                    for (int n = 0; n <= SystemSaver.OFF_MAX + 1; n++) {
+                        for (boolean gave : new boolean[] {false, true}) {
+                            SystemSaver.OffStep st = SystemSaver.offStep(hs, os, sh, n, gave);
+                            String what = "offStep hotspot=" + hs + " os=" + os + " shizuku=" + sh + " recent=" + n + " gaveUp=" + gave;
+                            if (!Boolean.TRUE.equals(hs) || !Boolean.TRUE.equals(os)) {
+                                eq(SystemSaver.OffStep.NOTHING, st, what + ": nothing unless both are known to be on");
+                            } else if (gave || n >= SystemSaver.OFF_MAX) {
+                                eq(SystemSaver.OffStep.GAVE_UP, st, what + ": a saver that keeps coming back is not fought for ever");
+                            } else if (!sh) {
+                                eq(SystemSaver.OffStep.NEEDS_SHIZUKU, st, what + ": nothing can be switched without Shizuku");
+                            } else {
+                                eq(SystemSaver.OffStep.SWITCH_OFF, st, what + ": switched off");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        eq(true, SystemSaver.mayGoOn(Boolean.FALSE), "may go on: the hotspot is off");
+        eq(true, SystemSaver.mayGoOn(null), "may go on: the hotspot is not known (the old rules decide)");
+        eq(false, SystemSaver.mayGoOn(Boolean.TRUE), "may NOT go on while the hotspot is on");
+        // the window
+        long w = SystemSaver.OFF_WINDOW_MS;
+        eq(0, SystemSaver.recentOffs(new long[3], 0, 1_000_000L), "no tries yet");
+        eq(3, SystemSaver.recentOffs(new long[] {100, 200, 300}, 3, 400), "three tries just now");
+        eq(1, SystemSaver.recentOffs(new long[] {100, 200, w + 150}, 3, w + 200), "tries older than the window do not count");
+        eq(0, SystemSaver.recentOffs(new long[] {100}, 1, 100 + w), "exactly the window's age is out");
+        eq(1, SystemSaver.recentOffs(new long[] {100}, 1, 100 + w - 1), "just inside the window counts");
+        eq(0, SystemSaver.recentOffs(new long[] {500}, 1, 400), "a time from the future (a clock that went back) does not count");
+        eq(1, SystemSaver.recentOffs(new long[] {100, 200, 300}, 1, 400), "only the first n are read");
+
+        // the sequence against the fake phone: an ordinary Samsung that follows the setting
+        Phone ph = new Phone();
+        ph.setLow("1");
+        FakeEnv env = new FakeEnv(ph);
+        SystemSaver.Outcome o = SystemSaver.switchOff(env);
+        yes(o.ok, "switch-off: an ordinary phone takes it");
+        eq(SystemSaver.OFF_DONE, o.text, "switch-off: says it is off because of the hotspot");
+        eq("0", ph.low(), "switch-off: the setting is 0");
+        eq(Boolean.FALSE, env.osOn(), "switch-off: Android says off");
+        yes(env.events.contains("wait false"), "switch-off: Android's answer is waited for");
+
+        // LinkMeter had switched it on (Eco's option, an original stored): off, and the original forgotten (nothing left to put back)
+        ph = new Phone();
+        ph.setLow("0");
+        env = new FakeEnv(ph);
+        env.hotspot = Boolean.FALSE;
+        yes(SystemSaver.apply(env).ok && env.stored != null, "switch-off: (Eco's option switched it on first, original stored)");
+        o = SystemSaver.switchOff(env);
+        yes(o.ok, "switch-off: LinkMeter's own switch-on is switched off too");
+        eq(null, env.stored, "switch-off: the stored original is forgotten once it is off");
+        SystemSaver.Outcome back = SystemSaver.restore(env);
+        yes(back.ok && back.text.isEmpty(), "switch-off: a later restore has nothing to do");
+        eq("0", ph.low(), "switch-off: and the setting stays 0");
+
+        // a phone that ignores the write: not believed, the original kept
+        ph = new Phone();
+        ph.setLow("1");
+        ph.ignorePuts = "global.low_power";
+        env = new FakeEnv(ph);
+        env.stored = "0";
+        o = SystemSaver.switchOff(env);
+        yes(!o.ok, "switch-off: a write the phone ignored is not an ok");
+        eq(SystemSaver.OFF_NOT_TAKEN, o.text, "switch-off: ...and says the phone did not take it");
+        eq("0", env.stored, "switch-off: ...and a stored original stays (a later restore can still put it back)");
+
+        // the setting took but Android still says on (somebody else's saver, another switch): not believed
+        ph = new Phone();
+        ph.setLow("1");
+        env = new FakeEnv(ph);
+        env.osAlreadyOn = true;
+        o = SystemSaver.switchOff(env);
+        yes(!o.ok, "switch-off: the setting alone is not believed");
+        eq(SystemSaver.OFF_STAYED_ON, o.text, "switch-off: ...says Android still says on");
+
+        // Android will not say: not believed either
+        ph = new Phone();
+        ph.setLow("1");
+        env = new FakeEnv(ph);
+        env.os = Os.WILL_NOT_SAY;
+        o = SystemSaver.switchOff(env);
+        yes(!o.ok, "switch-off: a phone that will not say is not believed");
+
+        // Shizuku down: throws, nothing forgotten
+        ph = new Phone();
+        ph.setLow("1");
+        env = new FakeEnv(ph);
+        env.stored = "0";
+        env.shizukuDown = true;
+        boolean threw = false;
+        try {
+            SystemSaver.switchOff(env);
+        } catch (IOException e) {
+            threw = true;
+        }
+        yes(threw, "switch-off: with Shizuku down it throws");
+        eq("0", env.stored, "switch-off: ...and nothing is forgotten");
+
+        // the screens' line
+        eq("off (LinkMeter keeps it off while the hotspot is on)", SystemSaver.fact(false, false, false, false, SystemSaver.HS_KEEP).text, "fact: kept off");
+        eq(SystemSaver.Tone.GOOD, SystemSaver.fact(false, true, false, true, SystemSaver.HS_KEEP).tone, "fact: kept off is good, also with the option on");
+        eq(SystemSaver.Tone.WARN, SystemSaver.fact(true, false, false, false, SystemSaver.HS_KEEP).tone, "fact: on while the rule is at work is a warning");
+        yes(SystemSaver.fact(true, false, false, false, SystemSaver.HS_WAIT).text.contains("Shizuku"), "fact: waiting for Shizuku says so");
+        yes(SystemSaver.fact(true, false, false, false, SystemSaver.HS_STOP).text.contains("stopped"), "fact: given up says so");
+        yes(SystemSaver.fact(true, false, false, false, SystemSaver.HS_FAIL).text.contains("did not take"), "fact: a switch-off that did not take says so");
+        for (String hs : new String[] {SystemSaver.HS_KEEP, SystemSaver.HS_WAIT, SystemSaver.HS_STOP, SystemSaver.HS_FAIL}) {
+            eq("not known", SystemSaver.fact(null, true, true, true, hs).text, "fact: an Android that will not say is still not known (" + hs + ")");
+            eq(SystemSaver.Tone.WARN, SystemSaver.fact(true, false, false, false, hs).tone, "fact: on with the hotspot on is a warning (" + hs + ")");
+        }
+        for (String hs : new String[] {SystemSaver.HS_NONE, null, "something new"}) {
+            for (Boolean os : TRI) {
+                for (boolean wanted : new boolean[] {true, false}) {
+                    SystemSaver.Line a = SystemSaver.fact(os, wanted, false, true, hs);
+                    SystemSaver.Line b = SystemSaver.fact(os, wanted, false, true);
+                    yes(a.text.equals(b.text) && a.tone == b.tone, "fact: no rule word (or an older phone app) gives the old line: " + hs + " " + os + " " + wanted);
+                }
+            }
+        }
+        for (String t : new String[] {SystemSaver.OFF_DONE, SystemSaver.OFF_NOT_TAKEN, SystemSaver.OFF_STAYED_ON, SystemSaver.HELD_OFF}) {
+            yes(t.contains("Android's own Battery saver"), "words: says which saver: " + t);
+            yes(!t.contains("low_power") && !t.contains("set-mode"), "words: no setting names: " + t);
+        }
+        yes(SystemSaver.HELD_OFF.contains("hotspot"), "words: the held-off answer names the hotspot");
+    }
+
     /** The pocket return's form: on, and left on (the user, 2026-11-21: "sometimes i think it turns it off"). */
     private static void keepSequence() throws Exception {
         // an ordinary phone: switched on, then the original is forgotten so that nothing of LinkMeter's puts it back
@@ -709,6 +843,7 @@ public final class SystemSaverTest {
         words();
         sequence();
         keepSequence();
+        hotspotRule();
         random();
         System.out.println(checks + " checks, " + fails + " failed");
         if (fails != 0) {

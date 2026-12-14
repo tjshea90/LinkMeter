@@ -54,7 +54,8 @@ always.
   screen timeout while the tablet uses the hotspot, and puts everything back by itself; this is LinkMeter's own saver, it is NOT
   Android's Battery saver, and the tab shows both lines apart: "LinkMeter's saver" and "Android's Battery saver", the second as
   Android itself says it; **Also switch on** under it makes LinkMeter turn Android's own Battery saver on with its saver and back
-  off with it: off until you choose it, not tried on this phone yet), the phone's **Wi-Fi**, **Restart** and
+  off with it: off until you choose it, not tried on this phone yet; while the hotspot is on, LinkMeter keeps Android's Battery
+  saver OFF instead, because it slows the hotspot), the phone's **Wi-Fi**, **Restart** and
   **Power off** (they ask first: after them someone has to touch the phone), and **If something breaks**.
 - **Signal tab:** what the phone is on now (**Scan**), **4G only** or **5G allowed**, and **Compare the two** (measures the upload
   speed of both in random order; about 5 minutes, uses mobile data; the phone is put back as it was). **Search for a network

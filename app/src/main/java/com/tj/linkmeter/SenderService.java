@@ -91,6 +91,7 @@ public class SenderService extends Service {
                 part("Guard", () -> Guard.resume(app)); // anything LinkMeter changed and left: watch it again, finish a cut-off radio-off
                 part("BootAssist", () -> BootAssist.start(app)); // after a restart: wireless debugging on and the Shizuku notification, if the user switched Boot assist on
                 part("Radios", () -> Radios.watch(app)); // hears the hotspot go on and off, for the status
+                part("HotspotSaverOff", () -> HotspotSaverOff.onServiceStart(app)); // round 48: Android's Battery saver off while the hotspot is on
                 part("BtServer", () -> BtServer.start(app)); // the Bluetooth door: the tablet can reach the phone while the hotspot is off
                 part("FastRelay", () -> FastRelay.start(app)); // Fast Wi-Fi's relay: sleeps until the paired tablet uses it
                 part("FastDirect", () -> FastDirect.resume(app)); // and its own Wi-Fi Direct network, if that mode was on

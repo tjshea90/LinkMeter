@@ -80,6 +80,9 @@ final class Status {
             if (hotspot != null) {
                 o.put("hs", hotspot.booleanValue()); // left out when the phone cannot tell: "not known" must not read as "off"
             }
+            // round 48: Android's own Battery saver is switched off while the hotspot is on; the rule's word for the screens ("" = not at work)
+            HotspotSaverOff.poll(c, hotspot, psm);
+            o.put("psmHs", HotspotSaverOff.word(hotspot));
             o.put("wifi", Radios.wifiOn(c));
             o.put("scr", Radios.screenOn(c));
             o.put("air", Radios.airplane(c));

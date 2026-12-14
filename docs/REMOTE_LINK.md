@@ -248,7 +248,7 @@ Nothing here has run on the devices, so the tablet is written to claim only what
   saver was on, but it wasn't") was exactly that: the tablet said "Battery saver: on" for LinkMeter's own profile while Android's was
   off. So the screens now say two things apart ("LinkMeter's saver" and "Android's Battery saver", the second from `psm`, what
   Android itself says), and the Phone tab and the phone's own screen have the option below.
-- Android's own Battery saver (`SystemSaver`, tested in `tools/test/SystemSaverTest.java`, 40 breakages `syssaver:`): only when the
+- Android's own Battery saver (`SystemSaver`, tested in `tools/test/SystemSaverTest.java`, 54 breakages `syssaver:`): only when the
   option is on, never by default (nothing is known about what it does to the hotspot or to the phone's wake from Standby on this
   phone). `settings put global low_power 1`, believed only when the phone reads it back as 1 AND Android itself says its Battery
   saver is on (waited for up to 3 s: the state machine follows the setting a moment later; a phone that will not say is not
@@ -260,6 +260,13 @@ Nothing here has run on the devices, so the tablet is written to claim only what
   until the phone tries: whether One UI 8 follows `low_power` (Samsung may use its own `psm_switch`: Probe phone prints
   `low_power`, `low_power_sticky`, `psm_switch` and the system's own lines), whether it keeps the hotspot and the Bluetooth wake from
   Standby alive. The ONE stored switch of decision 2 is unchanged: this is a second option, not a second saver state.
+- Round 48 (the user, 2026-12-14: "Make linkmeter turn the phone Android Samsung battery saver off when the hotspot is in use"):
+  while the phone's hotspot is on, Android's own Battery saver is switched OFF, whoever switched it on (`HotspotSaverOff`;
+  `SystemSaver.offStep`, `switchOff`: `cmd power set-mode 0`, then `settings put global low_power 0`, believed only when the
+  setting reads 0 and Android says off). It runs 3 s after the hotspot comes on, when Android's Battery saver changes, at service
+  start and from status requests (at most every 30 s). 3 tries in 10 minutes, then it stops until the hotspot has been off. The
+  option above and the pocket return never switch it on while the hotspot is on (answer: "stays off while the hotspot is on").
+  The status carries `psmHs` (keep / wait / stop / fail; empty when the hotspot is off), which the screens' line uses.
 - When it ends by itself: ten minutes after the tablet was last heard over Wi-Fi, an alarm decides whether the tablet is gone
   (`SaverPlan.idle`). It is an `ELAPSED_REALTIME` alarm: it needs no permission and never wakes the phone, it goes off at the
   first wake after it was due (the old timer counted awake time only, so after Standby the values stayed on a phone carried

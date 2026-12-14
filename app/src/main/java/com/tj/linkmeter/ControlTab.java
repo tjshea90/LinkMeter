@@ -566,7 +566,8 @@ final class ControlTab extends Tab {
         if (option == null) {
             fAndroid.set(PhoneTabRules.ANDROID_SAVER_OLD_APP, reachable ? Ui.AMBER : Ui.DIM);
         } else {
-            SystemSaver.Line l = SystemSaver.fact(Call.flag(lastPhone, "psm"), option.booleanValue(), lastPhone.optBoolean("esys", false), on);
+            SystemSaver.Line l = SystemSaver.fact(Call.flag(lastPhone, "psm"), option.booleanValue(), lastPhone.optBoolean("esys", false), on,
+                    lastPhone.optString("psmHs", SystemSaver.HS_NONE));
             fAndroid.set(l.text, Ui.tone(l.tone, reachable));
         }
         androidSaver.select(PhoneTabRules.androidSaverChoice(option));

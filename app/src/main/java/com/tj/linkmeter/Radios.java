@@ -36,15 +36,21 @@ final class Radios {
         BroadcastReceiver r = new BroadcastReceiver() {
             @Override
             public void onReceive(Context ctx, Intent i) {
+                if (PowerManager.ACTION_POWER_SAVE_MODE_CHANGED.equals(i.getAction())) {
+                    HotspotSaverOff.powerSaveChanged(ctx); // round 48: on while the hotspot is on -> switched off again
+                    return;
+                }
                 int st = i.getIntExtra("wifi_state", -1);
                 if (st >= 10 && st <= 14) {
                     announced = st;
                     HotspotJournal.hotspot(ctx, st); // the record of every hotspot change, with what LinkMeter had just done
+                    HotspotSaverOff.hotspotChanged(ctx, st); // round 48: Android's own Battery saver goes off while the hotspot is on
                 }
             }
         };
         try {
             IntentFilter f = new IntentFilter(AP_CHANGED);
+            f.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
             if (Build.VERSION.SDK_INT >= 33) {
                 app.registerReceiver(r, f, Context.RECEIVER_NOT_EXPORTED); // the system's own broadcasts still arrive
             } else {

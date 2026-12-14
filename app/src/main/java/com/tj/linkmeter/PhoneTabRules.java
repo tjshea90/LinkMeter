@@ -66,7 +66,8 @@ final class PhoneTabRules {
             + "you ask.";
     static final String ANDROID_SAVER_HINT = "Android's own Battery saver (Samsung: Power saving) is the phone's, not LinkMeter's. "
             + "\"Also switch on\" turns it on with LinkMeter's saver and off with it. Not tried on this phone yet: it may slow the phone or "
-            + "its wake from Standby. If the hotspot goes off with it, LinkMeter puts it back and stops asking.";
+            + "its wake from Standby. If the hotspot goes off with it, LinkMeter puts it back and stops asking. While the phone's hotspot is on, "
+            + "LinkMeter keeps Android's own Battery saver off instead (it slows the hotspot), so this only counts while the hotspot is off.";
     static final String ANDROID_SAVER_OLD_APP = "update the phone's app";
 
     /** Which end of the "Android's Battery saver" choice shows: 0 = also switch on, 1 = leave alone, -1 = the phone's app has no such option. */
