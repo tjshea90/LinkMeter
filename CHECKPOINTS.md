@@ -437,3 +437,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-14T06:30:13Z Round 48: Android's own Battery saver is switched off while the phone's hotspot is on (Tj 2026-12-14); Eco's option and the pocket return never switch it on then; tests and 14 new syssaver breakages
 - 2026-12-14T06:41:42Z Round 48: Android's own Battery saver is switched off while the phone's hotspot is on (Tj 2026-12-14); Eco's option and the pocket return never switch it on then; review fixes (no dropped events, 10-minute pause instead of a latch, pocket return wording, re-read under lock); review in docs/PRERELEASE_REVIEW_v0.2.311.md
 - 2026-12-14T20:08:39Z WORK IN PROGRESS (not finished, not built): round 49 audit fixes 1-5, 7, 8 and extras 9-11 written; build and offline tests pass; previews and review still open
+- 2026-12-14T20:14:44Z WORK IN PROGRESS (not finished, not built): round 49: review L1 fix, review file, handoff

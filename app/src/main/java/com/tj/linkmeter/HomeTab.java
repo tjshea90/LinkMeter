@@ -372,6 +372,8 @@ final class HomeTab extends Tab {
     private void panelOpened(TabletWifiRules.Way way) {
         if (way == TabletWifiRules.Way.ASKED) {
             keepFollowUntil = SystemClock.elapsedRealtime() + PANEL_PAUSE_MS;
+        } else {
+            keepFollowUntil = 0; // no screen came up ({@link #armPanelPause} opened the window for nothing)
         }
     }
 
