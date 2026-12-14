@@ -551,7 +551,7 @@ final class PhoneScreenRules {
     static final String ANDROID_SAVER_EXPLAIN = "Android's own Battery saver (Samsung: Power saving) goes on when LinkMeter's saver starts and "
             + "off when that ends. Not tried on this phone yet: it may slow the phone down or make it slower to wake from Standby. If the "
             + "hotspot goes off with it, LinkMeter puts it back and stops asking. While the phone's hotspot is on, LinkMeter keeps Android's own "
-            + "Battery saver off instead (it slows the hotspot), so this only counts while the hotspot is off.";
+            + "Battery saver off instead (it slows the hotspot), so this only counts when LinkMeter's saver starts while the hotspot is off.";
     static final String AUTOSTART_SWITCH = "Start LinkMeter when the phone starts";
     static final String AUTOSTART_EXPLAIN = "It starts once the phone has been unlocked for the first time. After an app update it "
             + "always starts.";

@@ -163,6 +163,22 @@ public final class PocketRulesTest {
         yes(!out.text.contains("The phone says Android's Battery saver is on."), "never claimed");
     }
 
+    /** Round 48: the phone keeps Android's Battery saver off while its hotspot is still on; no retries, no advice to switch it on by hand. */
+    private static void androidSaverHeldOffWhileTheHotspotIsOn() {
+        Sim p = new Sim();
+        p.systemKeep = PocketRules.Reply.done("Stored. " + SystemSaver.HELD_OFF);
+        p.looks.add(working());
+        p.looks.add(asleepPsm(Boolean.FALSE));
+        PocketRules.Out out = PocketRules.run(p, p);
+        int keeps = 0;
+        for (String a : p.acts) {
+            keeps += a.equals("eco_android_keep") ? 1 : 0;
+        }
+        eq(1, keeps, "held off: asked once, not again");
+        yes(out.text.contains(PocketRules.HELD_OFF_WORDS), "held off: says why it stays off: " + out.text);
+        yes(!out.text.contains("switch it on in the phone's quick settings"), "held off: no advice to switch it on by hand");
+    }
+
     private static void androidSaverAlreadyOnIsLeftAlone() {
         Sim p = new Sim();
         p.looks.add(working());
@@ -446,6 +462,7 @@ public final class PocketRulesTest {
         happyPathOverTheHotspot();
         androidSaverReadBackAndAskedAgainUntilItIsOn();
         androidSaverThatNeverComesOnIsSaidAndNeverClaimed();
+        androidSaverHeldOffWhileTheHotspotIsOn();
         androidSaverAlreadyOnIsLeftAlone();
         androidSaverOlderPhoneAppGetsTheOldName();
         androidSaverNotSaidByThePhoneIsNotRetried();

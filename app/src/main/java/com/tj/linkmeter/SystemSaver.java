@@ -51,8 +51,8 @@ final class SystemSaver {
     /**
      * The hotspot rule (the user, 2026-12-14: "Make linkmeter turn the phone Android Samsung battery saver off when the hotspot is in use"):
      * while the phone's hotspot is on, Android's own Battery saver is switched off, whoever switched it on. Something that keeps
-     * switching it back on (a schedule, the user's own tile) is not fought for ever: after this many switch-offs in {@link #OFF_WINDOW_MS}
-     * LinkMeter stops until the hotspot has been off and on again, and says so.
+     * switching it back on (a schedule, the user's own tile) is not fought for ever: after this many switch-off tries in {@link #OFF_WINDOW_MS}
+     * LinkMeter waits until the oldest of them is older than the window, and says so (not a latch: review r48 finding 2).
      */
     static final int OFF_MAX = 3;
     static final long OFF_WINDOW_MS = 10 * 60 * 1000L;
@@ -156,7 +156,7 @@ final class SystemSaver {
     /**
      * The hotspot rule: what to do now. Only a hotspot that is known to be on, and a Battery saver that Android itself says is on, lead to
      * a switch-off ("not known" on either side does nothing). Without Shizuku nothing can be switched. After {@link #OFF_MAX} switch-offs
-     * in the last {@link #OFF_WINDOW_MS} (or once given up), it is left alone until the hotspot has been off.
+     * in the last {@link #OFF_WINDOW_MS} (or when the caller says it gave up), it is left alone for now.
      *
      * @param recentOffs switch-off tries in the last {@link #OFF_WINDOW_MS}
      * @param gaveUp the rule already stopped for this time the hotspot is on
@@ -416,7 +416,7 @@ final class SystemSaver {
             return new Line("on (LinkMeter switches it off while the hotspot is on, once Shizuku runs)", Tone.WARN);
         }
         if (HS_STOP.equals(hs)) {
-            return new Line("on (it kept coming back on, so LinkMeter stopped switching it off until the hotspot is off and on again)", Tone.WARN);
+            return new Line("on (it kept coming back on, so LinkMeter waits 10 minutes before it switches it off again)", Tone.WARN);
         }
         if (HS_FAIL.equals(hs)) {
             return new Line("on (the phone did not take LinkMeter's switch-off)", Tone.WARN);

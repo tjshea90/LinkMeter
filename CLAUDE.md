@@ -20,8 +20,8 @@ Rules for this project:
   Android's Battery saver off whoever switched it on (`HotspotSaverOff`, decisions in `SystemSaver.offStep`/`switchOff`, tested
   in SystemSaverTest); Eco's "Also switch on" option and the pocket return never switch it on while the hotspot is on (they
   answer `SystemSaver.HELD_OFF`). The pocket return still switches it on, and leaves it on, AFTER the hotspot is off. Something
-  that keeps switching it back on is not fought for ever: 3 tries in 10 minutes, then LinkMeter stops until the hotspot is off
-  and on again, and the screens say so. Do not undo this without the user's word.
+  that keeps switching it back on is not fought for ever: 3 tries in 10 minutes, then LinkMeter waits until the oldest try is
+  10 minutes old, and the screens say so. Do not undo this without the user's word.
 - REVIEW BEFORE EVERY RELEASE (the user's decision, 2026-12-12: "Yes, add review step", after round 39 shipped a
   serious reconnect bug and five medium ones that a review caught only afterwards). Before the closing plain
   `tools/checkpoint.sh` of any task that changes the app, a SEPARATE review that did not write the code reads the FULL

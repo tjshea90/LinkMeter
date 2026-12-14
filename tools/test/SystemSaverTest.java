@@ -459,7 +459,7 @@ public final class SystemSaverTest {
         eq(SystemSaver.Tone.GOOD, SystemSaver.fact(false, true, false, true, SystemSaver.HS_KEEP).tone, "fact: kept off is good, also with the option on");
         eq(SystemSaver.Tone.WARN, SystemSaver.fact(true, false, false, false, SystemSaver.HS_KEEP).tone, "fact: on while the rule is at work is a warning");
         yes(SystemSaver.fact(true, false, false, false, SystemSaver.HS_WAIT).text.contains("Shizuku"), "fact: waiting for Shizuku says so");
-        yes(SystemSaver.fact(true, false, false, false, SystemSaver.HS_STOP).text.contains("stopped"), "fact: given up says so");
+        yes(SystemSaver.fact(true, false, false, false, SystemSaver.HS_STOP).text.contains("waits 10 minutes"), "fact: given up says for how long");
         yes(SystemSaver.fact(true, false, false, false, SystemSaver.HS_FAIL).text.contains("did not take"), "fact: a switch-off that did not take says so");
         for (String hs : new String[] {SystemSaver.HS_KEEP, SystemSaver.HS_WAIT, SystemSaver.HS_STOP, SystemSaver.HS_FAIL}) {
             eq("not known", SystemSaver.fact(null, true, true, true, hs).text, "fact: an Android that will not say is still not known (" + hs + ")");

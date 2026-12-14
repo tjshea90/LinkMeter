@@ -44,6 +44,8 @@ final class PocketRules {
     static final String SYSTEM_SAVER_OLD = SystemSaver.ACTION_ON;
     /** How many times Android's own Battery saver is asked for in all, and how long to wait between two asks (it follows a moment later). */
     static final int SAVER_TRIES = 3;
+    /** Round 48: the phone kept Android's Battery saver off because its hotspot is still on. */
+    static final String HELD_OFF_WORDS = "Android's Battery saver stays off because the phone's hotspot is still on (LinkMeter keeps it off while the hotspot is in use).";
     static final long SAVER_RETRY_MS = 4_000L;
     static final String SCREEN_OFF = "screen_off";
 
@@ -272,6 +274,15 @@ final class PocketRules {
         // the last word is the phone's own: Android's Battery saver is read back, and asked for again while it says it is off (a phone
         // that does not say is believed only for the answer it gave; a saver that is on already is never touched)
         Boolean saverOn = androidSaverOn(p);
+        // round 48 (the user, 2026-12-14): while the phone's hotspot is on, Android's Battery saver is kept OFF, and the phone says so in
+        // its answer. Then it is not asked again, and the user is not told to switch it on by hand (LinkMeter would switch it off again).
+        boolean heldOff = system.reached && system.ok && system.text.contains(SystemSaver.HELD_OFF);
+        if (heldOff) {
+            if (!Boolean.TRUE.equals(saverOn)) {
+                add(text, HELD_OFF_WORDS);
+            }
+            return end(sink, allGood ? State.DONE : State.FAILED, text.toString());
+        }
         for (int i = 1; i < SAVER_TRIES && Boolean.FALSE.equals(saverOn); i++) {
             p.pause(SAVER_RETRY_MS);
             Reply again = p.act(system.reached && !system.ok && system.text.contains("unknown action") ? SYSTEM_SAVER_OLD : SYSTEM_SAVER, SYSTEM_MS);

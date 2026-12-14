@@ -448,11 +448,16 @@ final class Eco {
 
     /**
      * The hotspot rule's switch-off ({@link SystemSaver#switchOff}), under the same lock as everything else that touches Android's own
-     * Battery saver, with the same phone behind it (so a stored original of LinkMeter's is forgotten once the saver is off).
+     * Battery saver, with the same phone behind it (so a stored original of LinkMeter's is forgotten once the saver is off). null: nothing
+     * to do any more (the hotspot is off, or the saver is off already).
      */
     static SystemSaver.Outcome switchOffForHotspot(Context c) throws IOException {
         Context app = c.getApplicationContext();
         synchronized (Eco.class) {
+            // read again under the lock: the hotspot may have gone off (and the pocket return switched the saver on) while this waited
+            if (!Boolean.TRUE.equals(Radios.hotspot(app)) || !Boolean.TRUE.equals(Radios.powerSave(app))) {
+                return null;
+            }
             return SystemSaver.switchOff(systemEnv(app));
         }
     }

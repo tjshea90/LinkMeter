@@ -264,7 +264,7 @@ Nothing here has run on the devices, so the tablet is written to claim only what
   while the phone's hotspot is on, Android's own Battery saver is switched OFF, whoever switched it on (`HotspotSaverOff`;
   `SystemSaver.offStep`, `switchOff`: `cmd power set-mode 0`, then `settings put global low_power 0`, believed only when the
   setting reads 0 and Android says off). It runs 3 s after the hotspot comes on, when Android's Battery saver changes, at service
-  start and from status requests (at most every 30 s). 3 tries in 10 minutes, then it stops until the hotspot has been off. The
+  start and from status requests (at most every 30 s). 3 tries in 10 minutes, then it waits until the oldest try is 10 minutes old. The
   option above and the pocket return never switch it on while the hotspot is on (answer: "stays off while the hotspot is on").
   The status carries `psmHs` (keep / wait / stop / fail; empty when the hotspot is off), which the screens' line uses.
 - When it ends by itself: ten minutes after the tablet was last heard over Wi-Fi, an alarm decides whether the tablet is gone
