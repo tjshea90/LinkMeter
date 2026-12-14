@@ -58,6 +58,12 @@ final class AppStream {
     private BarButton locBtn;
     /** The Sound button, drawn as on or off (round 40). */
     private BarButton soundBtn;
+    /** Round 47: the Numbers button and the numbers shown on the picture (RunStatsText), asked for every two seconds while shown. */
+    private BarButton statsBtn;
+    private TextView statsView;
+    private boolean statsOn;
+    private boolean statsAsking;
+    private volatile int statFps = -1, statKbps = -1;
 
     private Dialog dlg;
     private AspectSurfaceView vid;
@@ -328,6 +334,15 @@ final class AppStream {
         msg.setBackgroundColor(0xB0000000);
         msg.setPadding(Ui.dp(c, 14), Ui.dp(c, 10), Ui.dp(c, 14), Ui.dp(c, 10));
         stage.addView(msg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        statsView = Ui.text(c, "", 11, Ui.FG, false);
+        statsView.setTypeface(android.graphics.Typeface.MONOSPACE);
+        statsView.setBackgroundColor(0x99000000);
+        statsView.setPadding(Ui.dp(c, 6), Ui.dp(c, 4), Ui.dp(c, 6), Ui.dp(c, 4));
+        statsView.setClickable(false); // touches go on to the app below
+        statsView.setFocusable(false);
+        statsOn = prefs.runStats();
+        statsView.setVisibility(statsOn ? View.VISIBLE : View.GONE);
+        stage.addView(statsView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START));
         typing = new TypingView(c);
         typing.setListener(new TypingView.Listener() {
             @Override
@@ -410,6 +425,20 @@ final class AppStream {
         });
         soundBtn.setActive(!soundMuted);
         bar.addView(soundBtn);
+        statsBtn = new BarButton(c, Icons.Kind.GAUGE, "Numbers", v -> {
+            statsOn = !statsOn;
+            prefs.setRunStats(statsOn);
+            statsBtn.setActive(statsOn);
+            statsView.setText(statsOn ? "Reading the numbers…" : "");
+            statsView.setVisibility(statsOn ? View.VISIBLE : View.GONE);
+            act.ui.removeCallbacks(statsTick);
+            if (statsOn) {
+                act.ui.post(statsTick);
+            }
+            pokePanel();
+        });
+        statsBtn.setActive(statsOn);
+        bar.addView(statsBtn);
         bar.addView(new BarButton(c, Icons.Kind.VOL_UP, "Vol +", v -> {
             send("k 24");
             pokePanel();
@@ -576,6 +605,10 @@ final class AppStream {
             }
         });
         open = true;
+        if (statsOn) {
+            act.ui.removeCallbacks(statsTick);
+            act.ui.postDelayed(statsTick, 2000);
+        }
         closeOwed = false; // an app is shown again: the Screen tab stays paused, and this app's own end tells it
         if (onOpenHook != null) {
             onOpenHook.run();
@@ -755,6 +788,8 @@ final class AppStream {
 
                     @Override
                     public void onStats(int fps, int kbps) {
+                        statFps = fps;
+                        statKbps = kbps;
                     }
 
                     @Override
@@ -885,6 +920,76 @@ final class AppStream {
         if (s != null) {
             s.stop();
         }
+    }
+
+    /**
+     * Round 47: every two seconds while the numbers are shown and the app is open, the phone's side (/screen/vstat, over the hotspot only:
+     * the numbers are about that link) and the tablet's own are put together (RunStatsText). The next look is only planned when the last
+     * answer is in, so a slow phone never gets a pile of asks.
+     */
+    private final Runnable statsTick = new Runnable() {
+        @Override
+        public void run() {
+            if (!statsOn || !open) {
+                return;
+            }
+            if (paused || statsAsking) {
+                act.ui.postDelayed(this, 2000);
+                return;
+            }
+            statsAsking = true;
+            final Runnable self = this;
+            Call.runOverHotspot(act, "GET", "/screen/vstat", 3000, (ok, text, json) -> {
+                statsAsking = false;
+                if (!statsOn || !open) {
+                    return;
+                }
+                RunStatsText.Phone p = null;
+                if (ok && json != null && json.has("run")) {
+                    p = new RunStatsText.Phone();
+                    p.run = json.optBoolean("run", false);
+                    p.kbps = json.optInt("kbps", -1);
+                    p.cap = json.optInt("cap", -1);
+                    p.smart = json.optBoolean("smart", true);
+                    p.busy = json.optInt("busy", -1);
+                    p.skips = json.optInt("skips", -1);
+                    p.drop = json.optInt("drop", -1);
+                    p.waitMs = json.optInt("wait", -1);
+                    p.saver = json.optBoolean("saver", false);
+                    p.heat = json.optInt("heat", -1);
+                    p.direct = json.optBoolean("direct", false);
+                }
+                statsView.setText(RunStatsText.text(tabletStats(), p));
+                act.ui.postDelayed(self, 2000);
+            });
+        }
+    };
+
+    /** What the tablet sees right now: the video's own numbers and its Wi-Fi (as Android reports them). */
+    @SuppressWarnings("deprecation")
+    private RunStatsText.Tablet tabletStats() {
+        RunStatsText.Tablet t = new RunStatsText.Tablet();
+        t.fps = statFps;
+        t.kbps = statKbps;
+        VideoStream v = video;
+        if (v != null) {
+            t.behind = v.decoderBehind();
+            t.waiting = v.bytesWaiting();
+            t.skipped = v.takeSkippedShown();
+        }
+        try {
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) act.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            android.net.wifi.WifiInfo wi = wm == null ? null : wm.getConnectionInfo();
+            if (wi != null && wi.getFrequency() > 0) {
+                t.freq = wi.getFrequency();
+                t.rssi = wi.getRssi();
+                t.link = wi.getLinkSpeed();
+            }
+        } catch (RuntimeException ignored) {
+            // not known
+        }
+        t.ownNet = !TabletHotspot.addressOfApInterface().isEmpty();
+        return t;
     }
 
     private void stopVideo() {
@@ -1766,6 +1871,7 @@ final class AppStream {
     private void end() {
         boolean wasOpen = open;
         open = false;
+        act.ui.removeCallbacks(statsTick);
         if (orientBefore != Integer.MIN_VALUE) {
             act.setRequestedOrientation(orientBefore); // the tablet turns freely again, as it did before the app
             orientBefore = Integer.MIN_VALUE;

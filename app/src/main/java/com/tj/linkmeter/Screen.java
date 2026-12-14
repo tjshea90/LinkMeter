@@ -1827,7 +1827,7 @@ final class Screen {
         } catch (RuntimeException ignored) {
             // not known
         }
-        return sb.append(",\"saver\":").append(saver).append(",\"heat\":").append(heat).append("}").toString();
+        return sb.append(",\"saver\":").append(saver).append(",\"heat\":").append(heat).append(",\"direct\":").append(FastDirect.up).append("}").toString();
     }
 
     /**

@@ -191,6 +191,15 @@ final class ScreenPrefs {
         Cfg.setBool(c, "appSound", v);
     }
 
+    /** Round 47: the Run app's numbers (fps, rates, Wi-Fi, the phone's side) shown on the picture. Off by default; remembered. */
+    boolean runStats() {
+        return Cfg.getBool(c, "runStats", false);
+    }
+
+    void setRunStats(boolean v) {
+        Cfg.setBool(c, "runStats", v);
+    }
+
     /** Round 43 (Tj): the phone's screen at 60 Hz while it is shared here, put back after (the phone's MirrorRate). On by default. */
     boolean mirror60() {
         return Cfg.getBool(c, "mirror60", true);
