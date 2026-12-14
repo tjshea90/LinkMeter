@@ -880,8 +880,10 @@ public final class ShellMain {
         };
         start.invoke(tm, first, direct, cb);
         if (!latch.await(20, TimeUnit.SECONDS)) {
-            // some phones start the hotspot and never call back: believe the hotspot's own state
-            return apState() == 13 ? okText : "ERR no answer when starting the hotspot; check the phone";
+            // some phones start the hotspot and never call back, or call back late: believe the hotspot's own state, given the
+            // same 10 seconds as after "started" (so the longest wait is the same 20 + 10 as on that path)
+            st = waitAp(s -> s == 13, 10000);
+            return st == 13 ? okText : "ERR no answer when starting the hotspot (it is " + apWord(st) + "); check the phone";
         }
         if (failure[0] != null) {
             return failure[0];

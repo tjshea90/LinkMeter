@@ -71,6 +71,16 @@ final class TabletWifi {
      * that is out of sight may not open a screen on Android 10 and nobody would see it.
      */
     static void set(final MainActivity act, final boolean on, final BooleanSupplier mayAsk, final Done done) {
+        set(act, on, mayAsk, null, done);
+    }
+
+    /**
+     * The same; beforeScreen (may be null) runs on the UI thread just before each of Android's screens is started, never when the switch
+     * is made without one. The pause such a screen causes comes BEFORE {@code done}, so whoever must tell that pause from "the user left"
+     * has to be told first.
+     */
+    static void set(final MainActivity act, final boolean on, final BooleanSupplier mayAsk, final Runnable beforeScreen,
+            final Done done) {
         final Context app = act.getApplicationContext();
         new Thread(() -> {
             final boolean did = already(app, on) || direct(app, on) || viaShizuku(app, on);
@@ -80,7 +90,7 @@ final class TabletWifi {
                 } else if (mayAsk.getAsBoolean()) {
                     // one of Android's own screens, for one tap: and it is checked that a screen really came in front (field report
                     // 2026-11-21: "Switch Wi-Fi on" did nothing, and nothing said so)
-                    showSwitch(act, shown -> done.done(shown ? TabletWifiRules.Way.ASKED : TabletWifiRules.Way.FAILED));
+                    showSwitch(act, beforeScreen, shown -> done.done(shown ? TabletWifiRules.Way.ASKED : TabletWifiRules.Way.FAILED));
                 } else {
                     done.done(TabletWifiRules.Way.FAILED);
                 }
@@ -118,10 +128,18 @@ final class TabletWifi {
      * given) is followed by the next one. Reports (on the UI thread) whether any screen showed.
      */
     static void showSwitch(final MainActivity act, final Shown result) {
-        tryWay(act, 0, act.pauseCount(), result);
+        showSwitch(act, null, result);
     }
 
-    private static void tryWay(final MainActivity act, int way, final int pausesBefore, final Shown result) {
+    static void showSwitch(final MainActivity act, final Runnable beforeScreen, final Shown result) {
+        tryWay(act, 0, act.pauseCount(), beforeScreen, result);
+    }
+
+    private static void tryWay(final MainActivity act, int way, final int pausesBefore, final Runnable beforeScreen,
+            final Shown result) {
+        if (beforeScreen != null) {
+            beforeScreen.run(); // also before each further screen: every one of them may pause the app
+        }
         while (way < OPEN_WAYS && !openSwitch(act, way)) {
             way++;
         }
@@ -138,7 +156,7 @@ final class TabletWifi {
             if (act.pauseCount() != pausesBefore || !act.inFront()) {
                 result.shown(true); // the app was covered (or the user has already gone): a screen is up
             } else {
-                tryWay(act, started + 1, pausesBefore, result);
+                tryWay(act, started + 1, pausesBefore, beforeScreen, result);
             }
         }, started == 0 ? SHOW_FIRST_MS : SHOW_NEXT_MS);
     }

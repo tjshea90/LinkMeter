@@ -71,7 +71,14 @@ final class Cfg {
     static String token(Context c) {
         SharedPreferences p = sp(c);
         String t = p.getString("token", "");
-        if (t.length() != 32) {
+        if (t.length() == 32) {
+            return t;
+        }
+        synchronized (TOKEN_LOCK) {
+            t = p.getString("token", "");
+            if (t.length() == 32) {
+                return t; // another thread made it while this one waited
+            }
             byte[] b = new byte[16];
             new SecureRandom().nextBytes(b);
             StringBuilder sb = new StringBuilder();
@@ -80,16 +87,21 @@ final class Cfg {
             }
             t = sb.toString();
             p.edit().putString("token", t).apply();
+            return t;
         }
-        return t;
     }
+
+    /** Two threads asking for the first token must get the same one. Never held during any other work. */
+    private static final Object TOKEN_LOCK = new Object();
 
     /**
      * Tablet: make a fresh secret. The phone must pair with it again. What a Bluetooth call proved with the old secret says
      * nothing about the new one, so that goes too ({@link #forgetBtProof}).
      */
     static void resetToken(Context c) {
-        sp(c).edit().remove("token").apply();
+        synchronized (TOKEN_LOCK) {
+            sp(c).edit().remove("token").apply();
+        }
         forgetBtProof(c);
     }
 

@@ -181,6 +181,23 @@ public class FastPreviewTest {
         check(p.asked("/act?name=hotspot_on"), "its button sends Home's own Hotspot on");
     }
 
+    /** While Home's switch is on its way (its follow-up runs), the card's own "Turn the hotspot on" waits instead of being swallowed. */
+    @Test
+    public void hotspotButtonWaitsWhileASwitchIsOnItsWay() throws Exception {
+        Pretend p = phone(false, READY);
+        Cfg.setFastWanted(RuntimeEnvironment.getApplication(), true);
+        FastVpn.state = FastVpn.State.WAITING;
+        FastVpn.detail = "The phone does not answer.";
+        MainActivity a = tablet();
+        settle();
+        check(PreviewTest.findButton(root(a), "Turn the hotspot on").isEnabled(), "idle: the card's button can be pressed");
+        press(a, "Turn the hotspot on");
+        settle();
+        check(p.asked("/act?name=hotspot_on"), "the press went out");
+        check(!PreviewTest.findButton(root(a), "Turn the hotspot on").isEnabled(), "while the follow-up runs the card's button waits");
+        check(shows(root(a), "A switch is on its way"), "and says why");
+    }
+
     @Test
     public void needsAndroidsOk() throws Exception {
         phone(true, READY);

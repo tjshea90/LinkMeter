@@ -63,7 +63,15 @@ final class SettingsTab extends Tab {
     }
 
     @Override
+    void onHide() {
+        if (headsetState != null) {
+            headsetState.removeCallbacks(headsetTick); // no 2-second timer while the app is paused with this tab open
+        }
+    }
+
+    @Override
     void onShow() {
+        refreshHeadsetState(); // starts the timer again (it removes an old one first)
         paintLink();
         paintFloating(); // Android's permission may have been given on its own screen since this card was drawn
         if (activityLog != null) {

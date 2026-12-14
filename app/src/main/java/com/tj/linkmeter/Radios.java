@@ -123,7 +123,9 @@ final class Radios {
                 // not available
             }
         }
-        return RemoteRoutes.hotspotOn(api, heard, Boot.hotspotOn(app));
+        // the interface list is asked only when the rule will look at it (no api answer, and no announced state)
+        boolean askInterface = api == null && !(heard >= 10 && heard <= 14);
+        return RemoteRoutes.hotspotOn(api, heard, askInterface && Boot.hotspotOn(app));
     }
 
     /** Is the phone's Wi-Fi switched on? null when the phone does not say (the Safety check never prints that as "off"). */

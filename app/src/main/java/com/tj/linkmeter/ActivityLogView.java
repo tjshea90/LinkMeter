@@ -11,6 +11,7 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -38,6 +39,9 @@ final class ActivityLogView {
     private final MainActivity act;
     private final SecretKey localKey;
     private volatile boolean open;
+    /** Size and modification time of the log file when it was last read in full; -1 = not read yet. Read before the file is read. */
+    private volatile long seenLen = -1;
+    private volatile long seenMod = -1;
     private boolean other;
 
     private final List<ActivityEntry> thisRows = new ArrayList<>();
@@ -69,6 +73,8 @@ final class ActivityLogView {
             w.setBackgroundDrawable(new ColorDrawable(Ui.BG));
         }
         open = true;
+        seenLen = -1;
+        seenMod = -1;
         pollLocal();
         new Thread(this::pollRemote, "activity-log-view-remote").start();
     }
@@ -131,11 +137,19 @@ final class ActivityLogView {
             return;
         }
         new Thread(() -> {
-            List<ActivityEntry> rows;
-            try {
-                rows = new ActivityLog(new ActivityRecordFile(ActivityVpn.file(act)), new AesGcmSealer(localKey)).readAll();
-            } catch (IOException e) {
-                rows = null;
+            List<ActivityEntry> rows = null;
+            File f = ActivityVpn.file(act);
+            long len = f.length();
+            long mod = f.lastModified();
+            // unchanged since the last full read (an appended or rewritten log changes its size or its time): nothing to decrypt
+            if (len != seenLen || mod != seenMod) {
+                try {
+                    rows = new ActivityLog(new ActivityRecordFile(f), new AesGcmSealer(localKey)).readAll();
+                    seenLen = len;
+                    seenMod = mod;
+                } catch (IOException e) {
+                    rows = null; // seen* stay as they were: the next look reads again
+                }
             }
             List<ActivityEntry> got = rows;
             act.ui.post(() -> {

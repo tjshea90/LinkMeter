@@ -688,6 +688,28 @@ public class WifiFollowPreviewTest {
         check(nothingWasOpened(a), "the switch is not opened a second time when the hotspot is confirmed");
     }
 
+    /**
+     * Android's Wi-Fi screen pauses the app BEFORE the tablet is told that it was shown (the check waits SHOW_FIRST_MS): that pause
+     * is the panel's own and must not end the follow-up.
+     */
+    @Test
+    public void thePanelsPauseBeforeItsAnswerDoesNotEndTheFollowUp() throws Exception {
+        TabletWifi.refusedForTest = true;
+        TabletWifi.assumeShownForTest = false;
+        asleepOverBluetooth();
+        MainActivity a = tablet();
+        settle();
+        press(a, "Turn the hotspot on");
+        settle();
+        PreviewTest.lastTablet.pause(); // the panel covers the app before the check of SHOW_FIRST_MS
+        later(TabletWifi.SHOW_FIRST_MS + 300);
+        wifiIs(true);
+        PreviewTest.lastTablet.resume();
+        settle();
+        mustNotShow(a, "stopped looking for the result");
+        mustShow(a, "Sent. Looking at the phone's status");
+    }
+
     /** A pause that is not LinkMeter's own Wi-Fi switch (the user went to another app) still ends the follow-up, as before. */
     @Test
     public void leavingTheAppStillEndsTheFollowUp() throws Exception {

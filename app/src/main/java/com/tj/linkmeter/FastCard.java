@@ -16,6 +16,10 @@ import org.json.JSONObject;
 final class FastCard {
     private final MainActivity act;
     private final Runnable hotspotOn;
+    /** Home has a switch on its way (HomeTab.busy): this card's "Turn the hotspot on" would be swallowed by Home, so it waits. */
+    private boolean homeBusy;
+    /** This card's own request (sendDirect, fast_allow) is out. */
+    private boolean directBusy;
     final LinearLayout view;
     private final Ui.Choice choice;
     private final TextView line;
@@ -107,14 +111,21 @@ final class FastCard {
         return FastRules.LINK_DIRECT.equals(Cfg.fastLink(act));
     }
 
+    void setHomeBusy(boolean b) {
+        if (b != homeBusy) {
+            homeBusy = b;
+            paint();
+        }
+    }
+
     /** Asks the phone to switch its own network on (the hotspot goes off) or off (the hotspot comes back). */
     private void sendDirect(boolean on) {
-        button.setEnabled(false);
+        directBusy = true;
         note = on ? "Asking the phone to switch its hotspot off and its own Wi-Fi network on…"
                 : "Asking the phone to switch its own Wi-Fi network off and the hotspot on…";
         paint();
         Call.run(act, "POST", "/act?name=" + (on ? "fast_direct_on" : "fast_direct_off"), 45000, (ok, text, json) -> {
-            button.setEnabled(true);
+            directBusy = false;
             note = text;
             paint();
             if (on && ok) {
@@ -175,9 +186,10 @@ final class FastCard {
                 }
                 break;
             case ALLOW:
-                button.setEnabled(false);
+                directBusy = true;
+                paint();
                 Call.run(act, "POST", "/act?name=fast_allow", 15000, (ok, text, json) -> {
-                    button.setEnabled(true);
+                    directBusy = false;
                     note = text;
                     paint();
                 });
@@ -224,11 +236,16 @@ final class FastCard {
 
     private void paint() {
         FastRules.Card c = FastRules.card(Cfg.fastWanted(act), Cfg.fastLink(act), FastVpn.state.name(), FastVpn.detail, phone, speed);
-        choice.select(c.pick);
-        line.setText(note.isEmpty() ? c.line : c.line + "\n" + note);
+        boolean waitHome = homeBusy && c.action == FastRules.Action.HOTSPOT_ON;
+        if (choice.selected() != c.pick) {
+            choice.select(c.pick); // only when it changed: select() rebuilds two drawables and colour lists
+        }
+        line.setText((note.isEmpty() ? c.line : c.line + "\n" + note)
+                + (waitHome ? "\nA switch is on its way; see Switches below." : ""));
         line.setTextColor(c.tone == FastRules.GREEN ? Ui.GREEN : c.tone == FastRules.AMBER ? Ui.AMBER : Ui.DIM);
         action = c.action;
         button.setText(c.actionLabel);
         button.setVisibility(c.action == FastRules.Action.NONE ? View.GONE : View.VISIBLE);
+        button.setEnabled(!directBusy && !waitHome);
     }
 }

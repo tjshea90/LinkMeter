@@ -176,7 +176,12 @@ final class HomeTab extends Tab {
                     }
                 }
             }
-            act.ui.post(() -> show(s));
+            act.ui.post(() -> {
+                // A poll that was running when Home was left may end after Home was opened again: only this session's polls paint.
+                if (bg == h) {
+                    show(s);
+                }
+            });
         }
     };
 
@@ -353,6 +358,14 @@ final class HomeTab extends Tab {
      */
     private boolean wifiFree() {
         return !wifiBusy && !(busy && !following);
+    }
+
+    /**
+     * Android's Wi-Fi screen is about to be started: the pause it causes comes before the answer that tells {@link #panelOpened}, so the
+     * window is opened now (the same {@link #PANEL_PAUSE_MS}, counted from here).
+     */
+    private void armPanelPause() {
+        keepFollowUntil = SystemClock.elapsedRealtime() + PANEL_PAUSE_MS;
     }
 
     /** Android's Wi-Fi switch was just opened (way ASKED): the pause it causes is not "the screen was left". */
@@ -746,6 +759,9 @@ final class HomeTab extends Tab {
         if (fHotspot == null) {
             return;
         }
+        if (fast != null) {
+            fast.setHomeBusy(busy); // the Internet card's "Turn the hotspot on" waits while a switch of Home is on its way
+        }
         paintHeadset();
         JSONObject p = lastPhone;
         // A phone app from before these switches says neither "hs" nor "bt". A newer one always says "bt", and leaves "hs" out
@@ -932,7 +948,7 @@ final class HomeTab extends Tab {
         final String said = actionMsg;
         wifiBusy = true;
         paintSwitches();
-        TabletWifi.set(act, true, act::inFront, way -> {
+        TabletWifi.set(act, true, act::inFront, this::armPanelPause, way -> {
             wifiBusy = false;
             panelOpened(way);
             paintSwitches();
@@ -959,7 +975,7 @@ final class HomeTab extends Tab {
         bannerMain.setText("Opening…");
         note("Switching the tablet's Wi-Fi on…");
         setAction("Switching the tablet's Wi-Fi on…", true);
-        TabletWifi.set(act, true, act::inFront, way -> {
+        TabletWifi.set(act, true, act::inFront, this::armPanelPause, way -> {
             wifiBusy = false;
             panelOpened(way);
             if (bannerWifi) {

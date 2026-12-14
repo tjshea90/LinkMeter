@@ -738,10 +738,12 @@ final class ControlTab extends Tab {
         busy = true;
         working(label);
         paintButtons();
+        // "Hotspot on" from airplane mode takes the phone longer (as in Home): it ends airplane mode and waits for its radio first
+        final boolean fromAirplane = lastPhone != null && lastPhone.optBoolean("air", false);
         Call.run(act, "POST", "/act?name=" + action, readMs, (ok, text, json) -> {
             // "later": the phone answered BEFORE acting, because the action takes away the link it was asked over. That answer
             // only means "sent"; what became of the switch is read from the status.
-            FollowUp f = ok && json != null && json.optBoolean("later", false) ? FollowUp.of(action) : null;
+            FollowUp f = ok && json != null && json.optBoolean("later", false) ? FollowUp.of(action, fromAirplane) : null;
             if (f != null && shown) {
                 startFollow(f, label);
                 return;
