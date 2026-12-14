@@ -64,6 +64,8 @@ final class AppStream {
     private boolean statsOn;
     private boolean statsAsking;
     private volatile int statFps = -1, statKbps = -1;
+    private volatile boolean ownNet;
+    private long ownNetAt;
 
     private Dialog dlg;
     private AspectSurfaceView vid;
@@ -960,6 +962,7 @@ final class AppStream {
                     p.direct = json.optBoolean("direct", false);
                 }
                 statsView.setText(RunStatsText.text(tabletStats(), p));
+                act.ui.removeCallbacks(self); // pre-release R6: one chain only, even after the button or a reopen posted another
                 act.ui.postDelayed(self, 2000);
             });
         }
@@ -988,7 +991,14 @@ final class AppStream {
         } catch (RuntimeException ignored) {
             // not known
         }
-        t.ownNet = !TabletHotspot.addressOfApInterface().isEmpty();
+        t.ownNet = ownNet;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - ownNetAt >= 10_000L) {
+            ownNetAt = now; // pre-release R10: the list of network interfaces is read off the screen's thread, every 10 s at most
+            Thread th = new Thread(() -> ownNet = !TabletHotspot.addressOfApInterface().isEmpty(), "linkmeter-run-numbers");
+            th.setDaemon(true);
+            th.start();
+        }
         return t;
     }
 

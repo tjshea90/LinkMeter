@@ -141,7 +141,8 @@ final class RunStatsText {
             return "The phone's Android Battery saver is on, which can slow the phone.";
         }
         if (p != null && p.run && p.busy >= 80) {
-            return "The link is full, so the phone lowered the picture's rate.";
+            return p.smart ? "The link is full, so the phone lowered the picture's rate."
+                    : "The link is full. Smart bitrate is off, so the picture's rate stays as chosen.";
         }
         if (t.rssi < 0 && t.rssi < -67 && t.rssi > -110) {
             return "The Wi-Fi signal is weak.";

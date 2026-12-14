@@ -432,3 +432,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-14T05:21:50Z WORK IN PROGRESS (not finished, not built): Round 47 step: phone video pump uses VideoQueue reader thread (skip to keyframe when late), smaller send buffer, tablet 64KB receive buffer, /screen/vstat route; next: hotspot weakening audit (Tj's new question), Run app numbers overlay
 - 2026-12-14T05:25:31Z Round 47 step: Run app Numbers button (RunStatsText, tested): tablet fps/rate/backlog/Wi-Fi band+signal, phone's side from /screen/vstat incl. Battery saver, heat, Fast Wi-Fi; compile check by CI
 - 2026-12-14T05:28:55Z Round 47: HANDOFF entry (cause, fix, hotspot audit); CI run 49219302325 green (compile + tests)
+- 2026-12-14T05:40:34Z Round 47: pre-release review fixes R1-R10 (docs/PRERELEASE_REVIEW_v0.2.309.md); build check before release

@@ -50,6 +50,9 @@ public final class RunStatsTextTest {
 
         p.busy = 90;
         yes(RunStatsText.why(t, p).contains("link is full"), "a full link is named");
+        p.smart = false;
+        yes(RunStatsText.why(t, p).contains("Smart bitrate is off"), "R7: with Smart bitrate off the reason says the rate stays");
+        p.smart = true;
         t.rssi = -80;
         yes(RunStatsText.why(t, p).contains("very weak"), "a very weak signal comes before a full link");
         p.saver = true;

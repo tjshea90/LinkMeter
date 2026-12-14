@@ -29,6 +29,14 @@ final class VideoQueue {
     static final long SKIP_GAP_MS = 1000;
     /** More than this waiting at once is a link that is gone, not slow: everything waiting is dropped and a keyframe is awaited. */
     static final long MAX_BYTES = 4L << 20;
+    /**
+     * Pre-release R4: with no keyframe waiting, the late pictures are dropped only while the encoder is still making pictures (the newest
+     * came out less than this long ago). A screen that stopped makes no more pictures after its few repeats, so a keyframe asked for
+     * then would never come and the tablet would keep an old picture until the phone's screen changed: those pictures are sent instead.
+     */
+    static final long FRESH_MS = 150;
+    /** Pre-release R8: the gap between skips with Smart bitrate off (nothing lowers the rate then, so each skip is a keyframe more). */
+    static final long SKIP_GAP_FIXED_MS = 5000;
 
     /**
      * The phone's send queue for a video of this bitrate, in bytes to ask for (Android doubles what is asked): about a sixth of a second
@@ -55,15 +63,26 @@ final class VideoQueue {
     }
 
     private final ArrayDeque<Pic> q = new ArrayDeque<>();
+    private final long gapMs;
     private long bytes;
     private boolean closed;
     private boolean skipping;
     private boolean askKey;
     private long keyAskAt;
-    private long lastSkipAt;
+    /** Pre-release R3: no skip before this (set by a skip, by a fresh start on a keyframe, and by a late keyframe that was sent). */
+    private long noSkipUntil = Long.MIN_VALUE;
     private int skips;
     private int dropped;
     private long worstWait;
+
+    VideoQueue() {
+        this(SKIP_GAP_MS);
+    }
+
+    /** gapMs: the least time between two skips ({@link #SKIP_GAP_MS}, or {@link #SKIP_GAP_FIXED_MS} with Smart bitrate off). */
+    VideoQueue(long gapMs) {
+        this.gapMs = gapMs;
+    }
 
     /** The reading thread: one more picture from the encoder. */
     synchronized void put(Pic p) {
@@ -73,7 +92,14 @@ final class VideoQueue {
         q.addLast(p);
         bytes += p.len;
         if (bytes > MAX_BYTES) {
-            dropAll(p.at); // the writer has been stuck for a long time: keep nothing, wait for a keyframe
+            // the writer has been stuck for a long time: keep nothing (pre-release R5: not even a keyframe at the front, which would
+            // let the queue grow until the encoder's next keyframe), wait for a fresh keyframe
+            dropped += q.size();
+            q.clear();
+            bytes = 0;
+            skipping = true;
+            askKey = true;
+            keyAskAt = p.at;
         }
         notifyAll();
     }
@@ -81,6 +107,14 @@ final class VideoQueue {
     /** The reading thread ended (the helper is gone): the writer ends once what waits is handled. */
     synchronized void close() {
         closed = true;
+        notifyAll();
+    }
+
+    /** The writer has ended: closed, and nothing kept (pre-release R5: the last run's queue stays known for its numbers, not its pictures). */
+    synchronized void release() {
+        closed = true;
+        q.clear();
+        bytes = 0;
         notifyAll();
     }
 
@@ -110,14 +144,19 @@ final class VideoQueue {
         }
         long wait = now - head.at;
         worstWait = Math.max(worstWait, wait);
-        if (!skipping && wait > LAG_MS && (skips == 0 || now - lastSkipAt >= SKIP_GAP_MS)) {
+        if (!skipping && wait > LAG_MS && now >= noSkipUntil) {
             Pic key = newestKey();
             if (key == head) {
-                // the late picture is itself the clean one and no newer one waits: it goes (dropping it would only wait longer)
+                // the late picture is itself the clean one and no newer one waits: it goes (dropping it would only wait longer), and
+                // the pictures right behind it get the same gap as after a skip (pre-release R3: they were dropped at once before)
+                noSkipUntil = now + gapMs;
                 return take();
             }
+            if (key == null && now - q.peekLast().at >= FRESH_MS) {
+                return take(); // pre-release R4: the screen stopped, no keyframe would come: send what there is
+            }
             skips++;
-            lastSkipAt = now;
+            noSkipUntil = now + gapMs;
             if (key != null) {
                 dropBefore(key);
                 return take();
@@ -130,7 +169,7 @@ final class VideoQueue {
             if (key != null) {
                 dropBefore(key);
                 skipping = false;
-                lastSkipAt = now; // the gap counts from the fresh start
+                noSkipUntil = now + gapMs; // the gap counts from the fresh start
                 return take();
             }
             dropped += q.size();

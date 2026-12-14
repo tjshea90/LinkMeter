@@ -1777,6 +1777,7 @@ final class Screen {
     private static volatile SettleKeyframe lastSettle;
     /** Round 47: the late-picture queue of the last built-in video run (Run app numbers, the Probe). */
     private static volatile VideoQueue lastQueue;
+    private static volatile boolean lastApp;
 
     /** Touches and keys the helper could not inject since LinkMeter started, and the last reason (see injectorReady). */
     private static volatile int injectFailures;
@@ -1810,7 +1811,7 @@ final class Screen {
     static String videoStats(Context c, PowerManager pm) {
         BitrateGovernor g = lastGov;
         VideoQueue q = lastQueue;
-        StringBuilder sb = new StringBuilder("{\"run\":").append(g != null && q != null && !q.closed());
+        StringBuilder sb = new StringBuilder("{\"run\":").append(g != null && q != null && lastApp && !q.closed());
         if (g != null && q != null) {
             sb.append(",\"kbps\":").append(g.target() / 1000).append(",\"cap\":").append(g.cap() / 1000)
                     .append(",\"smart\":").append(lastGovSmart).append(",\"busy\":").append(g.busyPct())
@@ -1842,9 +1843,10 @@ final class Screen {
         // a frame cap under 15 fps makes moving pictures 0.1 s apart too: no "the screen stopped" from the gap then (BitrateGovernor.STILL_MIN_MS)
         BitrateGovernor gov = new BitrateGovernor(capBps, fps == 0 || fps >= 15);
         SettleKeyframe settle = new SettleKeyframe(capBps, fps);
-        final VideoQueue queue = new VideoQueue();
+        final VideoQueue queue = new VideoQueue(smart ? VideoQueue.SKIP_GAP_MS : VideoQueue.SKIP_GAP_FIXED_MS); // pre-release R8
         lastGov = gov;
         lastGovSmart = smart;
+        lastApp = holdCpu; // pre-release R7: the numbers speak of the Run app's video, not of a Screen tab mirror on the same engine
         lastSettle = settle;
         lastQueue = queue;
         long heldAt = 0;
@@ -1969,6 +1971,8 @@ final class Screen {
                         ask = true; // the rate is back after a low time: draw the screen clean once (see BitrateGovernor.takeKeyframe)
                         settle.askedElsewhere(t1);
                     }
+                } else {
+                    gov.measureBusy(t1, t1 - t0); // pre-release R7: the numbers' "link busy" with Smart bitrate off too
                 }
                 if (settle.onPicture(t1, len, pic.key)) {
                     ask = true; // the screen settled after real change: draw it clean once (see SettleKeyframe)
@@ -1981,7 +1985,7 @@ final class Screen {
                 }
             }
         } finally {
-            queue.close();
+            queue.release(); // pre-release R5: nothing kept in memory after the run
             try {
                 android.os.Process.setThreadPriority(oldPriority); // this is a request thread of the phone's server: back to what it was
             } catch (RuntimeException ignored) {

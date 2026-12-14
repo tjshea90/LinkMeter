@@ -33,13 +33,15 @@ import org.json.JSONObject;
  * mode. If the decoder refuses those requests it is started without them.
  */
 final class VideoStream {
-    /** Round 43: with a phone that sends signs of life (VideoBeat), this long with nothing at all ends the video (it then reconnects). */
     /**
-     * Round 47: the video socket's receive queue. The system's own grows to megabytes: when this tablet fell behind (a busy decoder),
-     * seconds of video could wait there and the phone saw nothing wrong. 64 KB (Android doubles it) still carries a 12 Mbit/s video over
-     * a hotspot, and the phone's queue (VideoQueue) skips what is late.
+     * Round 47: the receive queue of a Run app video socket (only those: the Screen tab and an app on the phone's own screen keep the
+     * system's own). The system's grows to megabytes, so seconds of video could wait there while this tablet fell behind and the phone saw
+     * nothing wrong. Pre-release R2: a fixed size also stops the system from growing it, and TCP then carries at most this much per round
+     * trip, so it must not be small: 256 KB carries 12 Mbit/s at a round trip of about 170 ms (a weak hotspot), 3 Mbit/s at almost 0.7 s,
+     * and holds at most well under a second of video at the Run app's usual rates. The phone's queue (VideoQueue) skips what is late.
      */
-    static final int RCV_BUF = 64 * 1024;
+    static final int RCV_BUF = 256 * 1024;
+    /** Round 43: with a phone that sends signs of life (VideoBeat), this long with nothing at all ends the video (it then reconnects). */
     static final int BEAT_TIMEOUT_MS = 8000; // pre-release R9: past TCP's own resend after a 3 s blip (about 6.2 s), so a link that is coming back is not cut
 
     /** Whether the phone's video head says it sends signs of life ("X-Caps: beat", lower case, any other words beside it). */
@@ -176,11 +178,21 @@ final class VideoStream {
         return (int) Math.max(0, Math.min(1000, fed.get() - decoded.get()));
     }
 
-    /** Round 47: video bytes already here that this tablet has not read yet (a tablet that falls behind lets them pile up). */
+    /**
+     * Round 47: video bytes already here that this tablet had not read yet, as seen after the last picture (a tablet that falls behind
+     * lets them pile up). Pre-release R1: the stream's own available() waits for the video thread's read (both hold the buffered
+     * stream's lock), so the screen's thread only reads this number.
+     */
     int bytesWaiting() {
-        Client.Stream s = st;
+        return waitingBytes;
+    }
+
+    private volatile int waitingBytes;
+
+    /** Called by the video thread only: what the buffered stream and the socket hold now. */
+    private static int waiting(Client.Stream s, java.io.InputStream in) {
         try {
-            return s == null || s.in == null ? 0 : s.in.available();
+            return in.available();
         } catch (IOException | RuntimeException e) {
             return 0;
         }
@@ -326,7 +338,7 @@ final class VideoStream {
         try {
             body:
             {
-                st = Client.get(host, "/screen/video?" + query, token, 3000, query.startsWith("app=") || query.startsWith("launch=") ? 45000 : 25000, -1, RCV_BUF); // an app: the phone may first wake, unlock, and start the app; round 43 (Gemini C2): the phone's own screen 25 s, not 15 (an H.265 try that fails, then H.264, on a phone in Battery Saver)
+                st = Client.get(host, "/screen/video?" + query, token, 3000, query.startsWith("app=") || query.startsWith("launch=") ? 45000 : 25000, -1, query.startsWith("app=") ? RCV_BUF : 0); // an app: the phone may first wake, unlock, and start the app; round 43 (Gemini C2): the phone's own screen 25 s, not 15 (an H.265 try that fails, then H.264, on a phone in Battery Saver)
                 Client.Stream s = st;
                 if (!run) {
                     // stop() came while the request was on its way (it had no stream to close then): no decoder is made for a view that
@@ -393,6 +405,7 @@ final class VideoStream {
                     }
                     din.readFully(data, 0, len);
                     bytes.addAndGet(len + 4);
+                    waitingBytes = waiting(s, din); // pre-release R1: read here, on the thread that owns the stream, never from the screen's thread
                     // Where the stream went quiet is the phone's word; where the pictures really end is in the bytes.
                     if (hevc) {
                         feeder.unit(data, len, HevcNals.isKey(data, len), HevcNals.hasParameterSets(data, len), SystemClock.elapsedRealtime());

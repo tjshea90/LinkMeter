@@ -173,6 +173,30 @@ final class BitrateGovernor {
      * One picture has been handed to the network; {@code waitMs}: how long the pump waited for it after the previous write ended.
      * @return the new bitrate when it changed, else -1
      */
+    /**
+     * Round 47: the share of time spent waiting on the network (see BUSY_WINDOW_MS), measured over whole windows of wall time. True when
+     * a window just ended with the link busy over half of it. Called by onPicture, and alone with Smart bitrate off (pre-release R7: the
+     * Run app's numbers show it either way).
+     */
+    boolean measureBusy(long nowMs, long writeMs) {
+        boolean full = false;
+        if (busyFrom == Long.MIN_VALUE) {
+            busyFrom = nowMs - Math.max(0, writeMs);
+        }
+        busySum += Math.max(0, writeMs);
+        long span = nowMs - busyFrom;
+        if (span >= BUSY_WINDOW_MS) {
+            busyPct = (int) Math.min(100, busySum * 100 / span);
+            if (busySum * 2 >= span) {
+                full = true;
+                saturations++;
+            }
+            busyFrom = nowMs;
+            busySum = 0;
+        }
+        return full;
+    }
+
     long onPicture(long nowMs, int bytes, long writeMs, long waitMs) {
         boolean stillNow = false;
         if (stillAware && waitMs >= STILL_MIN_MS && waitMs <= STILL_MAX_MS) {
@@ -186,22 +210,7 @@ final class BitrateGovernor {
         // enough to time.
         boolean slow = writeMs > SLOW_MS
                 || (bytes > 8000 && writeMs > 30 && (long) bytes * 8000L / writeMs < targetBps * 3 / 2);
-        boolean congested = false;
-        // round 47: the share of time spent waiting on the network (see BUSY_WINDOW_MS); measured over whole windows of wall time
-        if (busyFrom == Long.MIN_VALUE) {
-            busyFrom = nowMs - Math.max(0, writeMs);
-        }
-        busySum += Math.max(0, writeMs);
-        long span = nowMs - busyFrom;
-        if (span >= BUSY_WINDOW_MS) {
-            busyPct = (int) Math.min(100, busySum * 100 / span);
-            if (busySum * 2 >= span) {
-                congested = true;
-                saturations++;
-            }
-            busyFrom = nowMs;
-            busySum = 0;
-        }
+        boolean congested = measureBusy(nowMs, writeMs);
         if (slow) {
             recent[recentAt] = nowMs;
             recentAt = (recentAt + 1) % recent.length;

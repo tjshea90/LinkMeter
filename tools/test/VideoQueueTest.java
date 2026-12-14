@@ -66,6 +66,7 @@ public final class VideoQueueTest {
         }
         yes(rest == 8 && q.skips() == 1, "the late pictures after the keyframe all go: no second skip within a second (" + rest + ")");
         q.put(pic(50, false, t + 700));
+        q.put(pic(51, false, t + 1690)); // the encoder still makes pictures
         yes(q.next(t + 1700) == null && q.skips() == 2, "a picture that is late again after the gap is a new skip");
 
         // a long hold-up with no keyframe waiting: drops everything, asks for a keyframe, sends nothing until it comes
@@ -106,6 +107,70 @@ public final class VideoQueueTest {
         q.put(pic(1, true, 10_000));
         q.close();
         yes(!q.closedAndEmpty() && id(q.next(10_001)) == 1 && q.closedAndEmpty(), "closed and empty only after the last picture");
+        q = new VideoQueue();
+        q.put(pic(1, true, 10_000));
+        q.put(pic(2, false, 10_010));
+        q.release();
+        yes(q.closedAndEmpty() && q.next(10_020) == null, "release lets go of what waited");
+
+        // pre-release R3: a late keyframe at the front is sent, and the pictures right behind it are not dropped at once
+        q = new VideoQueue();
+        t = 20_000;
+        q.put(pic(1, true, t));
+        for (int i = 2; i <= 11; i++) {
+            q.put(pic(i, false, t + i * 16));
+        }
+        yes(id(q.next(t + 400)) == 1 && q.skips() == 0, "R3: the late keyframe goes");
+        yes(id(q.next(t + 420)) == 2 && q.dropped() == 0 && !q.skipping(), "R3: the next picture goes too, nothing dropped, no keyframe asked");
+        yes(!q.takeKeyAsk(), "R3: no keyframe asked for");
+
+        // pre-release R4: a screen that stopped (the newest picture is old) is not skipped: no keyframe would come
+        q = new VideoQueue();
+        t = 30_000;
+        q.put(pic(1, true, t));
+        yes(id(q.next(t + 1)) == 1, "R4: start");
+        for (int i = 2; i <= 6; i++) {
+            q.put(pic(i, false, t + i * 16));
+        }
+        yes(id(q.next(t + 900)) == 2 && q.skips() == 0 && !q.skipping(), "R4: the last pictures of a still screen are sent, late or not");
+        int sentR4 = 1;
+        while (q.next(t + 901) != null) {
+            sentR4++;
+        }
+        yes(sentR4 == 5 && q.dropped() == 0, "R4: all five went (" + sentR4 + ")");
+        // but a screen still moving is skipped
+        for (int i = 7; i <= 40; i++) {
+            q.put(pic(i, false, t + 1000 + i * 16));
+        }
+        yes(q.next(t + 1000 + 40 * 16 + 5) == null && q.skipping() && q.takeKeyAsk(), "R4: a screen still moving is skipped and a keyframe asked for");
+
+        // pre-release R5: over 4 MB with a keyframe at the front, everything goes and a keyframe is awaited
+        q = new VideoQueue();
+        t = 40_000;
+        q.put(pic(1, true, t));
+        for (int i = 0; i < 5000; i++) {
+            q.put(pic(i % 100, false, t + i));
+        }
+        yes(q.skipping() && q.takeKeyAsk(), "R5: a keyframe at the front does not keep the queue growing past 4 MB");
+
+        // pre-release R8: with Smart bitrate off the gap between skips is longer
+        q = new VideoQueue(VideoQueue.SKIP_GAP_FIXED_MS);
+        t = 50_000;
+        for (int i = 0; i < 30; i++) {
+            q.put(pic(i, i == 10, t + i * 16));
+        }
+        yes(id(q.next(t + 600)) == 10 && q.skips() == 1, "R8: first skip");
+        for (int i = 30; i < 300; i++) {
+            q.put(pic(i, false, t + 600 + (i - 30) * 16));
+        }
+        long at = t + 600 + 270 * 16 + 5;
+        int n = 0;
+        while (q.next(at) != null) {
+            n++;
+        }
+        yes(q.skips() == 1, "R8: no second skip within five seconds with Smart bitrate off (" + q.skips() + ")");
+        q = new VideoQueue();
+        q.close();
         q.put(pic(2, false, 10_002));
         yes(q.next(10_003) == null, "nothing is taken in after close");
 
