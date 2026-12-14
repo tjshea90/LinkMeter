@@ -30,6 +30,15 @@ final class VideoQueue {
     /** More than this waiting at once is a link that is gone, not slow: everything waiting is dropped and a keyframe is awaited. */
     static final long MAX_BYTES = 4L << 20;
 
+    /**
+     * The phone's send queue for a video of this bitrate, in bytes to ask for (Android doubles what is asked): about a sixth of a second
+     * of the video at the bitrate chosen, never under 32 KB (a keyframe and Wi-Fi's own bunching need room) nor over 128 KB (the old
+     * flat size, which held 0.7 s of a 3 Mbit/s video when the link was too slow).
+     */
+    static int sendBuffer(long capBps) {
+        return (int) Math.max(32 * 1024, Math.min(128 * 1024, capBps / 128));
+    }
+
     /** One whole encoded picture, with its 4-byte length in front, ready to write. */
     static final class Pic {
         final byte[] buf;
@@ -73,6 +82,10 @@ final class VideoQueue {
     synchronized void close() {
         closed = true;
         notifyAll();
+    }
+
+    synchronized boolean closed() {
+        return closed;
     }
 
     synchronized boolean closedAndEmpty() {

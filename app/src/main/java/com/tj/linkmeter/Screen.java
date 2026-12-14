@@ -140,6 +140,9 @@ final class Screen {
                     Http.json(out, 200, "{\"s\":" + org.json.JSONObject.quote(AppDark.status()
                             + (AppSession.status().isEmpty() ? "" : " | " + AppSession.status())) + ",\"black\":" + BlackoutActivity.showing() + "}");
                     break;
+                case "/screen/vstat": // round 47: how the video of the last built-in run is going, for the Run app's numbers
+                    Http.json(out, 200, videoStats(c, pm));
+                    break;
                 case "/screen/video": {
                     OPEN.incrementAndGet();
                     // From here on the phone checks this connection itself and ends it if the tablet vanishes (StreamGuard, GuardRules).
@@ -1284,7 +1287,7 @@ final class Screen {
             rec.engine = "built-in " + (hevcUsed ? "H.265" : "H.264");
             rec.firstMs = SystemClock.elapsedRealtime() - rec.t0;
             try {
-                pumpBuiltIn(c, appMode, built, out, r.sock, br, fps, smart, hevcUsed, gone, beat);
+                pumpBuiltIn(c, appMode, built, out, r.sock, br, fps, smart, hevcUsed, gone, beat, rec);
                 if (rec.end.isEmpty()) {
                     rec.end = !beat.endWhy.isEmpty() ? beat.endWhy : gone.get() ? "ended by the tablet or a newer request" : "the helper ended";
                 }
@@ -1772,6 +1775,8 @@ final class Screen {
     private static volatile boolean lastGovSmart;
     /** The clean-picture rule of the last built-in video run, for the Probe: how often the screen settled and a keyframe was asked for. */
     private static volatile SettleKeyframe lastSettle;
+    /** Round 47: the late-picture queue of the last built-in video run (Run app numbers, the Probe). */
+    private static volatile VideoQueue lastQueue;
 
     /** Touches and keys the helper could not inject since LinkMeter started, and the last reason (see injectorReady). */
     private static volatile int injectFailures;
@@ -1798,6 +1803,34 @@ final class Screen {
     }
 
     /**
+     * Round 47: the phone's half of the Run app numbers (the tablet asks every 2 s while they are shown): the bitrate now and chosen, the
+     * share of time the video waited on the network, the skips to a fresh picture, the longest wait of a picture since the last ask, and
+     * whether Android's Battery saver or heat is slowing the phone. {"run":false} before the first built-in video since LinkMeter started.
+     */
+    static String videoStats(Context c, PowerManager pm) {
+        BitrateGovernor g = lastGov;
+        VideoQueue q = lastQueue;
+        StringBuilder sb = new StringBuilder("{\"run\":").append(g != null && q != null && !q.closed());
+        if (g != null && q != null) {
+            sb.append(",\"kbps\":").append(g.target() / 1000).append(",\"cap\":").append(g.cap() / 1000)
+                    .append(",\"smart\":").append(lastGovSmart).append(",\"busy\":").append(g.busyPct())
+                    .append(",\"skips\":").append(q.skips()).append(",\"drop\":").append(q.dropped())
+                    .append(",\"wait\":").append(q.takeWorstWait());
+        }
+        boolean saver = false;
+        int heat = -1;
+        try {
+            saver = pm.isPowerSaveMode();
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                heat = pm.getCurrentThermalStatus(); // 0 none, 1 light, 2 moderate, 3 severe and up: the phone slows itself down
+            }
+        } catch (RuntimeException ignored) {
+            // not known
+        }
+        return sb.append(",\"saver\":").append(saver).append(",\"heat\":").append(heat).append("}").toString();
+    }
+
+    /**
      * Hands the built-in engine's pictures to the tablet. The engine already makes exactly one picture per packet, so nothing
      * is cut or guessed here. While it runs, the time each picture takes to leave decides the bitrate (BitrateGovernor), and a screen
      * that settles after real change gets one clean picture (SettleKeyframe, round 37: the phone's encoder does not sharpen what stopped
@@ -1805,13 +1838,15 @@ final class Screen {
      * picture, not the link: it runs with Smart bitrate off too.
      */
     private static void pumpBuiltIn(Context c, boolean holdCpu, BuiltInVideo b, OutputStream out, java.net.Socket sock, long capBps, int fps, boolean smart,
-            boolean hevc, AtomicBoolean gone, VideoBeat beat) throws IOException {
+            final boolean hevc, final AtomicBoolean gone, final VideoBeat beat, VideoRing.Rec rec) throws IOException {
         // a frame cap under 15 fps makes moving pictures 0.1 s apart too: no "the screen stopped" from the gap then (BitrateGovernor.STILL_MIN_MS)
         BitrateGovernor gov = new BitrateGovernor(capBps, fps == 0 || fps >= 15);
         SettleKeyframe settle = new SettleKeyframe(capBps, fps);
+        final VideoQueue queue = new VideoQueue();
         lastGov = gov;
         lastGovSmart = smart;
         lastSettle = settle;
+        lastQueue = queue;
         long heldAt = 0;
         byte[] buf = b.first;
         synchronized (beat.lock) {
@@ -1822,70 +1857,138 @@ final class Screen {
         settle.onPicture(SystemClock.elapsedRealtime(), buf.length - 4, SettleKeyframe.startsWithHeader(buf, 4, buf.length - 4, hevc));
         try {
             // Little room in the send queue: a link that cannot keep up must slow the encoder (through BitrateGovernor), not hide
-            // seconds of old pictures in a big queue.
-            sock.setSendBufferSize(128 * 1024);
+            // seconds of old pictures in a big queue. Round 47: sized from the bitrate (VideoQueue.sendBuffer), no longer a flat 128 KB
+            // (Android doubles it: about 0.7 s of a 3 Mbit/s video waited there whenever the link was a little too slow).
+            sock.setSendBufferSize(VideoQueue.sendBuffer(capBps));
         } catch (IOException | RuntimeException ignored) {
             // the default queue then
         }
-        buf = new byte[256 * 1024];
-        long wroteAt = SystemClock.elapsedRealtime();
+        // Round 47: the helper's pipe is read all the time by its own thread, so pictures never wait in it (it held up to 64 KB more of
+        // old pictures behind a slow link); this thread sends them, and jumps to a fresh keyframe when they have waited too long (VideoQueue).
+        Thread reader = new Thread(() -> {
+            try {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
+            } catch (RuntimeException ignored) {
+                // the ordinary priority then
+            }
+            try {
+                while (!gone.get()) {
+                    beat.reading();
+                    int len = b.in.readInt();
+                    beat.helperAlive();
+                    if (len == 0) { // round 44: a still screen's sign of life from the helper (ScreenEncoder.ALIVE_MS), not a picture
+                        continue;
+                    }
+                    if (len < 0 || len > (4 << 20)) {
+                        return; // the helper ended (or sent nonsense)
+                    }
+                    byte[] pic = new byte[len + 4];
+                    pic[0] = (byte) (len >>> 24);
+                    pic[1] = (byte) (len >>> 16);
+                    pic[2] = (byte) (len >>> 8);
+                    pic[3] = (byte) len;
+                    beat.reading();
+                    b.in.readFully(pic, 4, len);
+                    beat.helperAlive();
+                    queue.put(new VideoQueue.Pic(pic, len + 4, SettleKeyframe.startsWithHeader(pic, 4, len, hevc), SystemClock.elapsedRealtime()));
+                }
+            } catch (IOException | RuntimeException ignored) {
+                // the helper ended or its pipe was closed (the video is ending)
+            } finally {
+                queue.close();
+            }
+        }, "linkmeter-video-read");
+        reader.setDaemon(true);
         beat.watchHelper(); // round 44 (Mica F1): the helper's own signs of life count from here
-        while (!gone.get()) {
-            beat.reading();
-            int len = b.in.readInt();
-            beat.helperAlive();
-            // audit 2026-12-13 (15): the hold is refreshed before the still-screen `continue` below, or a still screen let it run out
-            if (holdCpu && SystemClock.elapsedRealtime() - heldAt > 20000) {
-                // an app that runs for the tablet while the phone's own screen is off must not be put to sleep under it
-                heldAt = SystemClock.elapsedRealtime();
-                Awake.work(c, b, 45000);
-            }
-            if (len == 0) { // round 44: a still screen's sign of life from the helper (ScreenEncoder.ALIVE_MS), not a picture
-                continue;
-            }
-            long waited = SystemClock.elapsedRealtime() - wroteAt; // how long the pump waited for this picture (BitrateGovernor: a still screen's repeats)
-            if (len < 0 || len > (4 << 20)) {
-                return; // the helper ended (or sent nonsense)
-            }
-            if (buf.length < len + 4) {
-                buf = new byte[len + 4];
-            }
-            buf[0] = (byte) (len >>> 24);
-            buf[1] = (byte) (len >>> 16);
-            buf[2] = (byte) (len >>> 8);
-            buf[3] = (byte) len;
-            beat.reading();
-            b.in.readFully(buf, 4, len);
-            beat.helperAlive();
-            long t0;
-            long t1;
-            synchronized (beat.lock) { // round 43: a sign of life never lands inside a picture (VideoBeat)
-                t0 = SystemClock.elapsedRealtime();
-                out.write(buf, 0, len + 4); // one write: the length and the picture leave together
-                out.flush();
-                t1 = SystemClock.elapsedRealtime();
-                beat.wrote();
-            }
-            wroteAt = t1;
-            boolean ask = false;
-            if (smart) {
-                long nb = gov.onPicture(t1, len, t1 - t0, waited);
-                if (nb > 0) {
-                    b.setBitrate(nb); // sent before any keyframe below: the clean picture is made at the new rate
+        reader.start();
+        int oldPriority = android.os.Process.getThreadPriority(android.os.Process.myTid());
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
+        } catch (RuntimeException ignored) {
+            // the ordinary priority then
+        }
+        long wroteAt = SystemClock.elapsedRealtime();
+        int skipsSeen = 0;
+        try {
+            while (!gone.get()) {
+                long now = SystemClock.elapsedRealtime();
+                // audit 2026-12-13 (15): the hold is refreshed on a still screen too (this loop wakes at least every 0.2 s)
+                if (holdCpu && now - heldAt > 20000) {
+                    // an app that runs for the tablet while the phone's own screen is off must not be put to sleep under it
+                    heldAt = now;
+                    Awake.work(c, b, 45000);
                 }
-                if (gov.takeKeyframe(t1)) {
-                    ask = true; // the rate is back after a low time: draw the screen clean once (see BitrateGovernor.takeKeyframe)
-                    settle.askedElsewhere(t1);
+                VideoQueue.Pic pic = queue.next(now);
+                int skipsNow = queue.skips();
+                if (skipsNow != skipsSeen) {
+                    skipsSeen = skipsNow;
+                    if (smart) {
+                        long nb = gov.onSkip(now); // the link is clearly slower than the video: a quarter less at once
+                        if (nb > 0) {
+                            b.setBitrate(nb); // before the keyframe below, so the fresh picture is made at the new rate
+                        }
+                    }
                 }
-            }
-            if (settle.onPicture(t1, len, SettleKeyframe.startsWithHeader(buf, 4, len, hevc))) {
-                ask = true; // the screen settled after real change: draw it clean once (see SettleKeyframe)
+                if (queue.takeKeyAsk()) {
+                    b.keyframe(); // pictures were dropped: the next one sent must be a keyframe (VideoQueue waits for it)
+                    settle.askedElsewhere(now);
+                }
+                if (pic == null) {
+                    if (queue.closedAndEmpty()) {
+                        return; // the helper ended
+                    }
+                    try {
+                        queue.await(200);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                    continue;
+                }
+                // how long the pump waited for this picture after the previous write ended (BitrateGovernor: a still screen's repeats);
+                // a picture that was already waiting was not waited for
+                long waited = Math.max(0, pic.at - wroteAt);
+                int len = pic.len - 4;
+                long t0;
+                long t1;
+                synchronized (beat.lock) { // round 43: a sign of life never lands inside a picture (VideoBeat)
+                    t0 = SystemClock.elapsedRealtime();
+                    out.write(pic.buf, 0, pic.len); // one write: the length and the picture leave together
+                    out.flush();
+                    t1 = SystemClock.elapsedRealtime();
+                    beat.wrote();
+                }
+                wroteAt = t1;
+                boolean ask = false;
                 if (smart) {
-                    gov.keyframeAskedElsewhere(t1);
+                    long nb = gov.onPicture(t1, len, t1 - t0, waited);
+                    if (nb > 0) {
+                        b.setBitrate(nb); // sent before any keyframe below: the clean picture is made at the new rate
+                    }
+                    if (gov.takeKeyframe(t1)) {
+                        ask = true; // the rate is back after a low time: draw the screen clean once (see BitrateGovernor.takeKeyframe)
+                        settle.askedElsewhere(t1);
+                    }
+                }
+                if (settle.onPicture(t1, len, pic.key)) {
+                    ask = true; // the screen settled after real change: draw it clean once (see SettleKeyframe)
+                    if (smart) {
+                        gov.keyframeAskedElsewhere(t1);
+                    }
+                }
+                if (ask) {
+                    b.keyframe();
                 }
             }
-            if (ask) {
-                b.keyframe();
+        } finally {
+            queue.close();
+            try {
+                android.os.Process.setThreadPriority(oldPriority); // this is a request thread of the phone's server: back to what it was
+            } catch (RuntimeException ignored) {
+                // stays
+            }
+            if (queue.skips() > 0) {
+                rec.engine += ", " + queue.skips() + " skips to a fresh picture (" + queue.dropped() + " late pictures dropped)";
             }
         }
     }

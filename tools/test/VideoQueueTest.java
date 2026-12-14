@@ -115,6 +115,11 @@ public final class VideoQueueTest {
         q.next(10_120);
         yes(q.takeWorstWait() == 120 && q.takeWorstWait() == 0, "the longest wait is reported once");
 
+        yes(VideoQueue.sendBuffer(3_000_000) == 32 * 1024, "3 Mbit/s: 32 KB (" + VideoQueue.sendBuffer(3_000_000) + ")");
+        yes(VideoQueue.sendBuffer(6_000_000) == 46875, "6 Mbit/s: about 46 KB");
+        yes(VideoQueue.sendBuffer(12_000_000) == 93750 && VideoQueue.sendBuffer(50_000_000) == 128 * 1024, "never over 128 KB");
+        yes(VideoQueue.sendBuffer(500_000) == 32 * 1024, "never under 32 KB");
+
         System.out.println(checks + " checks, " + fails + " failed");
         if (fails > 0) {
             System.exit(1);

@@ -101,6 +101,7 @@ final class Api {
             case "/screen/launch":
             case "/screen/appdark":
             case "/screen/audio":
+            case "/screen/vstat":
             case "/screen/video":
             case "/screen/ctl":
             case "/screen/profile":

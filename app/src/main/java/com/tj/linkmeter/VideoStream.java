@@ -34,6 +34,12 @@ import org.json.JSONObject;
  */
 final class VideoStream {
     /** Round 43: with a phone that sends signs of life (VideoBeat), this long with nothing at all ends the video (it then reconnects). */
+    /**
+     * Round 47: the video socket's receive queue. The system's own grows to megabytes: when this tablet fell behind (a busy decoder),
+     * seconds of video could wait there and the phone saw nothing wrong. 64 KB (Android doubles it) still carries a 12 Mbit/s video over
+     * a hotspot, and the phone's queue (VideoQueue) skips what is late.
+     */
+    static final int RCV_BUF = 64 * 1024;
     static final int BEAT_TIMEOUT_MS = 8000; // pre-release R9: past TCP's own resend after a 3 s blip (about 6.2 s), so a link that is coming back is not cut
 
     /** Whether the phone's video head says it sends signs of life ("X-Caps: beat", lower case, any other words beside it). */
@@ -93,6 +99,10 @@ final class VideoStream {
     private Thread thread;
     private final AtomicInteger frames = new AtomicInteger();
     private final AtomicLong bytes = new AtomicLong();
+    /** Round 47: pictures handed to the decoder and pictures that came out of it (shown or skipped), for the Run app numbers. */
+    private final AtomicLong fed = new AtomicLong();
+    private final AtomicLong decoded = new AtomicLong();
+    private final AtomicInteger skippedShown = new AtomicInteger();
     private final int[] recent = new int[10]; // kbit/s of the last ten seconds
     private int recentAt;
     /** Set by the output thread when the decoder fails, so the input side stops at once instead of after a stall. */
@@ -159,6 +169,26 @@ final class VideoStream {
         if (s != null) {
             s.close();
         }
+    }
+
+    /** Round 47: pictures given to the decoder that have not come out yet (a decoder that cannot keep up holds more than two or three). */
+    int decoderBehind() {
+        return (int) Math.max(0, Math.min(1000, fed.get() - decoded.get()));
+    }
+
+    /** Round 47: video bytes already here that this tablet has not read yet (a tablet that falls behind lets them pile up). */
+    int bytesWaiting() {
+        Client.Stream s = st;
+        try {
+            return s == null || s.in == null ? 0 : s.in.available();
+        } catch (IOException | RuntimeException e) {
+            return 0;
+        }
+    }
+
+    /** Round 47: decoded pictures not shown since the last call because a newer one was ready (the tablet caught up by skipping). */
+    int takeSkippedShown() {
+        return skippedShown.getAndSet(0);
     }
 
     private static int num(String s) {
@@ -296,7 +326,7 @@ final class VideoStream {
         try {
             body:
             {
-                st = Client.get(host, "/screen/video?" + query, token, 3000, query.startsWith("app=") || query.startsWith("launch=") ? 45000 : 25000); // an app: the phone may first wake, unlock, and start the app; round 43 (Gemini C2): the phone's own screen 25 s, not 15 (an H.265 try that fails, then H.264, on a phone in Battery Saver)
+                st = Client.get(host, "/screen/video?" + query, token, 3000, query.startsWith("app=") || query.startsWith("launch=") ? 45000 : 25000, -1, RCV_BUF); // an app: the phone may first wake, unlock, and start the app; round 43 (Gemini C2): the phone's own screen 25 s, not 15 (an H.265 try that fails, then H.264, on a phone in Battery Saver)
                 Client.Stream s = st;
                 if (!run) {
                     // stop() came while the request was on its way (it had no stream to close then): no decoder is made for a view that
@@ -472,6 +502,7 @@ final class VideoStream {
             ib.put(out, 0, olen);
             dec.queueInputBuffer(idx, 0, olen, pts, key ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
             pts += 16666;
+            fed.incrementAndGet();
         }
 
         @Override
@@ -491,8 +522,11 @@ final class VideoStream {
                 if (i >= 0) {
                     // Like scrcpy's frame buffer: when the decoder is behind and several pictures are ready, only the newest is
                     // shown; the older ones are dropped instead of being shown one after the other late.
+                    decoded.incrementAndGet();
                     for (int j = dec.dequeueOutputBuffer(info, 0); j >= 0; j = dec.dequeueOutputBuffer(info, 0)) {
                         dec.releaseOutputBuffer(i, false);
+                        decoded.incrementAndGet();
+                        skippedShown.incrementAndGet();
                         i = j;
                     }
                     dec.releaseOutputBuffer(i, true);

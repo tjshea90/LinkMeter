@@ -100,7 +100,19 @@ final class Client {
     }
 
     private static Socket connect(String host, int connectMs, int readMs) throws IOException {
+        return connect(host, connectMs, readMs, 0);
+    }
+
+    /** {@code rcvBuf} > 0: the receive queue asked for, set before connecting (it decides the window the phone is offered). */
+    private static Socket connect(String host, int connectMs, int readMs, int rcvBuf) throws IOException {
         Socket s = new Socket();
+        if (rcvBuf > 0) {
+            try {
+                s.setReceiveBufferSize(rcvBuf);
+            } catch (java.net.SocketException ignored) {
+                // the system's own size then
+            }
+        }
         try {
             s.connect(new InetSocketAddress(host, portOverride > 0 ? portOverride : Http.PORT), connectMs);
         } catch (IOException | RuntimeException e) {
@@ -276,7 +288,17 @@ final class Client {
     /** Like {@link #get(String, String, String, int, int)} but from byte offset on (the reply is then 206). */
     static Stream get(String host, String target, String token, int connectMs, int readMs, long offset)
             throws IOException {
-        Socket s = connect(host, connectMs, readMs);
+        return get(host, target, token, connectMs, readMs, offset, 0);
+    }
+
+    /**
+     * Like {@link #get(String, String, String, int, int, long)} with a receive queue of {@code rcvBuf} bytes (0: the system's own). Round 47:
+     * the video asks for a small one, so a tablet that falls behind slows the phone's sending (where the late pictures are skipped)
+     * instead of piling seconds of video up here, out of the phone's sight.
+     */
+    static Stream get(String host, String target, String token, int connectMs, int readMs, long offset, int rcvBuf)
+            throws IOException {
+        Socket s = connect(host, connectMs, readMs, rcvBuf);
         Stream st = new Stream();
         st.sock = s;
         try {

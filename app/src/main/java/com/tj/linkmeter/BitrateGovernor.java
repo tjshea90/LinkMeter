@@ -156,6 +156,11 @@ final class BitrateGovernor {
         return targetBps;
     }
 
+    /** The bitrate the user chose (the most this governor ever sets). */
+    long cap() {
+        return capBps;
+    }
+
     /**
      * One picture has been handed to the network.
      * @return the new bitrate when it changed, else -1
