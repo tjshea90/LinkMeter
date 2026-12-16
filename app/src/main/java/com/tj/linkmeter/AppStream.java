@@ -411,6 +411,11 @@ final class AppStream {
             hidePanel();
             toggleTyping();
         }));
+        // round 50 (docs/CLIPBOARD.md): copy and paste between the phone and the tablet, by hand (it also goes by itself)
+        bar.addView(new BarButton(c, Icons.Kind.CLIPBOARD, "Copy paste", v -> {
+            hidePanel();
+            ClipShare.menu(act, c);
+        }));
         // round 40 (Gemini G1): the button shows whether the app's sound plays (a speaker with waves, lit) or not (crossed out)
         soundBtn = new BarButton(c, soundMuted ? Icons.Kind.SOUND_OFF : Icons.Kind.SOUND_ON, soundMuted ? "Sound off" : "Sound on", v -> {
             soundMuted = !soundMuted;
@@ -1109,12 +1114,19 @@ final class AppStream {
                         fc.send(l); // what was touched or typed while it came back
                     }
                 }
-                if (forApp) {
+                boolean clipCap = fc.can("clip") && prefs.clipShare(); // round 50: the phone tells this line when its clipboard changes
+                if (forApp || clipCap) {
                     fc.listen(line -> act.ui.post(() -> {
                         if (ctl == fc && open) {
                             phoneLine(line);
                         }
                     }));
+                }
+                if (clipCap) {
+                    fc.send("c 1");
+                    if (winFocus) {
+                        ClipShare.tabletFocus(act, true); // a tablet copy made before the line was up goes now, not at the next focus
+                    }
                 }
             });
         }, "linkmeter-app-ctl").start();
@@ -1345,6 +1357,10 @@ final class AppStream {
     }
 
     private void phoneLine(String line) {
+        if (PhoneClip.NOTICE.equals(line)) {
+            ClipShare.phoneChanged(act); // round 50: the phone's clipboard changed
+            return;
+        }
         int[] show = RemoteField.parseShow(line);
         if (show != null) {
             fieldWanted = true;
@@ -1866,13 +1882,20 @@ final class AppStream {
         }
     };
 
+    /** Round 50: this window has the focus now (the tablet may read its own clipboard only then). */
+    private boolean winFocus;
+
     private void focus(boolean has) {
+        winFocus = has;
         if (!open) {
             return;
         }
         act.ui.removeCallbacks(autoPause);
         if (has) {
             immersive();
+            CtlChannel cc = ctl;
+            // round 50: a copy made in a tablet app while this was in the background goes to the phone's clipboard now
+            ClipShare.tabletFocus(act, cc != null && !cc.isDead() && cc.can("clip"));
         } else if (!paused) {
             act.ui.postDelayed(autoPause, 30000);
         }

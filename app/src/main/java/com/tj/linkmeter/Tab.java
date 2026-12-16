@@ -42,6 +42,9 @@ abstract class Tab {
     /** The tab left the screen or the app went to the background. Stop all work here. */
     void onHide() {}
 
+    /** Round 50: the app's window got or lost the focus (the tablet may read its own clipboard only with it). Most tabs do nothing. */
+    void onFocus(boolean has) {}
+
     /**
      * True while the app is in front but ANOTHER tab is on show; false as soon as that ends (this tab is shown, or the app went to the
      * background). A tab may keep a small watch meanwhile: the Texts tab keeps the number of new texts on its button. Most do nothing.

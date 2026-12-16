@@ -170,7 +170,8 @@ final class ShellClip {
         try {
             final Class<?> li = Class.forName(LISTENER);
             final ListenerBinder binder = new ListenerBinder(this::changed);
-            Object proxy = Proxy.newProxyInstance(li.getClassLoader(), new Class<?>[] {li}, (o, m, a) -> {
+            // this class's own loader (its parent is the boot loader that holds the interface); a null loader is not safe for a proxy on every ART
+            Object proxy = Proxy.newProxyInstance(ShellClip.class.getClassLoader(), new Class<?>[] {li}, (o, m, a) -> {
                 switch (m.getName()) {
                     case "asBinder":
                         return binder;

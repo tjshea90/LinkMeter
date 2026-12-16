@@ -196,6 +196,18 @@ always.
   whichever you switched on more recently keeps it, the other's card says so and offers to come back); on the phone both can run
   together.
 
+### Copy and paste between the phone and the tablet (new in round 50)
+
+- **From the phone:** while Run app or the Screen tab shows the phone, copy something in the phone app. The tablet says "Copied from the
+  phone" and you can paste it in any tablet app.
+- **To the phone:** copy something in a tablet app, then go back to Run app or the Screen tab. The tablet says "Copied to the phone";
+  press and hold in the phone app and Paste.
+- **By hand:** Run app's side panel has a **Copy paste** button (get the phone's copy, send the tablet's, or switch the automatic
+  sharing off and on).
+- The phone may show Android's own "Shell pasted from your clipboard" message after a copy: that is LinkMeter's helper reading it. A
+  locked phone has nothing to share. Passwords copied from a password manager are not brought over by themselves (use the button).
+  Text only. Details: `docs/CLIPBOARD.md`.
+
 ## 3. If something breaks
 
 On the phone, LinkMeter > **Restore everything** puts the network types, the hotspot band and the battery saver back as they were,

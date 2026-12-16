@@ -73,8 +73,14 @@ final class ClipShare {
         if (cm == null) {
             return;
         }
-        Read mine = read(cm);
         boolean secret = pc.kind == ClipRules.KIND_SECRET;
+        if (secret && !asked) {
+            // a copy the phone's app marked sensitive (a password manager, a one-time code): never brought over by itself
+            Toast.makeText(act, "The phone copied hidden text (like a password). To paste it here, use Copy paste in the Run app's panel.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        Read mine = read(cm);
         if (!ClipRules.shouldTake(pc, mine.text)) {
             lastShared = pc.text;
             if (asked) {

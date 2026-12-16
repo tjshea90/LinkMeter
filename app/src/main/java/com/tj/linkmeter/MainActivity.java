@@ -186,6 +186,10 @@ public class MainActivity extends Activity {
         if (hasFocus && immersive) {
             applyImmersive();
         }
+        Tab t = cur;
+        if (t != null) {
+            t.onFocus(hasFocus); // round 50: the Screen tab sends a new tablet copy to the phone's clipboard then
+        }
     }
 
     @Override

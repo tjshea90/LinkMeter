@@ -613,6 +613,14 @@ final class ScreenTab extends Tab {
     }
 
     @Override
+    void onFocus(boolean has) {
+        CtlChannel c = ctl;
+        if (has && shown && c != null && !c.isDead()) {
+            ClipShare.tabletFocus(act, c.can("clip")); // round 50: a copy made in a tablet app meanwhile goes to the phone now
+        }
+    }
+
+    @Override
     void onHide() {
         shown = false;
         pollGen++;
@@ -1406,6 +1414,18 @@ final class ScreenTab extends Tab {
                 } else {
                     ctlText = "live";
                     flushText(fc);
+                    if (fc.can("clip") && prefs.clipShare()) {
+                        // round 50 (docs/CLIPBOARD.md): the phone tells this line when its clipboard changes
+                        fc.listen(line -> act.ui.post(() -> {
+                            if (ctl == fc && shown && PhoneClip.NOTICE.equals(line)) {
+                                ClipShare.phoneChanged(act);
+                            }
+                        }));
+                        fc.send("c 1");
+                        if (act.hasWindowFocus()) {
+                            ClipShare.tabletFocus(act, true);
+                        }
+                    }
                 }
             });
         }, "linkmeter-ctl").start();

@@ -48,6 +48,10 @@ echo "== H.265 pictures (HevcNals: key picture and parameter-set detection)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/HevcNals.java tools/test/HevcNalsTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.HevcNalsTest || fail=1
 
+echo "== The shared clipboard (ClipRules, round 50: the helper's lines survive every text, a damaged line is refused, too long is sent without its text, the tablet never sends back what came from the phone, a sensitive copy is never shown)"
+javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/ClipRules.java tools/test/ClipRulesTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.ClipRulesTest || fail=1
+
 echo "== Phone sound for apps (SoundRules: silence is not sent, late sound is dropped)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/SoundRules.java tools/test/SoundRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.SoundRulesTest || fail=1
