@@ -443,3 +443,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-16T02:19:44Z round 50: shared copy and paste between phone and tablet (ShellClip, PhoneClip, /screen/clip, ClipShare, Run app Copy paste button, docs/CLIPBOARD.md, ClipRulesTest)
 - 2026-12-16T02:37:13Z round 50: shared copy and paste between phone and tablet, with the pre-release review's fixes (R1-R5, R8-R10)
 - 2026-12-16T08:15:27Z round 51: Texts on the tablet catch up after a failed fetch (FetchDue), list fetched after the first stamp answer
+- 2026-12-16T08:23:43Z round 51: texts that never showed on the tablet: list and conversation catch up after a failed fetch, with the pre-release review's fixes (R1-R5)

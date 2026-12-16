@@ -129,6 +129,7 @@ final class TextThread {
         this.name = name;
         this.addresses = new ArrayList<>(addresses);
         this.group = key.indexOf(',') >= 0 || addresses.size() > 1;
+        due.stale(); // round 51 review R4: the first load counts as news too, so a failed first load is asked again
         this.seenAtOpen = tab.local().seenAt(key);
     }
 
@@ -398,6 +399,7 @@ final class TextThread {
         paused = true;
         act.ui.removeCallbacks(recheck);
         act.ui.removeCallbacks(retry);
+        retryPending = false;
         if (input != null) {
             tab.local().setDraft(key, input.getText().toString());
         }
@@ -518,16 +520,25 @@ final class TextThread {
      */
     private void afterFetch(long covers, boolean shown, long my) {
         boolean behind = due.end(covers, shown);
+        if (paused || my != tab.session() || tab.current() != this) {
+            return; // an answer of an earlier visit does not touch the retry of this one (review R1)
+        }
         act.ui.removeCallbacks(retry);
-        if (behind && !paused && my == tab.session() && tab.current() == this) {
+        retryPending = false;
+        if (behind) {
+            retryPending = true;
             act.ui.postDelayed(retry, due.retryMs());
         }
     }
+
+    /** A retry is waiting (UI thread only): the list's watch then leaves it alone, so the 3 to 30 s wait holds (review R2). */
+    private boolean retryPending;
 
     private final FetchDue due = new FetchDue();
     private final Runnable retry = new Runnable() {
         @Override
         public void run() {
+            retryPending = false;
             if (!paused && tab.current() == TextThread.this && due.due()) {
                 reload();
             }
@@ -549,7 +560,7 @@ final class TextThread {
 
     /** A look from the list's watch: if an earlier fetch failed and none is on its way, ask again now. */
     void retryIfDue() {
-        if (!paused && due.due()) {
+        if (!paused && !retryPending && due.due()) {
             reload();
         }
     }

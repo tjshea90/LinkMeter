@@ -184,3 +184,18 @@ and taking one back; Spanish reactions; the list's newest line), the updated `Te
 `python3 tools/mutate_texts4.py` (deliberate breakages of the new rules: every one must be caught).
 NOT KNOWN UNTIL THE DEVICES TRY: how the reaction texts look on the friend's phone (Google Messages should show them as emoji; an iPhone shows
 the words), the exact Spanish words of an iPhone, and whether the tablet's keyboard resizes the window as Robolectric does (`adjustResize`).
+
+## Round 5 (round 51 of the app, 2026-12-16): a new text that never showed on the tablet
+Their words: "When i looked at the phone, i had a new text message from a contact, but on linkmeter on the tablet, it didn't show any new
+text messages, and it never showed up at all."
+What the code showed (read, not seen on a device): the phone's stamp says ONCE that something changed. `TextsTab.startPolling` moved on to
+the new stamp at once and then fetched the list; when that one fetch failed (a read that timed out on the slow link, a Wi-Fi drop) nothing
+asked again, and the next stamp answers ("nothing new") even cleared the error line, so the list stayed old, quietly, until the next text.
+The open conversation (`TextThread.reload`) had the same fault. At tab open the list was fetched beside the first stamp, so a text between
+the two was in neither. The polling thread also died on any RuntimeException. FIX: `FetchDue` (pure, `tools/test/FetchDueTest.java`): each
+piece of news is a number, a fetch counts only when it was shown AND started after the newest news, else it is asked again after 3 s,
+doubling to 30 s; the list is fetched after the first stamp answer; the error line stays while the list is behind. Review:
+`docs/PRERELEASE_REVIEW_v0.2.316.md`.
+STILL NOT POSSIBLE: an RCS chat ("chat features" in Google Messages or Samsung Messages) is never written to Android's SMS database, so
+no app but the messaging app itself can read it. If one contact's texts never show, that chat is most likely RCS. The way round it is the
+notification idea above (ask the user first), or switching chat features off for that contact.

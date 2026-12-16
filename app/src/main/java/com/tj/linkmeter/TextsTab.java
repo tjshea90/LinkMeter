@@ -523,6 +523,7 @@ final class TextsTab extends Tab {
         pollGen++;
         act.ui.removeCallbacks(tick);
         act.ui.removeCallbacks(listRetry);
+        listRetryPending = false;
         act.backHandler = null;
         act.setTabBarVisible(true);
         hideKeyboard();
@@ -611,7 +612,7 @@ final class TextsTab extends Tab {
                     }
                 });
                 return;
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) { // round 51 review R5: an odd answer must not end the watch for good
                 try {
                     Thread.sleep(backoff);
                 } catch (InterruptedException ie) {
@@ -796,7 +797,7 @@ final class TextsTab extends Tab {
             post(() -> {
                 boolean live = my == session && shown;
                 // an older answer while a newer one is shown counts too: the newer one covers more anyway
-                afterList(covers, live && fl != null, live && !(fe instanceof RemoteSms.Off));
+                afterList(covers, live && fl != null, live, !(fe instanceof RemoteSms.Off));
                 if (!live) {
                     return;
                 }
@@ -831,16 +832,28 @@ final class TextsTab extends Tab {
     private final Runnable listRetry = new Runnable() {
         @Override
         public void run() {
+            listRetryPending = false;
             if (shown && !locked && !messageMode && listDue.due()) {
                 loadThreads();
             }
         }
     };
+    /** A retry is waiting (UI thread only): the poll's own look then leaves it alone, so the 3 to 30 s wait holds (review R2). */
+    private boolean listRetryPending;
 
-    private void afterList(long covers, boolean shownNow, boolean mayRetry) {
+    /**
+     * A list fetch ended. Only an answer of the CURRENT visit touches the waiting retry (review R1: an answer left over from an earlier
+     * visit, ending late, cancelled the new visit's retry).
+     */
+    private void afterList(long covers, boolean shownNow, boolean live, boolean mayRetry) {
         boolean behind = listDue.end(covers, shownNow);
+        if (!live) {
+            return;
+        }
         act.ui.removeCallbacks(listRetry);
+        listRetryPending = false;
         if (behind && mayRetry && shown) {
+            listRetryPending = true;
             act.ui.postDelayed(listRetry, listDue.retryMs());
         }
     }
@@ -894,9 +907,9 @@ final class TextsTab extends Tab {
                         }
                     });
                     return;
-                } catch (IOException e) {
+                } catch (IOException | RuntimeException e) { // round 51 review R5: an odd answer must not end the only source of news
                     failures++;
-                    final String why = explain(e);
+                    final String why = explain(e instanceof IOException ? (IOException) e : new IOException("The phone's answer could not be read.", e));
                     if (failures >= 2) { // one miss is a hiccup (a phone that was busy for a moment): ask again quietly first
                         post(() -> {
                             if (gen == pollGen) {
@@ -920,7 +933,9 @@ final class TextsTab extends Tab {
     }
 
     private void onNews(boolean first, boolean changed) {
-        if (!problem.isEmpty()) {
+        // review R3: the phone answered, but while the list is still behind (its fetch failed) the line stays: a list that looks
+        // current while it is old was the very symptom. A list that is shown clears it (loadThreads).
+        if (!problem.isEmpty() && !listDue.behind()) {
             problem = "";
             renderSubtitle();
             renderBanner();
@@ -928,10 +943,18 @@ final class TextsTab extends Tab {
                 open.showStatus(null);
             }
         }
-        if (!changed || first) {
-            // the first answer is the starting point: the list is fetched now, after it (see applyState); a list or conversation whose
-            // last fetch failed is asked again
-            if (listDue.due()) {
+        if (first) {
+            // the first answer is the starting point: the list is fetched now, after it (see applyState), even when an answer of an
+            // earlier visit is still on its way (review R1: that one cannot be shown and does not count)
+            loadThreads();
+            if (open != null) {
+                open.retryIfDue();
+            }
+            return;
+        }
+        if (!changed) {
+            // a list or conversation whose last fetch failed is asked again, unless a retry is already waiting (its wait holds)
+            if (!listRetryPending && listDue.due()) {
                 loadThreads();
             }
             if (open != null) {
