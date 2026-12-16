@@ -184,6 +184,13 @@ public class SenderService extends Service {
         while (running) {
             try {
                 final Socket s = ss.accept();
+                if (!PeerRules.local(s.getInetAddress())) {
+                    // a caller from outside every local network (the mobile network's side, the internet over IPv6): the tablet never
+                    // comes from there, so it is closed before a byte is read and takes no worker (docs/REVIEW_ROUND52.md, F1)
+                    OUTSIDE_REFUSED.incrementAndGet();
+                    closeQuietly(s);
+                    continue;
+                }
                 try {
                     pool.execute(() -> serveOne(s));
                 } catch (RejectedExecutionException busy) {
@@ -204,6 +211,9 @@ public class SenderService extends Service {
             }
         }
     }
+
+    /** Callers refused because they came from outside every local network (PeerRules), since the app started; shown in the status. */
+    static final java.util.concurrent.atomic.AtomicInteger OUTSIDE_REFUSED = new java.util.concurrent.atomic.AtomicInteger();
 
     /** "Busy" answers being written now: each has a thread of its own, so they are few; past that a caller is simply closed. */
     private static final java.util.concurrent.atomic.AtomicInteger BUSY_REPLIES = new java.util.concurrent.atomic.AtomicInteger();

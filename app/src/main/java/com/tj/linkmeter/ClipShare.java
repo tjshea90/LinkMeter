@@ -161,6 +161,9 @@ final class ClipShare {
             } catch (IOException e) {
                 // pre-release R9: a phone that refuses before reading the text (an older LinkMeter, or Screen control off) cuts the upload
                 err = e.getMessage() + " (the phone's LinkMeter may be older, or its Screen control is off)";
+            } catch (RuntimeException e) {
+                // round 52 (L2): anything unexpected is a failed send, not a crash of the app with Copy stuck on "sending" for good
+                err = "something went wrong (" + e.getClass().getSimpleName() + ")";
             }
             final String fe = err;
             act.ui.post(() -> {

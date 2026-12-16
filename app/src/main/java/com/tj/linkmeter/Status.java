@@ -53,6 +53,10 @@ final class Status {
             if (!crash.isEmpty()) {
                 o.put("crash", crash);
             }
+            int outside = SenderService.OUTSIDE_REFUSED.get();
+            if (outside > 0) {
+                o.put("outside", outside); // callers from outside every local network that the server closed (PeerRules)
+            }
             o.put("holds", holds(c)); // always present (also when empty), so the tablet can tell "nothing held" from an older phone app
             String hlog = HotspotJournal.text(c, 6);
             if (!hlog.isEmpty()) {
