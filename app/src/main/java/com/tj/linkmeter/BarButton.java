@@ -76,7 +76,20 @@ final class BarButton extends View implements PressFeedback.OwnLook {
         text.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 9.5f, c.getResources().getDisplayMetrics()));
         setClickable(true);
         setOnClickListener(l);
-        setContentDescription(label.isEmpty() ? kind.name().toLowerCase() : label);
+        setContentDescription(describe());
+    }
+
+    private String desc = "";
+
+    /** What a screen reader says for a button with no visible label (the remote's volume and typing keys). */
+    BarButton describe(String d) {
+        desc = d;
+        setContentDescription(describe());
+        return this;
+    }
+
+    private String describe() {
+        return !desc.isEmpty() ? desc : label.isEmpty() ? kind.name().toLowerCase() : label;
     }
 
     /** Changes the icon and label (for a button that is two things, like Wake and Sleep). */
@@ -84,7 +97,7 @@ final class BarButton extends View implements PressFeedback.OwnLook {
         if (k != kind || !l.equals(label)) {
             kind = k;
             label = l;
-            setContentDescription(l.isEmpty() ? k.name().toLowerCase() : l);
+            setContentDescription(describe());
             invalidate();
         }
     }
@@ -114,7 +127,7 @@ final class BarButton extends View implements PressFeedback.OwnLook {
         int b = Math.max(0, n);
         if (b != badge) {
             badge = b;
-            setContentDescription((label.isEmpty() ? kind.name().toLowerCase() : label) + (b > 0 ? ", " + b + " new" : ""));
+            setContentDescription(describe() + (b > 0 ? ", " + b + " new" : ""));
             invalidate();
         }
     }

@@ -201,13 +201,20 @@ final class Client {
         return new BufferedInputStream(s.getInputStream(), 4096);
     }
 
+    /** A reply's head (status line and header lines) is under 1 KB; a peer that never ends it is cut off here instead of holding a worker. */
+    private static final int HEAD_MAX = 16 * 1024;
+
     private static void readHead(Stream st) throws IOException {
         StringBuilder line = new StringBuilder();
         boolean first = true;
+        int total = 0;
         while (true) {
             int x = st.in.read();
             if (x < 0) {
                 throw new IOException("closed");
+            }
+            if (++total > HEAD_MAX) {
+                throw new IOException("reply head too big");
             }
             if (x == '\n') {
                 String l = line.toString().trim();

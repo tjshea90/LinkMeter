@@ -2,6 +2,7 @@ package com.tj.linkmeter;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -186,6 +187,45 @@ final class RemoteSms {
                 throw new IOException("that file is too big to open here");
             }
             return read(st.in, maxBytes);
+        }
+    }
+
+    /**
+     * Like {@link #part} (px 0), but straight into a file: a 16 KB buffer instead of the whole attachment in memory (up to 24 MB here
+     * would peak at over twice that on a 128 MB heap). Written to a temporary file in the same folder and renamed, so two opens of the
+     * same attachment never write into one file; a failed or too big download leaves nothing behind.
+     */
+    void partToFile(String id, File out, long max) throws IOException {
+        File tmp = File.createTempFile("dl", ".tmp", out.getParentFile());
+        boolean done = false;
+        try (Client.Stream st = link.get("/sms/part?id=" + enc(id), 0)) {
+            if (st.code != 200) {
+                throw problem(st.code, new String(read(st.in, 8192), StandardCharsets.UTF_8));
+            }
+            if (st.length > max) {
+                throw new IOException("that file is too big to open here");
+            }
+            long total = 0;
+            byte[] buf = new byte[16 * 1024];
+            try (java.io.FileOutputStream os = new java.io.FileOutputStream(tmp)) {
+                int n;
+                while ((n = st.in.read(buf)) > 0) {
+                    total += n;
+                    if (total > max) {
+                        throw new IOException("that file is too big to open here");
+                    }
+                    os.write(buf, 0, n);
+                }
+            }
+            if (!tmp.renameTo(out)) {
+                throw new IOException("could not save that file");
+            }
+            done = true;
+        } finally {
+            if (!done) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+            }
         }
     }
 

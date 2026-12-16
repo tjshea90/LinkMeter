@@ -29,7 +29,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -1378,14 +1377,19 @@ final class TextThread {
         Toast.makeText(act, "Opening " + p.name + "…", Toast.LENGTH_SHORT).show();
         Thread t = new Thread(() -> {
             try {
-                byte[] bytes = tab.remote().part(p.id, 0, 24 * 1024 * 1024);
                 File dir = new File(act.getCacheDir(), "texts-open");
                 dir.mkdirs();
                 String safe = p.name.replaceAll("[^A-Za-z0-9._-]", "_");
-                final File f = new File(dir, (safe.isEmpty() ? "attachment" : safe));
-                try (FileOutputStream os = new FileOutputStream(f)) {
-                    os.write(bytes);
+                if (safe.length() > 80) { // keeps the end, where the extension is
+                    safe = safe.substring(safe.length() - 80);
                 }
+                String pre = p.id.replaceAll("[^A-Za-z0-9._-]", "_");
+                if (pre.length() > 24) {
+                    pre = pre.substring(pre.length() - 24);
+                }
+                // the part's id in front: two attachments with one name no longer share a file; the extension stays at the end
+                final File f = new File(dir, pre + "_" + (safe.isEmpty() ? "attachment" : safe));
+                tab.remote().partToFile(p.id, f, 24L * 1024 * 1024);
                 final String mime = p.type.isEmpty() ? FileKind.mime(f.getName()) : p.type;
                 act.ui.post(() -> {
                     Intent i = new Intent(Intent.ACTION_VIEW);

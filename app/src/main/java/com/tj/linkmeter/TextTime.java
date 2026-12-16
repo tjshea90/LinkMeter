@@ -34,14 +34,28 @@ final class TextTime {
         return Math.floorDiv(ms + z.getOffset(ms), 86_400_000L);
     }
 
+    /** One calendar and a few formatters per thread, reused: building them is the dearest part of binding a row (SimpleDateFormat is not thread-safe, so none is shared). */
+    private static final ThreadLocal<Calendar> CAL = ThreadLocal.withInitial(() -> Calendar.getInstance(Locale.US));
+    private static final ThreadLocal<java.util.HashMap<String, SimpleDateFormat>> FORMATS = ThreadLocal.withInitial(java.util.HashMap::new);
+
     private static int year(long ms, TimeZone z) {
-        Calendar c = Calendar.getInstance(z, Locale.US);
+        Calendar c = CAL.get();
+        c.setTimeZone(z);
         c.setTimeInMillis(ms);
         return c.get(Calendar.YEAR);
     }
 
     private static String fmt(String pattern, long ms, Env e) {
-        SimpleDateFormat f = new SimpleDateFormat(pattern, e.locale);
+        java.util.HashMap<String, SimpleDateFormat> m = FORMATS.get();
+        String key = pattern + "|" + e.locale + "|" + e.zone.getID();
+        SimpleDateFormat f = m.get(key);
+        if (f == null) {
+            if (m.size() >= 12) {
+                m.clear();
+            }
+            f = new SimpleDateFormat(pattern, e.locale);
+            m.put(key, f);
+        }
         f.setTimeZone(e.zone);
         return f.format(new Date(ms));
     }

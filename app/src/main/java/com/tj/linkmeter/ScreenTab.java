@@ -280,8 +280,8 @@ final class ScreenTab extends Tab {
         leftCol.addView(new BarButton(act, Icons.Kind.RECENTS, "Apps", v -> sendKey(187)));
         leftCol.addView(new BarButton(act, Icons.Kind.HOME, "Home", v -> sendKey(3)));
         leftCol.addView(new BarButton(act, Icons.Kind.BACK, "Back", v -> sendKey(4)));
-        leftCol.addView(new BarButton(act, Icons.Kind.VOL_UP, "", v -> sendKey(24)));
-        leftCol.addView(new BarButton(act, Icons.Kind.VOL_DOWN, "", v -> sendKey(25)));
+        leftCol.addView(new BarButton(act, Icons.Kind.VOL_UP, "", v -> sendKey(24)).describe("Volume up"));
+        leftCol.addView(new BarButton(act, Icons.Kind.VOL_DOWN, "", v -> sendKey(25)).describe("Volume down"));
         hud = Ui.text(act, "", 9, Ui.DIM, false);
         hud.setGravity(Gravity.CENTER);
         FrameLayout leftBar = new FrameLayout(act);
@@ -305,13 +305,13 @@ final class ScreenTab extends Tab {
 
         rightTyping = new BarColumn(act, item);
         rightTyping.addView(new BarButton(act, Icons.Kind.CLOSE, "Done", v -> endTyping()));
-        rightTyping.addView(new BarButton(act, Icons.Kind.ENTER, "", v -> sendKey(66)));
-        rightTyping.addView(new BarButton(act, Icons.Kind.BACKSPACE, "", v -> sendKey(67)));
-        rightTyping.addView(new BarButton(act, Icons.Kind.TAB, "", v -> sendKey(61)));
-        rightTyping.addView(new BarButton(act, Icons.Kind.LEFT, "", v -> sendKey(21)));
-        rightTyping.addView(new BarButton(act, Icons.Kind.UP, "", v -> sendKey(19)));
-        rightTyping.addView(new BarButton(act, Icons.Kind.DOWN, "", v -> sendKey(20)));
-        rightTyping.addView(new BarButton(act, Icons.Kind.RIGHT, "", v -> sendKey(22)));
+        rightTyping.addView(new BarButton(act, Icons.Kind.ENTER, "", v -> sendKey(66)).describe("Enter"));
+        rightTyping.addView(new BarButton(act, Icons.Kind.BACKSPACE, "", v -> sendKey(67)).describe("Backspace"));
+        rightTyping.addView(new BarButton(act, Icons.Kind.TAB, "", v -> sendKey(61)).describe("Tab"));
+        rightTyping.addView(new BarButton(act, Icons.Kind.LEFT, "", v -> sendKey(21)).describe("Left"));
+        rightTyping.addView(new BarButton(act, Icons.Kind.UP, "", v -> sendKey(19)).describe("Up"));
+        rightTyping.addView(new BarButton(act, Icons.Kind.DOWN, "", v -> sendKey(20)).describe("Down"));
+        rightTyping.addView(new BarButton(act, Icons.Kind.RIGHT, "", v -> sendKey(22)).describe("Right"));
         rightBar = new FrameLayout(act);
         rightBar.setBackgroundColor(BAR_BG);
         rightBar.addView(rightNormal, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
