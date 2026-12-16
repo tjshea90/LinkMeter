@@ -217,6 +217,9 @@ final class RemoteSms {
                     os.write(buf, 0, n);
                 }
             }
+            if (st.length >= 0 && total != st.length) {
+                throw new IOException("the file was cut off, try again");
+            }
             if (!tmp.renameTo(out)) {
                 throw new IOException("could not save that file");
             }
