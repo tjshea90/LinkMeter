@@ -445,3 +445,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-16T08:15:27Z round 51: Texts on the tablet catch up after a failed fetch (FetchDue), list fetched after the first stamp answer
 - 2026-12-16T08:23:43Z round 51: texts that never showed on the tablet: list and conversation catch up after a failed fetch, with the pre-release review's fixes (R1-R5)
 - 2026-12-16T16:14:35Z round 52: full review; phone server refuses callers from outside local networks (PeerRules), HANDOFF trimmed to the newest rounds (older moved to the archive), CLAUDE.md duplicate rules removed, ClipShare send hardened; report docs/REVIEW_ROUND52.md
+- 2026-12-16T16:27:26Z round 52 closing: full review with the pre-release review's fixes (R2-R5): phone server refuses callers from outside local networks, shorter HANDOFF, CLAUDE.md release rules fixed, ClipShare send hardened

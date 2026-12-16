@@ -59,6 +59,16 @@ public final class PeerRulesTest {
         yes(PeerRules.local(mapped(127, 0, 0, 1)), "mapped loopback is local");
         yes(!PeerRules.local(mapped(8, 8, 8, 8)), "mapped 8.8.8.8 is outside");
         yes(!PeerRules.local(mapped(100, 64, 1, 1)), "mapped carrier space is outside");
+        // all ten leading bytes must be zero for the IPv4-in-IPv6 form (pre-release review R2): ::1:ffff:c0a8:2b05 is not 192.168.43.5
+        byte[] near = new byte[16];
+        near[9] = 1;
+        near[10] = (byte) 0xff;
+        near[11] = (byte) 0xff;
+        near[12] = (byte) 192;
+        near[13] = (byte) 168;
+        near[14] = 43;
+        near[15] = 5;
+        yes(!PeerRules.local(Inet6Address.getByAddress(null, near, -1)), "::1:ffff:c0a8:2b05 is not a mapped address");
         System.out.println(checks + " checks, " + failed + " failed");
         if (failed > 0) {
             System.exit(1);

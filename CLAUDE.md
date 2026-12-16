@@ -56,8 +56,7 @@ Rules for this project:
   - `claude/<name>` branches work like `ccr-*` ones since v0.2.220 (`build.yml` listens to `claude/**`): a push of a FINISHED checkpoint is built, tested,
     merged into `main` and released. Only `wip:`, `progress:` and `note:` saves carry `[skip ci]` and are never built; so a branch whose
     pushes are all of those has no run and no release (2026-12-08: that was mistaken for the branch name). End every task with a plain checkpoint.
-  - `NO_RELEASE=1 tools/checkpoint.sh "..."`: a finished step (tests and build first). Plain `tools/checkpoint.sh "..."`
-    only for the closing save of a track or task: it publishes a release.
+  - A `NO_RELEASE=1` save is still built, tested and merged into `main` when that is safe; it only publishes no release.
   - `[no-merge]` in a commit message keeps that commit off main.
   - After the last push, check the run (GitHub MCP `actions_list`, `list_workflow_jobs`) and that the release exists, then
     give the user the releases page: https://github.com/tjshea90/LinkMeter/releases

@@ -33,7 +33,7 @@ is present verbatim in the archive, and no line of the old archive was lost (onl
 binds `new InetSocketAddress(Cfg.PORT)` (every interface, IPv4 and IPv6) and handed every accepted socket to a worker with no look
 at who called. The tablet only ever comes from a local network (the hotspot, Wi-Fi Direct, tethering; the tablet code never uses
 IPv6). Over IPv6 a carrier can let internet callers reach a phone directly (not verified for Total Wireless). Such a caller could
-feed the request reader, take the 8 workers and the 4 "busy" answer threads (the tablet then gets 503s), or try its luck in the two
+feed the request reader, take the up to 16 workers and the 4 "busy" answer threads (the tablet then gets 503s), or try its luck in the two
 minutes when Pair is open. The relay (`FastRelayCore.allowed`) already refused non-local callers; the main server did not.
 **Built:** `PeerRules.local(InetAddress)` (pure, no Android): 10/8, 172.16/12, 192.168/16, 169.254/16, loopback, fe80::/10,
 fc00::/7 and the ::ffff: forms of the IPv4 ones are local; everything else (including 100.64/10, the carrier's shared space) is
@@ -61,6 +61,9 @@ lifetime rules, a real change for a small gain. Recommendation: only if the tabl
 - Item 7 of the 2026-12-13 audit is still open on purpose: the tablet sends its token to the gateway of whatever Wi-Fi it is on.
   With F1 the phone no longer listens to strangers, but the tablet side is a protocol change (pinning the phone by identity) that
   needs Tj's choice. Recommendation: leave it unless the tablet is used on other Wi-Fi networks.
+- If the phone is ever reached through a VPN such as Tailscale (100.64/10) or a network with non-private addresses, the phone now
+  closes that caller (pre-release review R1). Nothing in the app or its docs uses such a route today, so nothing was changed. If Tj
+  wants that, one line in `PeerRules` would allow it.
 - Translation sends the text to MyMemory or Google over HTTPS when Tj presses Translate (documented in the user guide). No change.
 
 ### Checked and sound (no change)

@@ -3,7 +3,7 @@
 The reference sections of the old `HANDOFF.md`: how the app is built, what was probed on the user's phone, the Screen tab's design and
 field test, how releases and the automatic merge work, safety, the sandbox, the protocol, the privileged layer, design decisions, risks
 and the list of files. Several sections are dated 2026-11-08 or 2026-11-09 and were written before the tracks of 2026-11-10: where one
-disagrees with `HANDOFF.md` (START HERE, DECISIONS TAKEN) or with the code, the newer one wins. Search with `grep -n`; do not read it whole.
+disagrees with `HANDOFF.md` (DECISIONS TAKEN; the old START HERE block is now in `docs/HANDOFF_ARCHIVE.md` section 0) or with the code, the newer one wins. Search with `grep -n`; do not read it whole.
 
 ## State (what is done and what is not)
 
