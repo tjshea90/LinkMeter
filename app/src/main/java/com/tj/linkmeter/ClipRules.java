@@ -130,13 +130,13 @@ final class ClipRules {
         if (text == null || text.isEmpty() || text.length() > MAX_CHARS) {
             return false;
         }
-        if (text.equals(lastShared)) {
-            return false; // it came from the phone, or went there already
-        }
         if (ts > 0) {
-            return ts > seenTs; // copied since LinkMeter last looked: news; older: the phone may have newer, so it is left alone
+            // copied since LinkMeter last looked: news, even the same text as before (pre-release R1: the phone may have had another
+            // copy since, unseen); older: left alone. What came from the phone is not sent back because its taking moved seenTs past it.
+            return ts > seenTs;
         }
-        return true; // no time to go by (never on Android 10, but a clip without a description): the text itself decides
+        // no time to go by (never on Android 10, but a clip without a description): the text itself decides
+        return !text.equals(lastShared);
     }
 
     /** A short look at the text for the message on the tablet: one line, 40 characters at most; a sensitive text is never shown. */

@@ -45,7 +45,7 @@ final class ClipShare {
             return;
         }
         fetching = true;
-        Call.runOverHotspot(act, "GET", "/screen/clip", 10000, (ok, text, json) -> {
+        Call.runOverHotspot(act, "GET", "/screen/clip", 16000, (ok, text, json) -> {
             fetching = false;
             if (ok && json != null) {
                 take(act, json, false);
@@ -62,6 +62,14 @@ final class ClipShare {
         String k = json.optString("k", "n");
         String t = json.optString("t", "");
         ClipRules.Clip pc = new ClipRules.Clip(k.isEmpty() ? ClipRules.KIND_NONE : k.charAt(0), t.isEmpty() ? null : t);
+        boolean secret = pc.kind == ClipRules.KIND_SECRET;
+        if (secret && !asked) {
+            // a copy the phone's app marked sensitive (a password manager, a one-time code): never brought over by itself (the phone
+            // sends only its kind for this fetch, pre-release R2)
+            Toast.makeText(act, "The phone copied hidden text (like a password). To paste it here, use Copy paste in the Run app's panel.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         if (!pc.hasText()) {
             if (asked) {
                 Toast.makeText(act, pc.kind == ClipRules.KIND_BIG ? "The phone's copy is too long to share (over 100,000 characters)."
@@ -71,13 +79,6 @@ final class ClipShare {
         }
         ClipboardManager cm = (ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm == null) {
-            return;
-        }
-        boolean secret = pc.kind == ClipRules.KIND_SECRET;
-        if (secret && !asked) {
-            // a copy the phone's app marked sensitive (a password manager, a one-time code): never brought over by itself
-            Toast.makeText(act, "The phone copied hidden text (like a password). To paste it here, use Copy paste in the Run app's panel.",
-                    Toast.LENGTH_LONG).show();
             return;
         }
         Read mine = read(cm);
@@ -121,6 +122,11 @@ final class ClipShare {
         }
         Read mine = read(cm);
         long seen = prefs.clipSeenTs();
+        long now = System.currentTimeMillis();
+        if (seen > now + 60_000) {
+            seen = now; // pre-release R4: the tablet's clock went back (no network time yet): a time from "the future" would block it
+            prefs.setClipSeenTs(seen);
+        }
         if (!ClipRules.shouldSend(mine.text, mine.ts, seen, lastShared)) {
             if (mine.ts > seen) {
                 prefs.setClipSeenTs(mine.ts); // looked at (the phone's own text, or too long): not again
@@ -153,7 +159,8 @@ final class ClipShare {
                     err = r.code == 404 ? "the phone's LinkMeter is older: update it first" : reason(r.body, r.code);
                 }
             } catch (IOException e) {
-                err = String.valueOf(e.getMessage());
+                // pre-release R9: a phone that refuses before reading the text (an older LinkMeter, or Screen control off) cuts the upload
+                err = e.getMessage() + " (the phone's LinkMeter may be older, or its Screen control is off)";
             }
             final String fe = err;
             act.ui.post(() -> {
@@ -205,7 +212,7 @@ final class ClipShare {
         new AlertDialog.Builder(themed).setTitle("Copy and paste")
                 .setItems(items, (d, which) -> {
                     if (which == 0) {
-                        Call.runOverHotspot(act, "GET", "/screen/clip?fresh=1", 10000, (ok, text, json) -> {
+                        Call.runOverHotspot(act, "GET", "/screen/clip?fresh=1", 16000, (ok, text, json) -> {
                             if (ok && json != null) {
                                 take(act, json, true);
                             } else {

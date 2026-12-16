@@ -98,8 +98,24 @@ final class PhoneClip {
         ensureWatch(h);
     }
 
-    static void unlisten(RemoteKeyboard.Listener l) {
+    /**
+     * The touch line is gone. When it was the last that listened, the helper stops reading the phone's clipboard after a change (pre-release
+     * R5: no Android "pasted" message and no text kept for nobody); it listens on, cheaply, and "c w" makes it read again.
+     */
+    static void unlisten(RemoteKeyboard.Listener l, Helper h) {
         LISTENERS.remove(l);
+        synchronized (LOCK) {
+            if (!LISTENERS.isEmpty() || !watching) {
+                return;
+            }
+            watching = false;
+            latest = null;
+        }
+        try {
+            h.write("c u");
+        } catch (IOException ignored) {
+            // the helper is going: its watch goes with it
+        }
     }
 
     /** Sends "c w" once per helper while a tablet listens (also after the helper was started again for a newer touch line). */

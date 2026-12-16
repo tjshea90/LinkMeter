@@ -823,11 +823,15 @@ final class Screen {
                     }
                     return;
                 }
-                ClipRules.Clip k = "1".equals(r.q("fresh")) ? null : PhoneClip.latest();
+                boolean fresh = "1".equals(r.q("fresh"));
+                ClipRules.Clip k = fresh ? null : PhoneClip.latest();
                 if (k == null) {
                     k = PhoneClip.read(Screen::helperLine, 4000);
                 }
-                Http.json(out, 200, "{\"ok\":true,\"k\":\"" + k.kind + "\",\"t\":" + org.json.JSONObject.quote(k.hasText() ? k.text : "") + "}");
+                // pre-release R2: a copy its app marked sensitive (a password, a code) leaves the phone only for the tablet's Copy paste
+                // button (fresh=1), never for the automatic fetch after a notice, which learns only its kind
+                boolean give = k.hasText() && (fresh || k.kind != ClipRules.KIND_SECRET);
+                Http.json(out, 200, "{\"ok\":true,\"k\":\"" + k.kind + "\",\"t\":" + org.json.JSONObject.quote(give ? k.text : "") + "}");
             } catch (IOException e) {
                 Http.err(out, 409, "The phone could not read its clipboard: " + e.getMessage());
             } finally {
@@ -935,7 +939,7 @@ final class Screen {
                     RemoteKeyboard.unlisten(kbLines);
                 }
                 if (clipOn) {
-                    PhoneClip.unlisten(kbLines);
+                    PhoneClip.unlisten(kbLines, Screen::helperLine);
                 }
                 kbLines.close();
             }

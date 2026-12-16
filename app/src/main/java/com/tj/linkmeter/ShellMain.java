@@ -436,6 +436,8 @@ public final class ShellMain {
                         }
                         if (op.equals("w")) {
                             said = clip.watch();
+                        } else if (op.equals("u")) {
+                            clip.unwatch();
                         } else if (op.equals("g")) {
                             said = clip.readLine();
                         } else if (op.equals("s") && p.length > 2) {

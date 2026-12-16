@@ -36,6 +36,8 @@ final class ShellClip {
     /** The text this helper put there itself (the tablet's), until the change it causes has been seen. Guarded by this. */
     private String lastSet;
     private volatile boolean watching;
+    /** A tablet listens (the last "c w" came after the last "c u"). Guarded by this. */
+    private boolean wanted;
     /** One read at a time after a change; a change during a read gives one more read, never a pile. */
     private final Object readLock = new Object();
     private boolean readQueued;
@@ -51,22 +53,38 @@ final class ShellClip {
         set = pick("setPrimaryClip");
         addListener = pick("addPrimaryClipChangedListener");
         if (get == null || set == null) {
-            throw new NoSuchMethodException("this phone's clipboard service has no usable getPrimaryClip/setPrimaryClip");
+            // pre-release R3: the shapes this phone has, so a failure can be told from the Copy paste button's message
+            StringBuilder sb = new StringBuilder("this phone's clipboard service has no usable getPrimaryClip/setPrimaryClip; it has:");
+            for (Method m : svc.getClass().getMethods()) {
+                if (m.getName().endsWith("PrimaryClip")) {
+                    sb.append(' ').append(m.getName()).append('(');
+                    for (Class<?> t : m.getParameterTypes()) {
+                        sb.append(t.getSimpleName()).append(',');
+                    }
+                    sb.append(')');
+                }
+            }
+            throw new NoSuchMethodException(sb.toString());
         }
     }
 
     /** The method with this name whose every argument this class can fill (see args); the one with the most arguments if several. */
     private Method pick(String name) {
         Method best = null;
+        Method loose = null;
         for (Method m : svc.getClass().getMethods()) {
-            if (!m.getName().equals(name) || args(m, null, null) == null) {
+            if (!m.getName().equals(name)) {
                 continue;
             }
-            if (best == null || m.getParameterTypes().length > best.getParameterTypes().length) {
-                best = m;
+            if (strict(m)) {
+                if (best == null || m.getParameterTypes().length > best.getParameterTypes().length) {
+                    best = m;
+                }
+            } else if (args(m, null, null) != null && (loose == null || m.getParameterTypes().length < loose.getParameterTypes().length)) {
+                loose = m; // pre-release R3: a maker's shape with a boolean or long more, only when there is no plain one
             }
         }
-        return best;
+        return best != null ? best : loose;
     }
 
     /**
@@ -74,6 +92,16 @@ final class ShellClip {
      * attribution tag or similar: null), the user (the first int), the device (any later int: 0, Android's default device, the one a
      * display made by LinkMeter belongs to). Null when a parameter is of any other type.
      */
+    /** Only the types AOSP's shapes have: the clip, the listener, String and int. */
+    private static boolean strict(Method m) {
+        for (Class<?> t : m.getParameterTypes()) {
+            if (t != ClipData.class && t != String.class && t != int.class && !t.getName().equals(LISTENER)) {
+                return false;
+            }
+        }
+        return args(m, null, null) != null;
+    }
+
     private static Object[] args(Method m, ClipData clip, Object listener) {
         Class<?>[] p = m.getParameterTypes();
         Object[] a = new Object[p.length];
@@ -90,6 +118,10 @@ final class ShellClip {
             } else if (p[i] == int.class) {
                 a[i] = Integer.valueOf(user ? 0 : android.os.Process.myUid() / 100000);
                 user = true;
+            } else if (p[i] == boolean.class) {
+                a[i] = Boolean.FALSE; // only in a maker's shape (pre-release R3), its meaning unknown: the plain choice
+            } else if (p[i] == long.class) {
+                a[i] = Long.valueOf(0);
             } else {
                 return null;
             }
@@ -161,6 +193,7 @@ final class ShellClip {
      * runs them), and the read is made on a thread of its own.
      */
     synchronized String watch() {
+        wanted = true;
         if (watching) {
             return null;
         }
@@ -198,7 +231,19 @@ final class ShellClip {
         }
     }
 
+    /** Pre-release R5: no tablet listens any more: changes are no longer read (the listener stays; "c w" wants them again). */
+    synchronized void unwatch() {
+        wanted = false;
+        lastSet = null;
+    }
+
     private void changed() {
+        synchronized (this) {
+            if (!wanted) {
+                lastSet = null; // the change of a set made by the button: seen, and nothing to tell
+                return;
+            }
+        }
         synchronized (readLock) {
             if (reading) {
                 readQueued = true;

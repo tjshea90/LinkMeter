@@ -441,3 +441,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-14T20:14:50Z Round 49: AI Hub audit fixes (hotspot button waits while Home is busy, Wi-Fi panel pause window, late hotspot callback, Control airplane wait, poll guard, token lock, log viewer skip, small idle-work cuts); review in docs/PRERELEASE_REVIEW_v0.2.312.md
 - 2026-12-16T02:10:59Z WORK IN PROGRESS (not finished, not built): round 50 wip: shared clipboard phone side + ClipRules + tablet ClipShare draft; next: wiring, tests, build
 - 2026-12-16T02:19:44Z round 50: shared copy and paste between phone and tablet (ShellClip, PhoneClip, /screen/clip, ClipShare, Run app Copy paste button, docs/CLIPBOARD.md, ClipRulesTest)
+- 2026-12-16T02:37:13Z round 50: shared copy and paste between phone and tablet, with the pre-release review's fixes (R1-R5, R8-R10)

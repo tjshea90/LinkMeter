@@ -95,7 +95,8 @@ public final class ClipRulesTest {
         yes(ClipRules.shouldSend("new", 2000, 1000, null), "a copy made since");
         yes(!ClipRules.shouldSend("old", 1000, 1000, null), "the copy already looked at");
         yes(!ClipRules.shouldSend("old", 500, 1000, null), "an older copy");
-        yes(!ClipRules.shouldSend("from phone", 3000, 1000, "from phone"), "never back to where it came from");
+        yes(!ClipRules.shouldSend("from phone", 1000, 1000, "from phone"), "never back to where it came from (its time was handled)");
+        yes(ClipRules.shouldSend("L", 3000, 1000, "L"), "the same text copied again later goes again (pre-release R1)");
         yes(!ClipRules.shouldSend(null, 3000, 1000, null), "nothing copied");
         yes(!ClipRules.shouldSend("", 3000, 1000, null), "empty");
         yes(ClipRules.shouldSend(repeat('a', ClipRules.MAX_CHARS), 3000, 1000, null), "at the limit");

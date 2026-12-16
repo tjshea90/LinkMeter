@@ -39,8 +39,9 @@ the focus while the tablet shows a phone app, so the phone side goes through the
 - Tablet (`ClipShare`): on `clip` it asks `GET /screen/clip` and puts the text on the tablet's clipboard unless it is there already. On
   window focus (Run app's dialog, and the Screen tab through `Tab.onFocus`) it reads its own clipboard and sends it when
   `ClipRules.shouldSend` says so: the copy's own time (`ClipDescription.getTimestamp`) is newer than the newest one already handled
-  (`ScreenPrefs.clipSeenTs`, a time only), and it is not the text that last went across (`lastShared`, in memory only). So a copy is sent
-  once, and what came from the phone never goes back.
+  (`ScreenPrefs.clipSeenTs`, a time only; taking the phone's copy moves it past the tablet's own set). Only when Android gives no time does
+  the text decide (not the text that last went across, `lastShared`, in memory only). So a copy is sent once, the same text copied again
+  later goes again, and what came from the phone never goes back.
 
 ## What stays private
 
@@ -48,13 +49,17 @@ The text goes only between the two devices over the hotspot link, like every oth
 never written to a log, the Probe, a file or a setting: the phone keeps the newest text in memory only (it is gone when the phone app's
 service or the helper stops), and the tablet keeps in memory only the last text it shared. The messages show a 40-character preview; a
 copy the phone's app marked sensitive (password managers, one-time codes) is shown as "hidden text" and is NEVER brought to the tablet by
-itself: only the Copy paste button brings it.
+itself: the automatic fetch gets only its kind (the phone leaves the text out unless the request is the button's `?fresh=1`), and only
+the Copy paste button brings it. A tablet copy has no such mark on Android 10, so the "Copied to the phone" message shows its first 40
+characters whatever it is.
 
 ## Limits (what Android does, not LinkMeter)
 
 - **Android's message on the phone.** Android 12 and newer may show "Shell pasted from your clipboard" (or Samsung's wording) once for
-  each new copy the helper reads, because the Shell package is not among those that skip it. It appears on the phone's screen, which the
-  tablet shows. Turning the automatic sharing off stops it (the button still works).
+  each new copy the helper reads, because the Shell package is not among those that skip it. It shows on the phone's own screen (in the
+  Screen tab you see it; for an app on LinkMeter's own display in Run app you may not). The helper reads only while a tablet listens:
+  once the last Run app or Screen tab connection closes it stops reading (`c u`). Turning the automatic sharing off counts from the next
+  connection (the button still works).
 - **A locked phone reads as empty.** Android gives nothing while the device is locked.
 - **Text only.** Pictures and files are not shared (the Files tab moves files).
 - **Tablet to phone needs the window to come back.** Android 10 lets the tablet read its clipboard only while LinkMeter has the focus,
