@@ -397,6 +397,7 @@ final class TextThread {
     void pause() {
         paused = true;
         act.ui.removeCallbacks(recheck);
+        act.ui.removeCallbacks(retry);
         if (input != null) {
             tab.local().setDraft(key, input.getText().toString());
         }
@@ -480,6 +481,7 @@ final class TextThread {
     void reload() {
         final long my = tab.session();
         final long gen = ++reloadGen;
+        final long covers = due.begin();
         final int size = pageSize();
         if (firstLoad && msgs.isEmpty() && temps.isEmpty()) {
             showStatus("Loading messages…", Ui.DIM); // a slow phone: say that something is happening
@@ -490,19 +492,66 @@ final class TextThread {
                 TextsCache cache = tab.cache();
                 act.ui.post(() -> {
                     // three requests can be on their way at once: a slow older answer must not undo a newer one ("Sent" back to "Sending…")
-                    if (my == tab.session() && !paused && gen > appliedGen) {
+                    boolean live = my == tab.session() && !paused;
+                    if (live && gen > appliedGen) {
                         appliedGen = gen;
                         apply(c, cache, gen);
                     }
+                    afterFetch(covers, live, my); // an older answer while a newer one is shown: the newer one covers more anyway
                 });
-            } catch (final IOException e) {
+            } catch (IOException | RuntimeException e) {
+                final IOException io = e instanceof IOException ? (IOException) e : new IOException("The phone's answer could not be read.", e);
                 act.ui.post(() -> {
                     if (my == tab.session() && !paused && gen > appliedGen) {
-                        showStatus(TextsTab.explain(e));
+                        showStatus(TextsTab.explain(io));
                     }
+                    afterFetch(covers, false, my);
                 });
             }
         });
+    }
+
+    /**
+     * Round 51: the phone says ONCE that something changed; when the fetch that followed failed (a read that timed out, a Wi-Fi drop)
+     * nothing asked again and the new text never appeared here. Now the conversation is asked again (3 s, doubling up to 30 s) until an
+     * answer started after the newest news is shown. See {@link FetchDue}.
+     */
+    private void afterFetch(long covers, boolean shown, long my) {
+        boolean behind = due.end(covers, shown);
+        act.ui.removeCallbacks(retry);
+        if (behind && !paused && my == tab.session() && tab.current() == this) {
+            act.ui.postDelayed(retry, due.retryMs());
+        }
+    }
+
+    private final FetchDue due = new FetchDue();
+    private final Runnable retry = new Runnable() {
+        @Override
+        public void run() {
+            if (!paused && tab.current() == TextThread.this && due.due()) {
+                reload();
+            }
+        }
+    };
+
+    /** The phone said something changed: this conversation is behind until an answer asked for after now is shown. */
+    void changed() {
+        due.stale();
+        if (!paused) {
+            reload();
+        }
+    }
+
+    /** Behind the phone's newest news (a fetch failed or is still on its way); safe from any thread. */
+    boolean behind() {
+        return due.behind();
+    }
+
+    /** A look from the list's watch: if an earlier fetch failed and none is on its way, ask again now. */
+    void retryIfDue() {
+        if (!paused && due.due()) {
+            reload();
+        }
     }
 
     private void apply(Sms.Convo c, TextsCache cache, long gen) {

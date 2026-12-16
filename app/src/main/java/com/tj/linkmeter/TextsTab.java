@@ -142,7 +142,8 @@ final class TextsTab extends Tab {
     private boolean wide;
     private boolean detailShown;
     private boolean messageMode;
-    private TextThread open;
+    /** Volatile: the polling thread looks whether it is behind (round 51). */
+    private volatile TextThread open;
     private String openKey = "";
     private boolean composing;
     private String forwardText;
@@ -521,6 +522,7 @@ final class TextsTab extends Tab {
         session++;
         pollGen++;
         act.ui.removeCallbacks(tick);
+        act.ui.removeCallbacks(listRetry);
         act.backHandler = null;
         act.setTabBarVisible(true);
         hideKeyboard();
@@ -717,7 +719,9 @@ final class TextsTab extends Tab {
                 messageMode = false;
                 arrange();
             }
-            loadThreads();
+            // round 51: the list is fetched after the first answer of the stamp (onNews), not beside it: a text that arrived between a
+            // list fetched first and the stamp asked second was in neither, and the tablet never heard of it until the next text came
+            listDue.stale();
             startPolling();
         }
     }
@@ -772,6 +776,7 @@ final class TextsTab extends Tab {
     private void loadThreads() {
         final long my = session;
         final long gen = ++listGen;
+        final long covers = listDue.begin();
         net.execute(() -> {
             List<Sms.Thread> l = null;
             IOException err = null;
@@ -783,11 +788,16 @@ final class TextsTab extends Tab {
                 }
             } catch (IOException e) {
                 err = e;
+            } catch (RuntimeException e) {
+                err = new IOException("The phone's answer could not be read.", e);
             }
             final List<Sms.Thread> fl = l;
             final IOException fe = err;
             post(() -> {
-                if (my != session || !shown) {
+                boolean live = my == session && shown;
+                // an older answer while a newer one is shown counts too: the newer one covers more anyway
+                afterList(covers, live && fl != null, live && !(fe instanceof RemoteSms.Off));
+                if (!live) {
                     return;
                 }
                 if (fl != null) {
@@ -809,6 +819,30 @@ final class TextsTab extends Tab {
                 }
             });
         });
+    }
+
+    /**
+     * Round 51 (Tj: a new text "never showed up at all"): the phone's stamp says ONCE that something changed. Before, when the list fetch
+     * that followed failed (a read that timed out on the slow link, a Wi-Fi drop), nothing asked again, and the next stamp answers
+     * ("nothing new") even cleared the error line: the list stayed old, quietly. Now the list is asked again (3 s, doubling up to 30 s)
+     * until an answer asked for after the newest news is shown ({@link FetchDue}).
+     */
+    private final FetchDue listDue = new FetchDue();
+    private final Runnable listRetry = new Runnable() {
+        @Override
+        public void run() {
+            if (shown && !locked && !messageMode && listDue.due()) {
+                loadThreads();
+            }
+        }
+    };
+
+    private void afterList(long covers, boolean shownNow, boolean mayRetry) {
+        boolean behind = listDue.end(covers, shownNow);
+        act.ui.removeCallbacks(listRetry);
+        if (behind && mayRetry && shown) {
+            act.ui.postDelayed(listRetry, listDue.retryMs());
+        }
     }
 
     private void setProblem(String text) {
@@ -839,7 +873,9 @@ final class TextsTab extends Tab {
                     since = now;
                     backoff = 2000;
                     failures = 0;
-                    if (changed || !problem.isEmpty()) {
+                    // a list or conversation still behind an earlier change (its fetch failed) is asked again too
+                    TextThread o = open;
+                    if (changed || !problem.isEmpty() || listDue.due() || (o != null && o.behind())) {
                         post(() -> {
                             if (gen == pollGen) {
                                 onNews(first, changed);
@@ -893,11 +929,20 @@ final class TextsTab extends Tab {
             }
         }
         if (!changed || first) {
-            return; // the first answer is the starting point: the list was asked for already
+            // the first answer is the starting point: the list is fetched now, after it (see applyState); a list or conversation whose
+            // last fetch failed is asked again
+            if (listDue.due()) {
+                loadThreads();
+            }
+            if (open != null) {
+                open.retryIfDue();
+            }
+            return;
         }
+        listDue.stale();
         loadThreads();
         if (open != null) {
-            open.reload();
+            open.changed();
         }
         if (searching && query.length() >= 2) {
             searchPhone(query);

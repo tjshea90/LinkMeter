@@ -442,3 +442,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-16T02:10:59Z WORK IN PROGRESS (not finished, not built): round 50 wip: shared clipboard phone side + ClipRules + tablet ClipShare draft; next: wiring, tests, build
 - 2026-12-16T02:19:44Z round 50: shared copy and paste between phone and tablet (ShellClip, PhoneClip, /screen/clip, ClipShare, Run app Copy paste button, docs/CLIPBOARD.md, ClipRulesTest)
 - 2026-12-16T02:37:13Z round 50: shared copy and paste between phone and tablet, with the pre-release review's fixes (R1-R5, R8-R10)
+- 2026-12-16T08:15:27Z round 51: Texts on the tablet catch up after a failed fetch (FetchDue), list fetched after the first stamp answer
