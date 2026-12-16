@@ -401,6 +401,7 @@ public final class ShellMain {
         props[0].id = 0;
         props[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
         MotionEvent.PointerCoords[] coords = {new MotionEvent.PointerCoords()};
+        ShellClip clip = null; // made at the first "c" line: a touch line that never shares the clipboard never touches it
         String line;
         while ((line = r.readLine()) != null) {
             String[] p = line.trim().split(" ");
@@ -424,6 +425,31 @@ public final class ShellMain {
                     inj.invoke(im, key(now, KeyEvent.ACTION_UP, code), 0);
                 } else if (p[0].equals("t")) {
                     typeText(im, inj, p[1]);
+                } else if (p[0].equals("c")) {
+                    // round 50, the shared clipboard (ShellClip, docs/CLIPBOARD.md): "c w" watch it, "c g" read it, "c s B64" set it.
+                    // Only the phone app writes these (the tablet's touch line can send only "c 1", which the phone app answers itself).
+                    String op = p.length > 1 ? p[1] : "";
+                    String said = null;
+                    try {
+                        if (clip == null) {
+                            clip = new ShellClip();
+                        }
+                        if (op.equals("w")) {
+                            said = clip.watch();
+                        } else if (op.equals("g")) {
+                            said = clip.readLine();
+                        } else if (op.equals("s") && p.length > 2) {
+                            said = clip.setLine(p[2]);
+                        }
+                    } catch (Throwable t) {
+                        // its own answer, never a plain ERR line (those count as refused touches): the phone app is waiting for this one
+                        String why = String.valueOf(unwrap(t)).replace('\n', ' ');
+                        said = (op.equals("s") ? "CLIPSET ERR " : op.equals("g") ? "CLIPGET ERR " : "CLIPWATCH ERR ") + why;
+                    }
+                    if (said != null) {
+                        System.out.println(said);
+                        System.out.flush();
+                    }
                 } else {
                     int action = p[0].equals("d") ? MotionEvent.ACTION_DOWN
                             : (p[0].equals("m") ? MotionEvent.ACTION_MOVE : MotionEvent.ACTION_UP);

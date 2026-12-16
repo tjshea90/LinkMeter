@@ -104,6 +104,7 @@ final class Api {
             case "/screen/vstat":
             case "/screen/video":
             case "/screen/ctl":
+            case "/screen/clip":
             case "/screen/profile":
             case "/screen/tap":
             case "/screen/swipe":

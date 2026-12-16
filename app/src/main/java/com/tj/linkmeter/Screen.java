@@ -194,6 +194,9 @@ final class Screen {
                         OPEN.decrementAndGet();
                     }
                     break;
+                case "/screen/clip": // round 50: the shared clipboard (GET reads the phone's, POST puts the tablet's text there)
+                    clip(c, r, out);
+                    break;
                 case "/screen/ctl":
                     OPEN.incrementAndGet();
                     StreamGuard.open(r.sock);
@@ -675,7 +678,7 @@ final class Screen {
      * tells it on this connection when the app wants the keyboard, lets it go, and where the cursor is; an older tablet never asks).
      */
     private static final Pattern CTL = Pattern.compile(
-            "^(?:[dmu] \\d{1,5} \\d{1,5}|k \\d{1,3}|k 66 s|p|i 1|t [0-9a-f]{4,800})$"); // "k 66 s": a new line (Shift+Enter, round 39)
+            "^(?:[dmu] \\d{1,5} \\d{1,5}|k \\d{1,3}|k 66 s|p|i 1|c 1|t [0-9a-f]{4,800})$"); // "k 66 s": a new line (Shift+Enter, round 39); "c 1": the clipboard notices (round 50)
 
     private static synchronized boolean injectorReady(Context c) {
         try {
@@ -701,6 +704,8 @@ final class Screen {
                             first[0] = line;
                         } else if (first[0] == null && noise.length() < 300) {
                             noise.append(line).append(' '); // stray output before the verdict
+                        } else if (first[0] != null && PhoneClip.fromHelper(line)) {
+                            // round 50: the shared clipboard's own lines (never counted, never logged: they can hold the copied text)
                         } else if (first[0] != null && line.startsWith("ERR")) {
                             // a touch or key Android refused or that failed (round 35): counted for the Probe, it used to vanish here
                             injectFailures++;
@@ -725,6 +730,8 @@ final class Screen {
                 injector = p;
                 injectorIn = p.getOutputStream();
                 injectorDisplay = 0;
+                PhoneClip.helperChanged(); // a new helper: it watches nothing yet (an open touch line that asked has it sent "c w" again)
+                PhoneClip.ensureWatch(Screen::helperLine);
                 return true;
             }
             injectorErr = first[0] == null ? "no answer in 10 seconds" : first[0];
@@ -772,6 +779,60 @@ final class Screen {
                 injector = null;
                 injectorIn = null;
             }
+            PhoneClip.helperChanged(); // the copied text it read goes with it
+        }
+    }
+
+    /** Round 50: one line to the touch helper that is not a touch (the clipboard's "c" lines): no display change before it. */
+    private static synchronized void helperLine(String line) throws IOException {
+        if (injectorIn == null) {
+            throw new IOException("the touch helper has stopped");
+        }
+        injectorIn.write((line + "\n").getBytes(StandardCharsets.US_ASCII));
+        injectorIn.flush();
+    }
+
+    /** Round 50: one clipboard request at a time (each waits for the helper's own answer). */
+    private static final Object CLIP_REQ = new Object();
+
+    /**
+     * Round 50, the shared clipboard (docs/CLIPBOARD.md). GET: what is on the phone's clipboard ({"k":kind,"t":text}); the newest text
+     * the helper saw after a change, or with ?fresh=1 (or when it has seen none) a read now. POST: the body (UTF-8 text) goes on the phone's
+     * clipboard. Both go through the touch helper (the shell user may read the clipboard whatever app has the focus); when no touch line
+     * keeps it running, it is started for this request and stopped after.
+     */
+    private static void clip(Context c, Http.Req r, OutputStream out) throws IOException {
+        boolean post = "POST".equals(r.method);
+        String text = post ? body(r, ClipRules.MAX_BYTES) : null;
+        if (post && (text.isEmpty() || text.length() > ClipRules.MAX_CHARS)) {
+            Http.err(out, 400, text.isEmpty() ? "There is no text to put on the phone's clipboard." : "That text is too long to share.");
+            return;
+        }
+        synchronized (CLIP_REQ) {
+            if (!ctlOpen(c)) {
+                Http.err(out, 409, "The phone's helper did not start: " + injectorErr);
+                return;
+            }
+            try {
+                if (post) {
+                    String why = PhoneClip.set(Screen::helperLine, text, 4000);
+                    if (why.isEmpty()) {
+                        ok(out, "On the phone's clipboard.");
+                    } else {
+                        Http.err(out, 409, "The phone did not take it: " + why);
+                    }
+                    return;
+                }
+                ClipRules.Clip k = "1".equals(r.q("fresh")) ? null : PhoneClip.latest();
+                if (k == null) {
+                    k = PhoneClip.read(Screen::helperLine, 4000);
+                }
+                Http.json(out, 200, "{\"ok\":true,\"k\":\"" + k.kind + "\",\"t\":" + org.json.JSONObject.quote(k.hasText() ? k.text : "") + "}");
+            } catch (IOException e) {
+                Http.err(out, 409, "The phone could not read its clipboard: " + e.getMessage());
+            } finally {
+                ctlClose();
+            }
         }
     }
 
@@ -784,7 +845,9 @@ final class Screen {
         // ?app=1: this connection belongs to an app shown on the tablet. Its lines go to the app's display, and are dropped while that
         // display is not there (a touch must never land on the phone's own screen by accident); any other connection never goes to it.
         final boolean appCtl = "1".equals(r.q("app"));
-        KeyboardLines kbLines = null; // set when the tablet asks for the keyboard lines ("i 1")
+        KeyboardLines kbLines = null; // set when the tablet asks for the keyboard lines ("i 1") or the clipboard notices ("c 1")
+        boolean kbOn = false;
+        boolean clipOn = false;
         boolean down = false; // a finger is held down (no "up" seen yet)
         int lx = 0;
         int ly = 0;
@@ -793,7 +856,8 @@ final class Screen {
             r.sock.setSoTimeout(3 * 60 * 1000);
             // Round 39: what this touch line understands, so a newer tablet never sends a line an older phone would drop (and an older
             // tablet, which reads no such header, keeps working as before). se = Shift+Enter ("k 66 s"), launch = /screen/launch.
-            Http.headOpen(out, "text/plain", "X-Caps: se,launch\r\n");
+            // round 50: clip = the shared clipboard ("c 1", the "clip" notices and /screen/clip)
+            Http.headOpen(out, "text/plain", "X-Caps: se,launch,clip\r\n");
             out.flush();
             BufferedReader br = new BufferedReader(new InputStreamReader(r.body, StandardCharsets.US_ASCII));
             String line;
@@ -808,9 +872,23 @@ final class Screen {
                     continue;
                 }
                 if (ch == 'i') {
-                    if (appCtl && kbLines == null) {
-                        kbLines = new KeyboardLines(out);
+                    if (appCtl && !kbOn) {
+                        if (kbLines == null) {
+                            kbLines = new KeyboardLines(out);
+                        }
+                        kbOn = true;
                         RemoteKeyboard.listen(kbLines);
+                    }
+                    continue;
+                }
+                if (ch == 'c') {
+                    // round 50: this tablet wants to hear when the phone's clipboard changes (any touch line: Run app and the Screen tab)
+                    if (!clipOn) {
+                        if (kbLines == null) {
+                            kbLines = new KeyboardLines(out);
+                        }
+                        clipOn = true;
+                        PhoneClip.listen(kbLines, Screen::helperLine);
                     }
                     continue;
                 }
@@ -853,7 +931,12 @@ final class Screen {
             }
         } finally {
             if (kbLines != null) {
-                RemoteKeyboard.unlisten(kbLines);
+                if (kbOn) {
+                    RemoteKeyboard.unlisten(kbLines);
+                }
+                if (clipOn) {
+                    PhoneClip.unlisten(kbLines);
+                }
                 kbLines.close();
             }
             int target = appCtl ? APP_DISPLAY.get() : 0;

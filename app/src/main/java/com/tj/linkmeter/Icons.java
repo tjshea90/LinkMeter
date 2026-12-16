@@ -24,7 +24,9 @@ final class Icons {
         // a conversation's "jump to the newest message" button, and the smiling face of the reactions
         CHEVRON_DOWN, SMILE,
         // the Calls screens: the handset, the hang-up, the dial pad, recents, a person, the headset and the arrows of the call list
-        HANDSET, HANGUP, KEYPAD, CLOCK, PERSON, HEADSET, ARROW_OUT, ARROW_IN, MIC, MIC_OFF
+        HANDSET, HANGUP, KEYPAD, CLOCK, PERSON, HEADSET, ARROW_OUT, ARROW_IN, MIC, MIC_OFF,
+        // the Run app's Clipboard button (round 50): a clipboard with its clip and two lines of text
+        CLIPBOARD
     }
 
     /** The drawing operations the icons need. Angles are degrees, clockwise from 3 o'clock. */
@@ -261,6 +263,13 @@ final class Icons {
                 break;
             case PAPERCLIP:
                 p.poly(paperclip(cx, cy, r), false, false);
+                break;
+            case CLIPBOARD:
+                p.rrect(cx - 0.68f * r, cy - 0.72f * r, cx + 0.68f * r, cy + 0.9f * r, 0.14f * r);
+                p.rrect(cx - 0.32f * r, cy - 0.92f * r, cx + 0.32f * r, cy - 0.56f * r, 0.08f * r);
+                p.line(cx - 0.38f * r, cy - 0.12f * r, cx + 0.38f * r, cy - 0.12f * r);
+                p.line(cx - 0.38f * r, cy + 0.26f * r, cx + 0.38f * r, cy + 0.26f * r);
+                p.line(cx - 0.38f * r, cy + 0.6f * r, cx + 0.1f * r, cy + 0.6f * r);
                 break;
             case HOUSE:
                 p.poly(pts(cx, cy, r, -0.9f, -0.05f, 0f, -0.82f, 0.9f, -0.05f), false, false);

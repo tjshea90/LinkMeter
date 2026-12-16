@@ -439,3 +439,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-14T20:08:39Z WORK IN PROGRESS (not finished, not built): round 49 audit fixes 1-5, 7, 8 and extras 9-11 written; build and offline tests pass; previews and review still open
 - 2026-12-14T20:14:44Z WORK IN PROGRESS (not finished, not built): round 49: review L1 fix, review file, handoff
 - 2026-12-14T20:14:50Z Round 49: AI Hub audit fixes (hotspot button waits while Home is busy, Wi-Fi panel pause window, late hotspot callback, Control airplane wait, poll guard, token lock, log viewer skip, small idle-work cuts); review in docs/PRERELEASE_REVIEW_v0.2.312.md
+- 2026-12-16T02:10:59Z WORK IN PROGRESS (not finished, not built): round 50 wip: shared clipboard phone side + ClipRules + tablet ClipShare draft; next: wiring, tests, build

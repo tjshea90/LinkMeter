@@ -191,6 +191,32 @@ final class ScreenPrefs {
         Cfg.setBool(c, "appSound", v);
     }
 
+    /**
+     * Round 50 (Tj: "share copy and paste between phone and tablet"): what is copied on the phone while Run app or the Screen tab shows
+     * it goes on the tablet's clipboard at once, and what was copied on the tablet goes to the phone's when you come back to Run app or
+     * the Screen tab. On by default; the Clipboard button of Run app does the same by hand either way.
+     */
+    boolean clipShare() {
+        return Cfg.getBool(c, "clipShare", true);
+    }
+
+    void setClipShare(boolean v) {
+        Cfg.setBool(c, "clipShare", v);
+    }
+
+    /** Round 50: the time (ClipDescription.getTimestamp) of the newest tablet copy already handled. Only a time, never the text. */
+    long clipSeenTs() {
+        try {
+            return Long.parseLong(Cfg.getStr(c, "clipSeenTs", "0"));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    void setClipSeenTs(long ts) {
+        Cfg.setStr(c, "clipSeenTs", Long.toString(ts));
+    }
+
     /** Round 47: the Run app's numbers (fps, rates, Wi-Fi, the phone's side) shown on the picture. Off by default; remembered. */
     boolean runStats() {
         return Cfg.getBool(c, "runStats", false);
