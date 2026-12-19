@@ -197,11 +197,13 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
             dismissed = false;
         }
         tablet = TabletHeadset.of(ctx); // listened to only while the card is up (show/hide)
-        lit = interactive(ctx); // round 55 (T1): a service that starts with the screen off (after a restart) does not listen until it comes on
         try {
             IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
             f.addAction(Intent.ACTION_SCREEN_OFF);
             ctx.registerReceiver(screenOn, f);
+            // round 55 (T1): a service that starts with the screen off (after a restart) does not listen until it comes on. Read AFTER the
+            // receiver is in place (review R5): a screen that comes on in between is then still heard.
+            lit = interactive(ctx);
         } catch (RuntimeException ignored) {
             // the screen-on nudge is a convenience (and without it the floating phone simply listens as before round 55)
             lit = true;

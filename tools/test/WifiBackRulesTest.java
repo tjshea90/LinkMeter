@@ -31,6 +31,7 @@ public final class WifiBackRulesTest {
     public static void main(String[] args) {
         table();
         homeNights();
+        kicks();
         System.out.println(checks + " checks, " + fails + " failed");
         System.exit(fails == 0 ? 0 : 1);
     }
@@ -238,5 +239,34 @@ public final class WifiBackRulesTest {
         // waiting at the Bluetooth pace (the phone being back, Home asks at its usual pace again): cheap, the hotspot is up
         yes(newD.hotspotLooks <= oldD.hotspotLooks + 3 * joins.length, "and at most three more looks over the hotspot per join ("
                 + newD.hotspotLooks + " vs " + oldD.hotspotLooks + ")");
+    }
+    /** Review R4: a nudge is never lost, and gives the next two failures a short wait. */
+    private static void kicks() {
+        WifiBackRules.Kick k = new WifiBackRules.Kick();
+        eq(120000L, k.waitAfterFailure(0, 120000L), "no nudge: the loop's own back-off");
+        yes(k.mayWait(0), "no nudge since: the loop may wait");
+        // a nudge comes while a request is on its way (the listener raises the counter, nobody is waiting to be woken)
+        eq(2000L, k.waitAfterFailure(1, 120000L), "the failure after a nudge waits two seconds, not two minutes");
+        eq(2000L, k.waitAfterFailure(1, 120000L), "...and the next one too (the link may still be settling)");
+        eq(120000L, k.waitAfterFailure(1, 120000L), "then the back-off comes back: a network that is not the phone's costs two quick looks");
+        yes(!k.mayWait(2), "a nudge between the look and the wait: the loop does not wait at all");
+        eq(500L, k.waitAfterFailure(2, 500L), "a back-off shorter than the quick wait stays as it is");
+        k.heard(3);
+        eq(30000L, k.waitAfterFailure(3, 30000L), "the phone answered: nudges until then are spent");
+        yes(k.mayWait(3), "...and the loop may wait again");
+        // a day of hotspot restarts: every restart gives quick looks, and the waits never exceed the loop's own
+        WifiBackRules.Kick d = new WifiBackRules.Kick();
+        int kick = 0;
+        boolean ok = true;
+        for (int i = 0; i < 1000; i++) {
+            if (i % 37 == 0) {
+                kick++;
+                long w1 = d.waitAfterFailure(kick, 120000L);
+                long w2 = d.waitAfterFailure(kick, 120000L);
+                ok &= w1 == 2000L && w2 == 2000L;
+            }
+            ok &= d.waitAfterFailure(kick, 120000L) == 120000L;
+        }
+        yes(ok, "1000 failures with a nudge every 37: two quick waits after each nudge, the full back-off otherwise");
     }
 }

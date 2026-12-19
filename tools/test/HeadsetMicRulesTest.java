@@ -30,6 +30,7 @@ public final class HeadsetMicRulesTest {
     public static void main(String[] args) {
         table();
         nights();
+        balance();
         System.out.println(checks + " checks, " + fails + " failed");
         System.exit(fails == 0 ? 0 : 1);
     }
@@ -211,5 +212,42 @@ public final class HeadsetMicRulesTest {
         yes(!t.sco && t.resting && t.asks == 0, "a headset that connects while the tablet rests does not bring the call mode back");
         t.screenOnAt(30 * MIN);
         yes(t.sco && t.asks == 1, "...the screen coming on does");
+    }
+    /** Review R1: whatever order the events come in, starts minus stops never goes above one, and a release always brings it to zero. */
+    private static void balance() {
+        eq(HeadsetMicRules.SKIP_START, HeadsetMicRules.stopsBeforeStart(1, true), "the call mode is up from our start: no second start");
+        eq(1, HeadsetMicRules.stopsBeforeStart(1, false), "our start got nothing yet: stop it before starting again");
+        eq(0, HeadsetMicRules.stopsBeforeStart(0, false), "nothing outstanding: just start");
+        eq(0, HeadsetMicRules.stopsBeforeStart(0, true), "connected by someone else, nothing of ours outstanding: start (one)");
+        eq(1, HeadsetMicRules.stopsOnRelease(0), "a release always sends one stop");
+        eq(3, HeadsetMicRules.stopsOnRelease(3), "a release sends a stop for every outstanding start");
+        java.util.Random r = new java.util.Random(55);
+        for (int run = 0; run < 2000; run++) {
+            int count = 0; // Android 10's per-app count
+            boolean connected = false;
+            boolean ok = true;
+            for (int step = 0; step < 60; step++) {
+                int e = r.nextInt(4);
+                if (e == 0 || e == 1) { // engage (ACL connected, profile up, retry, screen on)
+                    int stops = HeadsetMicRules.stopsBeforeStart(count, connected);
+                    if (stops != HeadsetMicRules.SKIP_START) {
+                        count = Math.max(0, count - stops);
+                        count++;
+                    }
+                } else if (e == 2) { // Android announces a state
+                    connected = r.nextBoolean() && count > 0;
+                } else { // release (rest, switch off)
+                    count = Math.max(0, count - HeadsetMicRules.stopsOnRelease(count));
+                    connected = false;
+                    ok &= count == 0;
+                }
+                ok &= count <= 1;
+            }
+            if (!ok) {
+                yes(false, "run " + run + ": the start count went above one or a release left it above zero");
+                return;
+            }
+        }
+        yes(true, "2000 random event orders: never more than one start outstanding, every release ends at zero");
     }
 }

@@ -572,8 +572,11 @@ final class TextsTab extends Tab {
     /** Round 55 (T4): failed looks in a row of the watch (0 while it hears the phone). */
     private volatile int watchFailures;
     /** Round 55 (T4, {@link WifiBackRules}): the tablet joined a Wi-Fi network (the phone's hotspot may be back): a watch waiting after failures asks now. */
+    /** Review R4: nudges so far (see {@link WifiBackRules.Kick}). */
+    private volatile int watchKicks;
     private final WifiBack.Listener watchWifiBack = () -> {
         if (WifiBackRules.endsBackoff(watchFailures)) {
+            watchKicks++; // main thread only
             synchronized (watchPause) {
                 watchPause.notifyAll();
             }
@@ -588,6 +591,7 @@ final class TextsTab extends Tab {
         boolean v2Phone = false;
         boolean checked = false;
         long backoff = WATCH_RETRY_MS;
+        WifiBackRules.Kick kick = new WifiBackRules.Kick(); // review R4
         while (gen == watchGen) {
             try {
                 RemoteSms r = remote();
@@ -620,6 +624,7 @@ final class TextsTab extends Tab {
                 }
                 backoff = WATCH_RETRY_MS;
                 watchFailures = 0;
+                kick.heard(watchKicks);
                 if (!v2Phone) {
                     Thread.sleep(30_000); // an older phone cannot hold the request: a look now and then is enough for a number
                 } else if (!changed) {
@@ -634,10 +639,11 @@ final class TextsTab extends Tab {
                 return;
             } catch (IOException | RuntimeException e) { // round 51 review R5: an odd answer must not end the watch for good
                 watchFailures++;
+                long wait = kick.waitAfterFailure(watchKicks, backoff); // review R4: after the Wi-Fi news, two short waits
                 try {
                     synchronized (watchPause) {
-                        if (gen == watchGen) {
-                            watchPause.wait(backoff); // round 55 (T4): ended early when the tablet joins a Wi-Fi network, or the watch ends
+                        if (gen == watchGen && kick.mayWait(watchKicks)) {
+                            watchPause.wait(wait); // round 55 (T4): ended early when the tablet joins a Wi-Fi network, or the watch ends
                         }
                     }
                 } catch (InterruptedException ie) {

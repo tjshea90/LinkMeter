@@ -69,6 +69,13 @@ public final class HeadsetMicService extends Service {
     private final Handler h = new Handler(Looper.getMainLooper());
     private AudioManager am;
     private int tries;
+    /**
+     * Pre-release review R1 (round 55): Android 10 counts our {@code startBluetoothSco()} calls and keeps the call mode until each has its stop
+     * ({@link HeadsetMicRules#stopsBeforeStart}). Starts not yet stopped (at most one), and whether Android last said the call mode is up.
+     * Main thread only.
+     */
+    private int scoStarts;
+    private boolean scoConnected;
     /** Round 55 (T2): the call mode was let go because the tablet's screen is off ({@link HeadsetMicRules}); main thread only. */
     private boolean resting;
     private AlarmManager alarms;
@@ -99,6 +106,14 @@ public final class HeadsetMicService extends Service {
             if (Intent.ACTION_SCREEN_ON.equals(a)) {
                 screenOn();
                 return;
+            }
+            if (AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED.equals(a)) {
+                int st = i.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, -1);
+                if (st == AudioManager.SCO_AUDIO_STATE_CONNECTED) {
+                    scoConnected = true;
+                } else if (st == AudioManager.SCO_AUDIO_STATE_DISCONNECTED) {
+                    scoConnected = false;
+                }
             }
             if (!HeadsetMicRules.headsetEventCounts(resting)) {
                 return; // round 55 (T2): resting; the call mode that just dropped is the rest itself, and a headset coming in waits for the screen
@@ -216,8 +231,19 @@ public final class HeadsetMicService extends Service {
                 status = "this tablet does not allow the headset's call mode outside a call";
                 return;
             }
+            int stops = HeadsetMicRules.stopsBeforeStart(scoStarts, scoConnected);
+            if (stops == HeadsetMicRules.SKIP_START) {
+                am.setBluetoothScoOn(true);
+                status = "on: the headset mic is the tablet's mic";
+                return; // review R1: the call mode is up from our own start; a second start would need a second stop on Android 10
+            }
+            for (int k = 0; k < stops; k++) {
+                am.stopBluetoothSco(); // review R1: our earlier start got nothing; balance it before asking again
+            }
+            scoStarts = 0;
             am.setBluetoothScoOn(true);
             am.startBluetoothSco();
+            scoStarts = 1;
             status = "asking the headset…";
             h.removeCallbacks(scoCheck);
             h.postDelayed(scoCheck, 6000);
@@ -342,7 +368,12 @@ public final class HeadsetMicService extends Service {
             if (Build.VERSION.SDK_INT >= 31) {
                 am.clearCommunicationDevice();
             } else {
-                am.stopBluetoothSco();
+                int stops = HeadsetMicRules.stopsOnRelease(scoStarts);
+                scoStarts = 0;
+                scoConnected = false;
+                for (int k = 0; k < stops; k++) {
+                    am.stopBluetoothSco(); // review R1: one stop for every start, or Android 10 keeps the call mode up
+                }
                 am.setBluetoothScoOn(false);
             }
         } catch (RuntimeException ignored) {

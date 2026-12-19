@@ -396,8 +396,11 @@ final class MiniTexts {
     /** Round 55 (T4): failed looks in a row of the watch (0 while it hears the phone). */
     private volatile int failuresNow;
     /** Round 55 (T4, {@link WifiBackRules}): the tablet joined a Wi-Fi network (the phone's hotspot may be back): a watch waiting after failures asks now. */
+    /** Review R4: nudges so far (see {@link WifiBackRules.Kick}). */
+    private volatile int kicks;
     private final WifiBack.Listener wifiBack = () -> {
         if (WifiBackRules.endsBackoff(failuresNow)) {
+            kicks++; // main thread only
             synchronized (pause) {
                 pause.notifyAll();
             }
@@ -416,6 +419,7 @@ final class MiniTexts {
         boolean v2 = false;
         boolean checked = false;
         long backoff = 5_000;
+        WifiBackRules.Kick kick = new WifiBackRules.Kick(); // review R4
         while (watching && my == watchGen) {
             try {
                 RemoteSms r = TextsTab.remoteFor(ctx);
@@ -444,6 +448,7 @@ final class MiniTexts {
                 since = now;
                 backoff = 5_000;
                 failuresNow = 0;
+                kick.heard(kicks);
                 if (news) {
                     ui.post(() -> {
                         if (my == watchGen) {
@@ -457,10 +462,11 @@ final class MiniTexts {
                 Thread.sleep(v2 ? (news ? 0 : 150) : 15_000);
             } catch (IOException e) {
                 failuresNow++;
+                long wait = kick.waitAfterFailure(kicks, backoff); // review R4: after the Wi-Fi news, two short waits
                 try {
                     synchronized (pause) {
-                        if (watching && my == watchGen) {
-                            pause.wait(backoff); // round 55 (T4): ended early when the tablet joins a Wi-Fi network, or the card stops listening
+                        if (watching && my == watchGen && kick.mayWait(kicks)) {
+                            pause.wait(wait); // round 55 (T4): ended early when the tablet joins a Wi-Fi network, or the card stops listening
                         }
                     }
                 } catch (InterruptedException ie) {

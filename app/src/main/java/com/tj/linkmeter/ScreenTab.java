@@ -1380,6 +1380,11 @@ final class ScreenTab extends Tab {
             applyPoll(true);
             pics.setFrame(f.bmp, f.w, f.h);
             note.setVisibility(View.GONE);
+            if (cover != null && cover.getVisibility() == View.VISIBLE) {
+                // round 55 review R2: a real picture means the phone's screen is on; an "off" answer that came just after Wake (the display follows
+                // the wake a little late) must not leave the black cover over the pictures that follow
+                cover.setVisibility(View.GONE);
+            }
             setStatus((fellBack ? "Pictures (video was not available) · " : "Pictures · ")
                     + ScreenPrefs.PRESETS[prefs.preset()] + ". Drag on the picture to control the phone.");
         } else {

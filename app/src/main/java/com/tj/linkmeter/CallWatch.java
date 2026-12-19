@@ -94,8 +94,11 @@ final class CallWatch {
      * Round 55 (T4, {@link WifiBackRules}): the tablet joined a Wi-Fi network (the phone's hotspot may be back): a loop that waits after failed
      * looks (up to two minutes) asks again now. A request open at the phone, waiting for news, is left alone. Listened to only while the loop runs.
      */
+    /** Review R4: nudges so far; the loop's {@link WifiBackRules.Kick} turns one into short waits and never loses one. */
+    private volatile int kicks;
     private final WifiBack.Listener wifiBack = () -> {
         if (WifiBackRules.endsBackoff(failuresNow)) {
+            kicks++; // main thread only
             synchronized (lock) {
                 lock.notifyAll();
             }
@@ -227,6 +230,9 @@ final class CallWatch {
         running = false;
         gen++;
         stamp = ""; // nobody hears from now on: whoever comes next starts from a full look, never from "tell me when it changes"
+        // round 55 review R3: what was heard is no longer kept up to date (the floating phone lets go with the tablet's screen off): it must not
+        // show as live, with a running clock and working buttons, when the listening starts again; the first answer brings it back
+        status = IDLE;
         WifiBack.remove(wifiBack);
         synchronized (lock) {
             lock.notifyAll();
@@ -284,6 +290,7 @@ final class CallWatch {
 
     private void loop(int my) {
         int failures = 0;
+        WifiBackRules.Kick kick = new WifiBackRules.Kick(); // review R4
         while (running && my == gen) {
             if (parked) {
                 synchronized (lock) {
@@ -303,6 +310,7 @@ final class CallWatch {
                 }
                 failures = 0;
                 failuresNow = 0;
+                kick.heard(kicks);
                 deliver(n);
             } catch (RemoteCalls.Off e) {
                 if (my != gen) {
@@ -336,9 +344,12 @@ final class CallWatch {
                 // two seconds, then four, eight, sixteen, thirty; after six failures in a row every two minutes. The Calls tab, the
                 // screen coming on and any button press ask at once ({@link #wake}).
                 long wait = failures > 6 ? 120_000L : Math.min(30_000L, 2000L << Math.min(failures, 4));
+                wait = kick.waitAfterFailure(kicks, wait); // review R4: after the Wi-Fi news, two short waits (and a nudge is never lost)
                 synchronized (lock) {
                     try {
-                        lock.wait(wait);
+                        if (kick.mayWait(kicks)) {
+                            lock.wait(wait);
+                        }
                     } catch (InterruptedException ie) {
                         return;
                     }

@@ -58,6 +58,31 @@ final class HeadsetMicRules {
         return switchOn && resting;
     }
 
+    /**
+     * Pre-release review R1 (round 55): before Android 11 the system counts {@code startBluetoothSco()} per app and takes the call mode down only
+     * when every start has had its stop (AOSP changed this in 2020, bug 150312620). The service used to start again on many events (any
+     * Bluetooth device connecting, the headset's own profile, retries, each screen-on) and stop once, so a "rest" could leave the voice link up
+     * all night. Now at most one start is ever outstanding.
+     *
+     * @param outstanding starts not yet stopped
+     * @param connected   the last call-mode state Android announced was "connected"
+     * @return {@link #SKIP_START} when the call mode is already up from our own start; otherwise how many stops to send before the one start
+     */
+    static int stopsBeforeStart(int outstanding, boolean connected) {
+        if (outstanding > 0 && connected) {
+            return SKIP_START;
+        }
+        return Math.max(0, outstanding);
+    }
+
+    /** {@link #stopsBeforeStart}: the call mode is up already, nothing to send. */
+    static final int SKIP_START = -1;
+
+    /** How many stops to send when the call mode is let go: every outstanding start, and at least one (a stop on nothing only logs a warning). */
+    static int stopsOnRelease(int outstanding) {
+        return Math.max(1, outstanding);
+    }
+
     /** The line under the switch while resting. */
     static final String RESTING_WORDS = "resting while the tablet's screen is off; it comes back when the screen comes on";
 }

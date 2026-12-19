@@ -57,4 +57,41 @@ final class WifiBackRules {
     static boolean endsBackoff(int failuresInARow) {
         return failuresInARow > 0;
     }
+    /**
+     * Pre-release review R4 (round 55): the Wi-Fi news is a single nudge, and a nudge can come while a request is on its way, or the first look
+     * after it can fail (the link is still settling): then the full back-off (up to two minutes) came back. A loop keeps one of these: every
+     * nudge (a counter the listener raises) gives the next {@link #QUICK_TRIES} failures a short wait, and a nudge that came while the loop was
+     * busy is not lost. Used by one loop thread only.
+     */
+    static final class Kick {
+        /** Failures after a nudge that wait only {@link #QUICK_MS}. */
+        static final int QUICK_TRIES = 2;
+        static final long QUICK_MS = 2000;
+        private int seen;
+        private int quick;
+
+        /** The wait after a failure: the loop's own back-off, or a short one while the last nudge's quick tries last. */
+        long waitAfterFailure(int kicksNow, long fullWait) {
+            if (kicksNow != seen) {
+                seen = kicksNow;
+                quick = QUICK_TRIES;
+            }
+            if (quick > 0) {
+                quick--;
+                return Math.min(fullWait, QUICK_MS);
+            }
+            return fullWait;
+        }
+
+        /** Should the loop wait at all? Not when a nudge came after {@link #waitAfterFailure} looked (checked under the wait's monitor). */
+        boolean mayWait(int kicksNow) {
+            return kicksNow == seen;
+        }
+
+        /** The phone answered: the quick tries end, and the nudges until now are spent. */
+        void heard(int kicksNow) {
+            seen = kicksNow;
+            quick = 0;
+        }
+    }
 }
