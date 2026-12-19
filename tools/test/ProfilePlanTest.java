@@ -174,6 +174,41 @@ public final class ProfilePlanTest {
             x.end(false);
             eq(Arrays.toString(before), Arrays.toString(x.phone), "round trip " + t);
         }
+
+        // 12. round 55: the watchdog's pace when ends keep failing (ProfilePlan.checkAfterMs)
+        eq(15_000L, ProfilePlan.checkAfterMs(0), "no failed end: the watchdog's own 15 s");
+        eq(15_000L, ProfilePlan.checkAfterMs(-3), "a count below 0 is none");
+        eq(30_000L, ProfilePlan.checkAfterMs(1), "one failed end: 30 s");
+        eq(60_000L, ProfilePlan.checkAfterMs(2), "two: a minute");
+        eq(120_000L, ProfilePlan.checkAfterMs(3), "three: two minutes");
+        eq(240_000L, ProfilePlan.checkAfterMs(4), "four: four minutes");
+        eq(300_000L, ProfilePlan.checkAfterMs(5), "five: the cap, five minutes");
+        for (int n : new int[] {6, 16, 17, 63, 64, 1000, Integer.MAX_VALUE}) {
+            eq(300_000L, ProfilePlan.checkAfterMs(n), "many failed ends (" + n + "): five minutes, no overflow");
+        }
+        long prev = 0;
+        for (int n = 0; n < 40; n++) {
+            long pace = ProfilePlan.checkAfterMs(n);
+            eq(true, pace >= prev && pace >= ProfilePlan.CHECK_MS && pace <= ProfilePlan.END_RETRY_MAX_MS, "the pace never shrinks and stays in bounds, " + n);
+            prev = pace;
+        }
+        // two hours of a session whose end never takes, as RemoteProfile.CHECK runs it: the next look is planned BEFORE the end it starts
+        // has answered, so each failure lengthens the wait one look later
+        int oldTries = 0;
+        int newTries = 0;
+        long horizon = 2 * 60 * 60_000L;
+        for (long t = 0; t < horizon; t += 15_000L) {
+            oldTries++; // before round 55: a try every 15 s
+        }
+        int failed = 0;
+        for (long t = 0; t < horizon; ) {
+            long wait = ProfilePlan.checkAfterMs(failed); // planned now, from what is known now
+            newTries++;
+            failed++; // the try started at this look fails a moment later
+            t += wait;
+        }
+        eq(480, oldTries, "before: 480 tries in two hours, each a thread and two shell commands");
+        eq(true, newTries <= 30, "now: about one every 5 minutes after the first few (" + newTries + " tries)");
         System.out.println(checks + " checks, " + fails + " failed");
         System.exit(fails == 0 ? 0 : 1);
     }

@@ -6,6 +6,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import java.io.IOException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Phone only: while the tablet's Screen tab is in use, keep the phone's screen on for at least a while
@@ -30,18 +31,22 @@ final class RemoteProfile {
     private static final int B = 2; // screen_brightness (0 to 255)
     /** No request from the tablet and no stream open for this long: the tablet is gone. */
     private static final long LEASE_MS = 60 * 1000L;
-    private static final long CHECK_MS = 15 * 1000L;
     /** While Shizuku is not running there is nothing the check could do: it looks again this much later, and starts no thread. */
     private static final long WAIT_FOR_SHIZUKU_MS = 60 * 1000L;
     private static final Handler H = new Handler(Looper.getMainLooper());
     private static volatile long lastSeen;
     private static volatile Context appCtx;
+    /** Round 55: an end started by the watchdog is still running (one at a time: a slow one no longer gets a second beside it). */
+    private static final AtomicBoolean ENDING = new AtomicBoolean();
+    /** Round 55: the watchdog's ends in a row that left the session on; the watchdog then looks less often (ProfilePlan.checkAfterMs). */
+    private static volatile int failedEnds;
 
     private static final Runnable CHECK = new Runnable() {
         @Override
         public void run() {
             final Context app = appCtx;
             if (app == null || !isOn(app)) {
+                failedEnds = 0;
                 return; // nothing to watch any more
             }
             long idle = SystemClock.elapsedRealtime() - lastSeen;
@@ -51,17 +56,40 @@ final class RemoteProfile {
                     H.postDelayed(this, WAIT_FOR_SHIZUKU_MS);
                     return;
                 }
-                new Thread(() -> {
+                if (ENDING.compareAndSet(false, true)) {
                     try {
-                        end(app);
-                    } catch (IOException ignored) {
-                        // Shizuku is off right now; the next check tries again
+                        new Thread(() -> {
+                            boolean over = false;
+                            try {
+                                over = endForWatch(app);
+                            } catch (IOException | RuntimeException ignored) {
+                                // Shizuku went away, or a value could not be written (RuntimeException too: one that escaped this thread
+                                // would end the phone's app, and the restart would try the same end again: a crash loop). Still on: the
+                                // next look tries again, later each time (ProfilePlan.checkAfterMs).
+                            } finally {
+                                failedEnds = over ? 0 : failedEnds + 1;
+                                ENDING.set(false);
+                            }
+                        }, "linkmeter-remote-end").start();
+                    } catch (RuntimeException | OutOfMemoryError e) {
+                        ENDING.set(false); // no thread to be had: the next look tries again
                     }
-                }, "linkmeter-remote-end").start();
+                }
             }
-            H.postDelayed(this, CHECK_MS);
+            H.postDelayed(this, ProfilePlan.checkAfterMs(failedEnds));
         }
     };
+
+    /**
+     * The watchdog's end: true when the session is over afterwards. Asked under the same lock as the end itself, so a new session that
+     * begins right after (the tablet came back) is not counted as an end that failed.
+     */
+    private static boolean endForWatch(Context app) throws IOException {
+        synchronized (Eco.class) {
+            end(app);
+            return !isOn(app);
+        }
+    }
 
     private RemoteProfile() {}
 
@@ -117,8 +145,9 @@ final class RemoteProfile {
 
     private static void arm(Context app) {
         appCtx = app;
+        failedEnds = 0; // a session that begins (or is found after a restart) starts with the watchdog's own pace
         H.removeCallbacks(CHECK);
-        H.postDelayed(CHECK, CHECK_MS);
+        H.postDelayed(CHECK, ProfilePlan.CHECK_MS);
     }
 
     // ------------------------------------------------------------ reading and writing the settings

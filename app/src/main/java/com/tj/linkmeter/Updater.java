@@ -24,18 +24,40 @@ final class Updater {
         return c.getExternalFilesDir(null);
     }
 
+    /**
+     * Round 55: the running app's version, asked of Android once per process. It cannot change while this process lives (an update of
+     * the app ends the process; MY_PACKAGE_REPLACED then starts the new one), and the status asked for it twice every 5 s. A version that
+     * could not be read is not kept, so the next call asks again.
+     */
+    private static volatile long codeKept = -1;
+    private static volatile String nameKept;
+
     static long versionCode(Context c) {
+        long kept = codeKept;
+        if (kept >= 0) {
+            return kept;
+        }
         try {
-            return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode();
+            long v = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode();
+            codeKept = v;
+            return v;
         } catch (PackageManager.NameNotFoundException e) {
             return 0;
         }
     }
 
     static String versionName(Context c) {
+        String kept = nameKept;
+        if (kept != null) {
+            return kept;
+        }
         try {
             String v = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName;
-            return v == null ? "?" : v;
+            if (v == null) {
+                return "?";
+            }
+            nameKept = v;
+            return v;
         } catch (PackageManager.NameNotFoundException e) {
             return "?";
         }
@@ -49,8 +71,34 @@ final class Updater {
         }
     }
 
-    /** What the last install said ("Success" or the error), or empty if there was none. */
+    /** Round 55 (ReadAgain): the install log as last read, and when (elapsed clock). Guarded by LOG_LOCK. */
+    private static final Object LOG_LOCK = new Object();
+    private static String logKept = "";
+    private static long logReadAt = ReadAgain.NEVER;
+
+    /**
+     * What the last install said ("Success" or the error), or empty if there was none. Read from storage at most once a minute
+     * ({@link ReadAgain#INSTALL_LOG_MS}; the status asks every 5 s) and at once after an install's command came back.
+     */
     static String lastResult(Context c) {
+        synchronized (LOG_LOCK) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (ReadAgain.due(now, logReadAt, ReadAgain.INSTALL_LOG_MS)) {
+                logKept = readLog(c); // a small file, read under the lock, so a forget cannot land between the read and the keep
+                logReadAt = now;
+            }
+            return logKept;
+        }
+    }
+
+    /** The install's command came back (the app is still running, so the install did not replace it): the next status reads the log again. */
+    private static void forgetLog() {
+        synchronized (LOG_LOCK) {
+            logReadAt = ReadAgain.NEVER;
+        }
+    }
+
+    private static String readLog(Context c) {
         File d = dir(c);
         if (d == null) {
             return "";
@@ -146,9 +194,13 @@ final class Updater {
         new Thread(() -> {
             try {
                 Thread.sleep(800); // let the answer reach the tablet first
+                forgetLog(); // round 55: from now on the log is being written; a status in the meantime reads it as it is now, as before
                 Priv.run(cmd, 90);
-            } catch (IOException | InterruptedException ignored) {
-                // The app is usually killed by the install itself; nothing to report from here.
+            } catch (IOException | InterruptedException | RuntimeException ignored) {
+                // The app is usually killed by the install itself; nothing to report from here. (RuntimeException too: one that escapes
+                // this thread would end the phone's app.)
+            } finally {
+                forgetLog(); // still running, so the install did not replace the app: the next status shows what it said
             }
         }, "linkmeter-update").start();
     }

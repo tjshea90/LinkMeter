@@ -116,7 +116,7 @@ final class Status {
             if (!btName.isEmpty()) {
                 o.put("btname", btName);
             }
-            cell(c, o);
+            cell(c, o, air);
         } catch (JSONException ignored) {
             // Nothing to do: the tablet just gets whatever was filled in so far.
         }
@@ -188,11 +188,11 @@ final class Status {
         return o.toString();
     }
 
-    private static void cell(Context c, JSONObject o) throws JSONException {
+    private static void cell(Context c, JSONObject o, boolean airplane) throws JSONException {
         o.put("lvl", -1);
         boolean allowed = c.checkSelfPermission(Manifest.permission.READ_PHONE_STATE)
                 == PackageManager.PERMISSION_GRANTED;
-        boolean got = false;
+        boolean answered = false; // Android gave a signal record (with or without a reading in it)
         String net = "?";
         if (allowed) {
             TelephonyManager tm = c.getSystemService(TelephonyManager.class);
@@ -201,6 +201,7 @@ final class Status {
                     net = netName(tm.getDataNetworkType());
                     SignalStrength ss = tm.getSignalStrength();
                     if (ss != null) {
+                        answered = true;
                         CellSignalStrength best = null;
                         List<CellSignalStrength> all = ss.getCellSignalStrengths();
                         for (CellSignalStrength s : all) {
@@ -216,24 +217,28 @@ final class Status {
                         if (best != null) {
                             o.put("dbm", best.getDbm());
                             o.put("lvl", best.getLevel());
-                            got = true;
                             if (best instanceof CellSignalStrengthNr && "LTE".equals(net)) {
                                 net = "5G (NSA)";
                             }
-                        } else if (ss.getLevel() > 0) {
-                            o.put("lvl", ss.getLevel());
-                            got = true;
+                        } else {
+                            // round 55 (CellRead): no cell with a power reading (airplane mode, no service): Android's own level is the
+                            // answer (0 = "None" on the tablet), the same record the system's dump would have been asked for
+                            o.put("lvl", CellRead.levelWithoutCell(true, ss.getLevel()));
                         }
                     }
                 } catch (SecurityException e) {
                     allowed = false;
+                    answered = false; // a question Android refused is no answer, whatever came before it
                 }
             }
         }
         o.put("net", net);
-        if (!got) {
-            // No permission, or Android gave no reading: ask the system's own dump through Shizuku.
-            fromRegistry(o);
+        if (!answered) {
+            // No permission, or Android gave no answer at all: the system's own dump through Shizuku may know more. Never in airplane
+            // mode (round 55, CellRead.askDump): the radio is off, and a resting phone must not start a shell at every look of the tablet.
+            if (CellRead.askDump(allowed, false, airplane)) {
+                fromRegistry(o);
+            }
             if (!o.has("dbm") && o.optInt("lvl", -1) < 0 && !allowed) {
                 o.put("net", "no phone permission");
             }

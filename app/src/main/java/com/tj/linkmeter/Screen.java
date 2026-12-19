@@ -713,8 +713,9 @@ final class Screen {
                         }
                         // keep reading so the helper never blocks on a full pipe
                     }
-                } catch (IOException ignored) {
-                    // the helper ended
+                } catch (IOException | RuntimeException ignored) {
+                    // the helper ended. RuntimeException too (round 55): Shizuku's process turns a dead binder into one, and one that
+                    // escaped this thread would end the whole phone app (the touch line then says the helper did not start)
                 }
                 if (first[0] == null) {
                     first[0] = "ERR the helper ended: " + noise.toString().trim();

@@ -137,8 +137,10 @@ final class Priv {
                         }
                     }
                 }
-            } catch (IOException ignored) {
-                // process ended or was destroyed
+            } catch (IOException | RuntimeException ignored) {
+                // process ended or was destroyed. RuntimeException too (round 55): Shizuku's process turns a dead binder into one (its
+                // getInputStream, when Shizuku stopped just after the command started), and one that escaped this thread would end the
+                // whole phone app; the caller then sees an empty answer without "[rc=0]", i.e. a command that did not work
             }
         }, "linkmeter-priv-read");
         t.start();

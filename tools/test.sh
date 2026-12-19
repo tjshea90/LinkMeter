@@ -219,6 +219,12 @@ java -cp "$out" com.tj.linkmeter.ReachTest || fail=1
 echo "== Who may talk to the phone's server (PeerRules: the hotspot, Wi-Fi Direct, tethering, link-local, private IPv6 and loopback only; the mobile network's side, the carrier's shared space and the internet are closed before a byte is read)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/PeerRules.java tools/test/PeerRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.PeerRulesTest || fail=1
+echo "== The status's signal line (CellRead, round 55: the 'dumpsys telephony.registry' shell only when Android gave no answer or may not be asked, never in airplane mode; Android's own 'none' is the answer; a deep-sleep visit of the tablet over Bluetooth starts no shell)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/CellRead.java tools/test/CellReadTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.CellReadTest || fail=1
+echo "== What the status reads again (ReadAgain, round 55: the install log at most once a minute instead of at every status, at once after an install came back, a copy from the future is read again)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/ReadAgain.java tools/test/ReadAgainTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.ReadAgainTest || fail=1
 echo "== Is the Bluetooth link ready? (LinkState: the tablet says 'Ready' only when the phone's address is stored, a call to it was answered, the latest call did not fail and the phone says it is listening; an address a call has proved is not replaced by what a status says; one failed call after the link had worked puts no card on Home; a phone that answers 'I do not know this tablet' takes the proof away)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/BtAddr.java app/src/main/java/com/tj/linkmeter/LinkState.java tools/test/LinkStateTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.LinkStateTest || fail=1

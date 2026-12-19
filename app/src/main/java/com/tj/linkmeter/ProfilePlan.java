@@ -13,7 +13,27 @@ final class ProfilePlan {
     static final int M = 1;
     static final int B = 2;
 
+    /** RemoteProfile's watchdog looks this often while a session is on (it ends the session once the tablet has gone). */
+    static final long CHECK_MS = 15_000L;
+    /** Round 55: the longest wait between two tries to end a session whose settings could not be put back. */
+    static final long END_RETRY_MAX_MS = 5 * 60_000L;
+
     private ProfilePlan() {}
+
+    /**
+     * Round 55 (Tj: "review the entire apps for speed and battery efficiency"): when the watchdog looks again. Every CHECK_MS; after
+     * {@code failedEnds} tries in a row that left the session on (a settings line that does not take, a Shizuku that goes away mid-way),
+     * CHECK_MS doubled that many times, at most END_RETRY_MAX_MS: 30 s, 1 min, 2 min, 4 min, then every 5 min. Before, such a session was
+     * tried every 15 s for as long as the phone ran, each try a new thread and two shell commands, and a slow try could start beside the
+     * next. A try that works (or a new session) starts the count again.
+     */
+    static long checkAfterMs(int failedEnds) {
+        if (failedEnds <= 0) {
+            return CHECK_MS;
+        }
+        int n = Math.min(failedEnds, 16); // past 16 the doubling is far beyond the cap anyway; no overflow
+        return Math.min(CHECK_MS << n, END_RETRY_MAX_MS);
+    }
 
     /** What to do when a session starts or its options change. */
     static final class Begin {
