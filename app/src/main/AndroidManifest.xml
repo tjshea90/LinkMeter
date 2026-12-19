@@ -142,6 +142,14 @@
             android:authorities="com.tj.linkmeter.launcher"
             android:exported="true" />
 
+        <!-- Tablet (round 54, docs/TIKLIVE_WAKE.md): the door the user's TikLive app on the same tablet uses to bring its phone helper
+             back (hotspot on over Bluetooth if needed, then TikLive's helper started on the phone). Exported, but every call first proves
+             that the caller's uid owns com.tj.tiklive AND carries TikLive's pinned certificate; only call() is served. -->
+        <provider
+            android:name=".TikLiveBridge"
+            android:authorities="com.tj.linkmeter.tiklive"
+            android:exported="true" />
+
         <!-- Hears how a text or picture message went (sent, failed, delivered). Not exported: only our own PendingIntents reach it. -->
         <receiver
             android:name=".SmsResultReceiver"

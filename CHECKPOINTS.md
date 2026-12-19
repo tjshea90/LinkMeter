@@ -447,3 +447,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-16T16:14:35Z round 52: full review; phone server refuses callers from outside local networks (PeerRules), HANDOFF trimmed to the newest rounds (older moved to the archive), CLAUDE.md duplicate rules removed, ClipShare send hardened; report docs/REVIEW_ROUND52.md
 - 2026-12-16T16:27:26Z round 52 closing: full review with the pre-release review's fixes (R2-R5): phone server refuses callers from outside local networks, shorter HANDOFF, CLAUDE.md release rules fixed, ClipShare send hardened
 - 2026-12-16T21:17:37Z round 53: four audit fixes: reply head cap, cached date formats, names for the Screen keys, text attachments streamed to a file; review docs/PRERELEASE_REVIEW_v0.2.319.md
+- 2026-12-19T18:45:57Z round 54: TikLive's phone helper brought back from the tablet (TikLiveBridge door, TikLiveWakeJob, phone action tiklive_wake, TikLiveWakeRules + test); review pending

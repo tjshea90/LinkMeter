@@ -249,6 +249,8 @@ final class Actions {
         switch (name) {
             case "safety":
                 return safety(c);
+            case "tiklive_wake": // round 54 (docs/TIKLIVE_WAKE.md): start the TikLive app's helper on this phone
+                return TikLiveWake.ask(c);
             // the actions that can cut a link, asked over a link they do not cut (see Api.act): done now, real result
             case "hotspot_on":
             case "boot_hotspot_on":

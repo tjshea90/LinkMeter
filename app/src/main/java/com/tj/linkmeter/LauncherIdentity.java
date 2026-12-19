@@ -47,12 +47,20 @@ final class LauncherIdentity {
      * @param debugBuild    true in a debug build of this app: the package name alone is enough
      */
     static boolean accepts(String[] packagesOfUid, Certs certs, boolean debugBuild) {
-        if (packagesOfUid == null || certs == null) {
+        return accepts(PACKAGE, PINNED, packagesOfUid, certs, debugBuild);
+    }
+
+    /**
+     * The same check for another of the user's apps with its own pinned key (round 54: TikLive, {@link TikLiveWakeRules#PINNED}): the
+     * caller's uid owns {@code pkg} AND {@code pkg} is signed with one of {@code pins}.
+     */
+    static boolean accepts(String pkg, String[] pins, String[] packagesOfUid, Certs certs, boolean debugBuild) {
+        if (packagesOfUid == null || certs == null || pkg == null || pins == null) {
             return false;
         }
         boolean owns = false;
         for (String p : packagesOfUid) {
-            if (PACKAGE.equals(p)) {
+            if (pkg.equals(p)) {
                 owns = true;
             }
         }
@@ -62,7 +70,7 @@ final class LauncherIdentity {
         if (debugBuild) {
             return true;
         }
-        String[] have = certs.sha256Of(PACKAGE);
+        String[] have = certs.sha256Of(pkg);
         if (have == null) {
             return false;
         }
@@ -71,7 +79,7 @@ final class LauncherIdentity {
             if (n.length() != 64) {
                 continue; // anything that is not a SHA-256 can never match
             }
-            for (String pin : PINNED) {
+            for (String pin : pins) {
                 if (n.equals(normalize(pin))) {
                     return true;
                 }

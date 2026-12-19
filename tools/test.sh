@@ -342,6 +342,9 @@ java -cp "$out" com.tj.linkmeter.ActivityApiTest || fail=1
 echo "== Pocket return for the Launcher app (PocketRules: the phone's six steps in a fixed order, a phone that cannot be reached ends the run at once, one failing step never stops the next, the tablet's Wi-Fi is released only for an accepted sleep order and before any waiting, 'done' only when the status showed hotspot off + airplane on + screen off, the wait is bounded; LauncherIdentity: only com.tj.launcher with its pinned certificate may ask; every combination against simulated phones)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/PocketRules.java $FM/SystemSaver.java $FM/SaverPlan.java $FM/LauncherIdentity.java tools/test/PocketRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.PocketRulesTest || fail=1
+echo "== TikLive's phone helper brought back from the tablet (TikLiveWakeRules, round 54: the hotspot is switched on only when the phone was reached over Bluetooth and says it is off, TikLive's answers in words, only com.tj.tiklive with its pinned key may ask and the two doors never open for each other)"
+javac -proc:none -encoding UTF-8 -d "$out" $FM/TikLiveWakeRules.java $FM/LauncherIdentity.java tools/test/TikLiveWakeRulesTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.TikLiveWakeRulesTest || fail=1
 echo "== SpsFix (the H.264 header fix, against real x264 streams and ffmpeg)"
 tools/test-spsfix.sh || fail=1
 echo "== AnnexBFramer (cuts the phone's H.264 stream into whole pictures, against real x264 streams and ffprobe)"
