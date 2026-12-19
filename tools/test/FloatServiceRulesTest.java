@@ -123,14 +123,29 @@ public final class FloatServiceRulesTest {
             for (boolean pinned : tf) {
                 for (boolean text : tf) {
                     for (boolean pad : tf) {
-                        eq(floatOn || pinned || text || pad, FloatServiceRules.wantsWatch(floatOn, pinned, text, pad),
-                                "wantsWatch " + floatOn + pinned + text + pad);
+                        for (boolean lit : tf) {
+                            // the independent working-out: listen when a card can be wanted, and never with the tablet's screen off
+                            boolean cardWanted = floatOn || pinned || text || pad;
+                            eq(lit && cardWanted, FloatServiceRules.wantsWatch(floatOn, pinned, text, pad, lit),
+                                    "wantsWatch " + floatOn + pinned + text + pad + lit);
+                        }
                     }
                 }
             }
         }
-        yes(!FloatServiceRules.wantsWatch(false, false, false, false), "with the switch off and nothing asked for, the floating phone does not listen to the phone at all");
-        yes(FloatServiceRules.wantsWatch(false, false, false, true), "an open dial pad listens (its buttons start a request that must be heard)");
+        yes(!FloatServiceRules.wantsWatch(false, false, false, false, true), "with the switch off and nothing asked for, the floating phone does not listen to the phone at all");
+        yes(FloatServiceRules.wantsWatch(false, false, false, true, true), "an open dial pad listens (its buttons start a request that must be heard)");
+        // round 55 (T1): with the tablet's screen off nothing can be seen, so nothing listens, whatever is open or switched on
+        yes(!FloatServiceRules.wantsWatch(true, true, true, true, false), "the tablet's screen off: the floating phone lets go of the phone, even with every reason on");
+        yes(FloatServiceRules.wantsWatch(true, false, false, false, true), "the screen on again with the pop-up on: it listens again");
+        for (boolean up : tf) {
+            for (boolean lit : tf) {
+                eq(up && lit, FloatServiceRules.textWatch(up, lit), "textWatch " + up + lit);
+                eq(up && lit, FloatServiceRules.cardTick(up, lit), "cardTick " + up + lit);
+            }
+        }
+        yes(!FloatServiceRules.textWatch(true, false), "the texting card up with the screen off: no waiting request for news");
+        yes(!FloatServiceRules.cardTick(true, false), "the phone card up with the screen off: its clock does not tick");
     }
 
     private static void words() {

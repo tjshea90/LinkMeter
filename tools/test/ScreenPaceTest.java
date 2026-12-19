@@ -34,6 +34,45 @@ public final class ScreenPaceTest {
         return untouched || offLong;
     }
 
+    /** The pictures mode's wait, worked out the other way round (round 55, T3). */
+    private static long pictureOracle(boolean got, boolean off, boolean resting, long gap, long took) {
+        if (!got) {
+            if (off) {
+                return resting ? 15000 : 3000;
+            }
+            return resting ? 15000 : 2000;
+        }
+        long left = gap - took;
+        return left < 40 ? 40 : left;
+    }
+
+    private static void pictures() {
+        long[] gaps = {0, 100, 200, 333, 500, 1000};
+        long[] took = {0, 20, 40, 99, 100, 101, 400, 2000};
+        boolean[] tf = {false, true};
+        for (boolean got : tf) {
+            for (boolean off : tf) {
+                for (boolean rest : tf) {
+                    for (long g : gaps) {
+                        for (long t : took) {
+                            eq(pictureOracle(got, off, rest, g, t), ScreenPace.pictureWaitMs(got, off, rest, g, t),
+                                    "pictureWaitMs got=" + got + " off=" + off + " resting=" + rest + " gap=" + g + " took=" + t);
+                        }
+                    }
+                }
+            }
+        }
+        // the cases the review names
+        eq(3000L, ScreenPace.pictureWaitMs(false, true, false, 200, 30), "the phone's screen is off, somebody is at the tab: every 3 s (was 1.2 s)");
+        eq(15000L, ScreenPace.pictureWaitMs(false, true, true, 200, 30), "the phone's screen is off and the tab rests: every 15 s (was 1.2 s for as long as it was open)");
+        eq(2000L, ScreenPace.pictureWaitMs(false, false, false, 200, 30), "no picture for another reason, somebody is here: 2 s as before");
+        eq(15000L, ScreenPace.pictureWaitMs(false, false, true, 200, 30), "no picture for another reason, at rest: the resting pace");
+        eq(170L, ScreenPace.pictureWaitMs(true, false, false, 200, 30), "a picture came: the chosen rate less what it took");
+        eq(40L, ScreenPace.pictureWaitMs(true, false, true, 0, 30), "as fast as they come: at least 40 ms between two, resting or not (the phone's screen is on)");
+        yes(ScreenPace.pictureWaitMs(false, true, false, 0, 0) >= ScreenPace.pollMs(false), "a phone that is off is never asked for pictures faster than the tab asks about its screen");
+        yes(ScreenPace.pictureWaitMs(false, true, true, 0, 0) >= ScreenPace.pollMs(true), "...also at rest");
+    }
+
     public static void main(String[] args) {
         eq(120000L, ScreenPace.PHONE_OFF_MS, "two minutes");
         eq(1800000L, ScreenPace.UNTOUCHED_MS, "half an hour");
@@ -85,6 +124,8 @@ public final class ScreenPaceTest {
         yes(ScreenPace.holdAwake(true, true, false), "a tab in use keeps it awake");
         yes(!ScreenPace.holdAwake(false, true, false), "a tab that is not shown never holds the tablet awake");
         yes(!ScreenPace.holdAwake(true, false, false), "the option off: never");
+
+        pictures();
 
         System.out.println(checks + " checks, " + fails + " failed");
         System.exit(fails == 0 ? 0 : 1);

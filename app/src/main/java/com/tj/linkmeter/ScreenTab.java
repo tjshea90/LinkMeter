@@ -95,7 +95,8 @@ final class ScreenTab extends Tab {
      */
     private long offSince;
     private long lastActivity;
-    private boolean resting;
+    /** Volatile since round 55 (T3): the pictures loop reads it on its own thread to pace a phone whose screen is off. */
+    private volatile boolean resting;
     /** What the activity was last told about holding the tablet awake. */
     private boolean heldAwake;
     /** Counts the times the tab was shown or hidden, so a question still on its way from before cannot start a second chain of questions. */
@@ -1260,7 +1261,15 @@ final class ScreenTab extends Tab {
                 int fi = prefs.picFpsIndex();
                 long gap = fi == 0 ? 0 : 1000L / ScreenPrefs.PIC_FPS[fi];
                 long took = SystemClock.elapsedRealtime() - t0;
-                h.postDelayed(this, f.bmp != null ? Math.max(40, gap - took) : (f.off ? 1200 : 2000));
+                // round 55 (T3): a phone whose screen is off is asked at the screen question's pace (3 s, 15 s at rest), not every 1.2 s;
+                // kickPictures() asks at once when it is seen waking. One chain only: a kick that came while this picture was on its way is
+                // already queued and carries the chain on.
+                long wait = ScreenPace.pictureWaitMs(f.bmp != null, f.off, resting, gap, took);
+                synchronized (picChain) {
+                    if (polling && bg == h && !h.hasCallbacks(this)) {
+                        h.postDelayed(this, wait);
+                    }
+                }
             }
         }
     };
@@ -1276,6 +1285,20 @@ final class ScreenTab extends Tab {
         bg = new Handler(worker.getLooper());
         bg.post(loop);
     }
+
+    /** Round 55 (T3): the phone's screen came on while pictures mode waits at the slow pace for it: the next picture is asked for now. */
+    private void kickPictures() {
+        Handler h = bg;
+        if (polling && h != null) {
+            synchronized (picChain) {
+                h.removeCallbacks(loop);
+                h.post(loop);
+            }
+        }
+    }
+
+    /** Round 55 (T3): the pictures loop's queueing and {@link #kickPictures} go one at a time, so there is never more than one chain. */
+    private final Object picChain = new Object();
 
     private void stopPictures() {
         polling = false;
@@ -1710,6 +1733,8 @@ final class ScreenTab extends Tab {
         if (shown && mode == 0 && video == null && surfaceReady) {
             setStatus("Starting video…");
             startVideo();
+        } else if (shown && mode == 1) {
+            kickPictures(); // round 55 (T3): pictures mode waited at the slow pace for the phone's screen
         }
     }
 

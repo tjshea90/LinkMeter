@@ -44,4 +44,27 @@ final class ScreenPace {
     static boolean holdAwake(boolean shown, boolean option, boolean resting) {
         return shown && option && !resting;
     }
+
+    /** The least wait between two pictures of pictures mode (a picture that took longer than the chosen rate is followed at once, nearly). */
+    static final long PICTURE_MIN_MS = 40;
+    /** Pictures mode after a failed picture (no answer, an error from the phone): the wait before the next try while the tab is in use. */
+    static final long PICTURE_RETRY_MS = 2000;
+
+    /**
+     * Round 55 (docs/POWER_REVIEW_R55_TABLET.md, T3): how long pictures mode waits before it asks the phone for the next picture.
+     * A picture came: the rate the user chose ({@code gapMs}, 0 = as fast as they come) less what this one took, at least
+     * {@link #PICTURE_MIN_MS}. The phone said its screen is off: no picture can come until it wakes, so no more often than this tab's own
+     * question about the phone's screen ({@link #pollMs}: 3 s, 15 s at rest). Before, it asked every 1.2 s for as long as the tab was open,
+     * resting or not, and woke a sleeping phone fifty times a minute; the tab now asks for a picture at once when the phone is seen waking
+     * (the Wake button, or the screen question). Anything else (no answer, an error): {@link #PICTURE_RETRY_MS}, and at rest the resting pace.
+     */
+    static long pictureWaitMs(boolean gotPicture, boolean phoneOff, boolean resting, long gapMs, long tookMs) {
+        if (gotPicture) {
+            return Math.max(PICTURE_MIN_MS, gapMs - tookMs);
+        }
+        if (phoneOff) {
+            return pollMs(resting);
+        }
+        return resting ? RESTING_POLL_MS : PICTURE_RETRY_MS;
+    }
 }

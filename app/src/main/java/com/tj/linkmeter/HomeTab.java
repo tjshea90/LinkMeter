@@ -71,6 +71,10 @@ final class HomeTab extends Tab {
     private volatile boolean pressed;
     /** True while {@link #follow} is set: the worker then asks every few seconds. */
     private volatile boolean following;
+    /** Round 55 (T4): the chain stopped by itself ({@link PollPace#STOP}). Written by the worker thread only. */
+    private volatile boolean chainStopped;
+    /** Round 55 (T4): the last look was answered over the hotspot. Written by the worker thread only. */
+    private volatile boolean lastOverHotspot;
 
     private JSONObject lastPhone;
     private String lastVia = "";
@@ -165,6 +169,8 @@ final class HomeTab extends Tab {
             }
             long wait = s.justPaired ? 300L : PollPace.next(Cfg.intervalMs(act), s.btTried, now - lastAction,
                     s.btTried ? now - btSince : 0, misses, following);
+            chainStopped = wait == PollPace.STOP;
+            lastOverHotspot = s.phone != null && Reach.WIFI.equals(s.via);
             synchronized (chain) {
                 // A press while this question was on its way has already queued the next one: that run carries the chain on.
                 // Queuing another here would make two chains, each asking at the full rate, for as long as the tab is open.
@@ -182,6 +188,40 @@ final class HomeTab extends Tab {
                     show(s);
                 }
             });
+        }
+    };
+
+    /**
+     * Round 55 (T4, {@link WifiBackRules}): the tablet joined a Wi-Fi network (the phone's hotspot may be back). Home may be waiting up to a
+     * minute between looks, or have stopped asking (five minutes over Bluetooth): one look over the HOTSPOT ONLY, and if the phone answers
+     * there, the usual chain goes on from now (at the usual pace, the phone being back). If it does not, nothing changes: no Bluetooth call is
+     * made for this, and a stopped Home stays stopped. Worker thread, in line with the looks.
+     */
+    private final Runnable wifiBackLook = new Runnable() {
+        @Override
+        public void run() {
+            Handler h = bg;
+            if (h == null || !WifiBackRules.homeLooks(polling, misses, chainStopped, lastOverHotspot)) {
+                return;
+            }
+            Reach.Result r = Call.reach(act).hotspotOnly("GET", "/s", 3500);
+            if (r.resp == null) {
+                return; // not the phone's hotspot, or the phone is not there yet: the chain goes on as it was
+            }
+            synchronized (chain) {
+                if (polling && bg == h) {
+                    h.removeCallbacks(pollTask);
+                    h.post(pollTask); // the usual look, now: it paints and carries the chain on at the usual pace
+                }
+            }
+        }
+    };
+
+    private final WifiBack.Listener wifiBack = () -> {
+        Handler h = bg;
+        if (polling && h != null) {
+            h.removeCallbacks(wifiBackLook);
+            h.post(wifiBackLook);
         }
     };
 
@@ -315,7 +355,10 @@ final class HomeTab extends Tab {
         worker = new HandlerThread("linkmeter-poll");
         worker.start();
         bg = new Handler(worker.getLooper());
+        chainStopped = false;
+        lastOverHotspot = false;
         bg.post(pollTask);
+        WifiBack.add(act, wifiBack); // round 55 (T4): the hotspot coming back is seen at once, not at the next look (up to a minute, or never)
         if (fast != null) {
             fast.onShow();
         }
@@ -325,6 +368,7 @@ final class HomeTab extends Tab {
     void onHide() {
         polling = false;
         reachable = false;
+        WifiBack.remove(wifiBack);
         if (fast != null) {
             fast.onHide();
         }
@@ -462,6 +506,25 @@ final class HomeTab extends Tab {
         return s;
     }
 
+    /**
+     * Round 55 (T5): one time format, made again only when the tablet's language changes. It was built anew for every status (every 5 s),
+     * and building one reads the locale's patterns, which is slow on this tablet and leaves garbage each time. UI thread only (not thread-safe).
+     */
+    private DateFormat timeFormat;
+    private Locale timeLocale;
+
+    private DateFormat timeFormat() {
+        Locale l = Locale.getDefault();
+        java.util.TimeZone z = java.util.TimeZone.getDefault();
+        if (timeFormat == null || !l.equals(timeLocale)) {
+            timeFormat = DateFormat.getTimeInstance(DateFormat.MEDIUM);
+            timeLocale = l;
+        } else if (!z.getID().equals(timeFormat.getTimeZone().getID())) {
+            timeFormat.setTimeZone(z); // the tablet's time zone changed (travel): the times follow, as a new format would
+        }
+        return timeFormat;
+    }
+
     /** UI thread. Only touches views that actually need to change. */
     private void show(Snap s) {
         if (!polling || mBat == null) {
@@ -507,7 +570,7 @@ final class HomeTab extends Tab {
 
         paintPhone(stale || s.stopped);
 
-        DateFormat tf = DateFormat.getTimeInstance(DateFormat.MEDIUM);
+        DateFormat tf = timeFormat();
         if (s.phone != null) {
             boolean bt = Reach.BLUETOOTH.equals(s.via);
             Ui.paintChip(chip, bt ? "Bluetooth" : "Hotspot", bt ? Ui.ACCENT : Ui.GREEN);
