@@ -27,3 +27,13 @@ still tick, pictures loop), AppStream (beat, autoPause), VideoStream (decoder, d
 
 ## Next
 Build F1..F5 with pure rules + tests; then doc docs/POWER_REVIEW_R55_TABLET.md.
+
+## Built so far (WIP, type-check exit 0, test.sh exit 0)
+- T1 floating phone sleeps with the screen: FloatServiceRules.wantsWatch(+screenOn), textWatch, cardTick; FloatingPhoneController lit + SCREEN_OFF/ON receiver.
+- T2 HeadsetMicRules + HeadsetMicService rest (AlarmManager listener 2 min after screen off, recheck 1 min while recording; ask again at screen on).
+- T3 ScreenPace.pictureWaitMs + ScreenTab picture loop pacing, kickPictures on wake, one chain (picChain + hasCallbacks).
+- T4 WifiBack (+WifiBackRules): HomeTab hotspot-only look then chain; CallWatch, Texts badge watch, MiniTexts end back-off waits.
+- T5 HomeTab cached time format.
+- Tests: FloatServiceRulesTest (344), ScreenPaceTest (707), HeadsetMicRulesTest (49, new), WifiBackRulesTest (136, new); registered in test.sh.
+## Next
+- docs/POWER_REVIEW_R55_TABLET.md; self-review of the diff; maybe more items (Run app screen-off, decoder).
