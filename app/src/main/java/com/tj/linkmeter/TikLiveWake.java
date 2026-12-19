@@ -18,8 +18,11 @@ import java.util.concurrent.atomic.AtomicReference;
 final class TikLiveWake {
     private TikLiveWake() {}
 
-    /** How long to wait for TikLive's answer (its receiver only starts a service: well under a second). */
-    private static final long ANSWER_MS = 5000L;
+    /**
+     * How long to wait for TikLive's answer: its receiver only starts a service (well under a second), but a cold start of a stopped
+     * TikLive on a dozing phone takes longer, and Android's foreground broadcast queue allows 10 s.
+     */
+    private static final long ANSWER_MS = 9000L;
 
     /** On a worker thread (the request's): the answer arrives on the main thread and is waited for here. */
     static String ask(Context c) throws IOException {
@@ -47,12 +50,14 @@ final class TikLiveWake {
         } catch (RuntimeException e) {
             throw new Actions.NotDone("LinkMeter could not reach TikLive on the phone (" + e + ").");
         }
+        boolean answered = false;
         try {
-            done.await(ANSWER_MS, TimeUnit.MILLISECONDS);
+            answered = done.await(ANSWER_MS, TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        TikLiveWakeRules.Said s = TikLiveWakeRules.said(answer.get());
+        // No answer at all in time is "slow", not "missing": a missing receiver still answers, with the initial data.
+        TikLiveWakeRules.Said s = TikLiveWakeRules.said(answered ? answer.get() : TikLiveWakeRules.TIMEOUT);
         if (!s.ok) {
             throw new Actions.NotDone(s.text);
         }

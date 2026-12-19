@@ -87,6 +87,23 @@ final class Saved {
         sp(c).edit().remove("airUntil").apply();
     }
 
+    /**
+     * Round 54 (review R5): LinkMeter itself put the phone in airplane mode (its deep sleep). The TikLive wake job may end such an airplane
+     * mode by itself (as the Home tab's "Hotspot on" does); an airplane mode the user chose is never ended without a press. Cleared when
+     * airplane mode is seen off (Status, DeepSleep.wake).
+     */
+    static void setAirplaneByUs(Context c, boolean on) {
+        if (on) {
+            sp(c).edit().putBoolean("airByUs", true).apply();
+        } else if (sp(c).contains("airByUs")) {
+            sp(c).edit().remove("airByUs").apply();
+        }
+    }
+
+    static boolean airplaneByUs(Context c) {
+        return sp(c).getBoolean("airByUs", false);
+    }
+
     /** How long after opening a phone screen (Phone info) the safety net keeps watching. */
     static final long MENU_WATCH_MS = 2L * 60 * 60 * 1000;
 

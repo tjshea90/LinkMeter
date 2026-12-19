@@ -35,6 +35,7 @@ final class DeepSleep implements DeepSleepRules.Phone {
         if (r.airplane) {
             // airplane mode the user asked for with this button: an older "ends by itself after 15 minutes" note must not end it
             Saved.clearAirplaneUntil(app);
+            Saved.setAirplaneByUs(app, true); // round 54: this airplane mode is LinkMeter's own (the TikLive wake may end it)
         }
         if (!r.done) {
             throw new Actions.NotDone(r.text);
@@ -48,6 +49,7 @@ final class DeepSleep implements DeepSleepRules.Phone {
         SwitchWords.Said s = DeepSleepRules.wake(new DeepSleep(app));
         if (!Radios.airplane(app)) {
             Saved.clearAirplaneUntil(app);
+            Saved.setAirplaneByUs(app, false);
         }
         if (!s.done) {
             throw new Actions.NotDone(s.text);

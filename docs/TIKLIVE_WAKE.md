@@ -18,14 +18,26 @@ NOT RUN ON A DEVICE.
 2. `TikLiveBridge` (this app, tablet; provider `com.tj.linkmeter.tiklive`, exported; only `call()`): the caller must own `com.tj.tiklive`
    AND carry TikLive's pinned certificate (`TikLiveWakeRules.PINNED`, checked by `LauncherIdentity.accepts(pkg, pins, ...)`). Methods
    `wake_start` (starts ONE job, answers at once: ok, state, text, already) and `wake_state` (state IDLE/RUNNING/DONE/FAILED, text).
-3. `TikLiveWakeJob` (tablet, own thread, wake lock 150 s at most): the phone's status `/s` through `Reach` (hotspot first, Bluetooth when
-   the tablet is not on the hotspot; "not pressed", so a tablet whose Bluetooth is off keeps it off). If the phone was reached over
-   Bluetooth and says `hs` = off: `hotspot_on` (the Home tab's own action) so the tablet can join again. Then `/act tiklive_wake`.
+3. `TikLiveWakeJob` (tablet, own thread, wake lock 300 s at most): the phone's status `/s` through `Reach` (hotspot first, Bluetooth when
+   the tablet is not on the hotspot; "not pressed", so a tablet whose Bluetooth is off keeps it off). Then, in this order (review R2, R9):
+   `/act tiklive_wake` FIRST, while the link is steady (an older phone app or a helper that cannot start ends the job, nothing switched);
+   then, only when the phone was reached over Bluetooth and its hotspot is off, `hotspot_on` (the Home tab's own action), and after a
+   "later" answer the status is watched until the hotspot shows on (90 s at most). Airplane mode is ended only when LinkMeter itself put
+   the phone there (status flag `airlm`, `Saved.airplaneByUs`; review R5): the user's own airplane mode is left and said. Last (review R1),
+   the tablet's own Wi-Fi is switched on without a screen if it is off (`TabletWifi.onQuietly`) and the job waits up to 45 s for the
+   tablet to join; if the Wi-Fi cannot be switched quietly the answer says `tabletWifi=off` and TikLive opens Android's Wi-Fi panel.
+   The Launcher's pocket return always wins (review R3): no job starts while it runs, a running job stops at its next step.
 4. `tiklive_wake` (phone, `Actions.run` -> `TikLiveWake.ask`): one explicit ordered broadcast to `com.tj.tiklive/.WakeReceiver`
-   (`FLAG_INCLUDE_STOPPED_PACKAGES | FLAG_RECEIVER_FOREGROUND`), waits 5 s for its answer: started / running = done; off (switched off
+   (`FLAG_INCLUDE_STOPPED_PACKAGES | FLAG_RECEIVER_FOREGROUND`), waits 9 s for its answer: started / running = done; off (switched off
    in TikLive on the phone), not-phone, not-allowed (Android refused a background start: TikLive must be allowed to run in the background),
-   no answer (TikLive too old) = the action's error, in words (`TikLiveWakeRules.said`).
+   no answer (TikLive too old), timeout (slow) = the action's error, in words (`TikLiveWakeRules.said`).
 5. TikLive keeps trying `/wake` itself (about 2.5 minutes in all while LinkMeter helps) and loads Browse again once the phone answers.
+
+## Not done on purpose (review R4)
+The job does not put the phone back to rest when TikLive closes: the hotspot is the tablet's internet for every app, so switching it off
+(or Standby) when TikLive closes would cut the others. TikLive's own helper rests by itself; the phone's radios rest through the Home tab's
+Standby or the Launcher's pocket return, as before. The job's state is kept in memory only (review R10): TikLive reads its words, nothing
+depends on them after a restart.
 
 ## Battery
 Nothing new runs while TikLive is not being opened: no timer, no listener, no poll, on either device. The phone gets one broadcast per

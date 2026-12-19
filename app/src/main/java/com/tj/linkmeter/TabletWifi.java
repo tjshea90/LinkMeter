@@ -161,6 +161,14 @@ final class TabletWifi {
         }, started == 0 ? SHOW_FIRST_MS : SHOW_NEXT_MS);
     }
 
+    /**
+     * Round 54 (review R1): the tablet's Wi-Fi on without a screen (for the TikLive wake job, which runs while TikLive is in front, not
+     * LinkMeter): already on, the direct call, or Shizuku. Never opens a panel. True when it is on afterwards. Worker threads only.
+     */
+    static boolean onQuietly(Context app) {
+        return already(app, true) || direct(app, true) || viaShizuku(app, true);
+    }
+
     /** Is it as wanted already (it came on by itself while the phone was switching)? Then there is nothing to switch. */
     private static boolean already(Context app, boolean on) {
         Boolean now = on(app);

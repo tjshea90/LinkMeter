@@ -89,7 +89,13 @@ final class Status {
             o.put("psmHs", HotspotSaverOff.word(hotspot));
             o.put("wifi", Radios.wifiOn(c));
             o.put("scr", Radios.screenOn(c));
-            o.put("air", Radios.airplane(c));
+            boolean air = Radios.airplane(c);
+            o.put("air", air);
+            // round 54: whether that airplane mode is LinkMeter's own (deep sleep, or the timed airplane mode from the tablet); seen off = forgotten
+            if (!air) {
+                Saved.setAirplaneByUs(c, false);
+            }
+            o.put("airlm", air && (Saved.airplaneByUs(c) || Saved.airplaneUntil(c) > 0));
             Boolean location = Radios.location(c);
             if (location != null) {
                 o.put("loc", location.booleanValue()); // left out when the phone cannot tell

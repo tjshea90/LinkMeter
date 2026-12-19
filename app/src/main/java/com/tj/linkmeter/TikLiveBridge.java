@@ -23,7 +23,7 @@ import java.util.Locale;
  *
  * <pre>
  *   call("wake_start") -> ok, state, text, already   (starts ONE job on its own thread; answers at once)
- *   call("wake_state") -> ok, state, text            (state: IDLE | RUNNING | DONE | FAILED)
+ *   call("wake_state") -> ok, state, text, tabletWifi (state: IDLE | RUNNING | DONE | FAILED; tabletWifi "off" = TikLive opens the Wi-Fi panel)
  * </pre>
  */
 public final class TikLiveBridge extends ContentProvider {
@@ -60,6 +60,7 @@ public final class TikLiveBridge extends ContentProvider {
             out.putBoolean("ok", !TikLiveWakeJob.FAILED.equals(s[0]) || "wake_state".equals(method));
             out.putString("state", s[0]);
             out.putString("text", s[1]);
+            out.putString("tabletWifi", s.length > 3 ? s[3] : ""); // "off": the tablet's Wi-Fi could not be switched on without a screen
             return out;
         } catch (RuntimeException e) {
             // an exception that leaves a provider call ends the caller's call with a crash of this process: said as what it is instead
