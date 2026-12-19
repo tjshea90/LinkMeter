@@ -16,7 +16,7 @@ java -cp "$out" com.tj.linkmeter.SaverPlanTest || fail=1
 echo "== Android's own Battery saver as an option of the saver (SystemSaver: off unless asked, believed only when Android itself says it is on, the original stored before anything is written, put back at once when the hotspot went away, only numbers and null reach the shell; the real sequence against a fake phone)"
 javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/SaverPlan.java app/src/main/java/com/tj/linkmeter/SystemSaver.java tools/test/SystemSaverTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.SystemSaverTest || fail=1
-echo "== The Screen tab at rest (ScreenPace: once the phone's screen has been off two minutes or nobody touched the tab for half an hour the tablet may sleep and the tab asks every 15 s; a touch or the phone's screen coming on ends the rest at once)"
+echo "== The Screen tab at rest (ScreenPace: once the phone's screen has been off two minutes or nobody touched the tab for half an hour the tablet may sleep and the tab asks every 15 s; a touch or the phone's screen coming on ends the rest at once; round 55: pictures mode asks a phone whose screen is off no faster than the screen question, 3 s or 15 s at rest, not every 1.2 s)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/ScreenPace.java tools/test/ScreenPaceTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.ScreenPaceTest || fail=1
 echo "== App size on the tablet (AppSizing: native dp width, picture capped to the tablet pixels)"
@@ -282,7 +282,7 @@ java -cp "$out" com.tj.linkmeter.CallApiTest || fail=1
 echo "== The floating phone and the headset's battery (BtBattery: a level only when Android gave 0 to 100, from the shell's answer or the Bluetooth dump, never another device's; BatteryRules: bands, lamps and words for every level; FloatRules: when the widget shows, what its green and red buttons do for every combination, that it always stays on the screen; TabletHeadsetRules: which headset the tablet's switch is about, what its card says, an asked switch is never claimed as done; HandOverRules: the headset is connected to one side at a time, the other side always lets go BEFORE the connect, a call's sound is never pulled away)"
 javac -proc:none -encoding UTF-8 -cp "$out" -d "$out" $FM/BtBattery.java $FM/BatteryRules.java $FM/FloatRules.java $FM/MiniLists.java $FM/MiniTextRules.java $FM/TabletHeadsetRules.java $FM/HandOverRules.java tools/test/FloatingLogicTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.FloatingLogicTest || fail=1
-echo "== Accessibility on demand (AccessList: the app puts only its own entry into Android's list of enabled accessibility services and takes only its own out, short and long spelling, every other entry untouched; FloatServiceRules: the service is on only while a call shows, the card was asked for or a call ended 90 s ago, the floating phone listens to the phone only where it can use it; every combination)"
+echo "== Accessibility on demand (AccessList: the app puts only its own entry into Android's list of enabled accessibility services and takes only its own out, short and long spelling, every other entry untouched; FloatServiceRules: the service is on only while a call shows, the card was asked for or a call ended 90 s ago, the floating phone listens to the phone only where it can use it, and since round 55 only while the tablet's screen is on (also the texting card's watch and the card's clock); every combination)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/AccessList.java $FM/FloatServiceRules.java tools/test/FloatServiceRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.FloatServiceRulesTest || fail=1
 echo "== Accessibility is off by default (A11yOffRules: the floating phone's accessibility service switches ITSELF off once, at its first connect after the update that made off the default, never where the app manages it, never again once the app has looked at a service that was off or the user went through the prompt; every sequence of up to six events from a new install and from the user's old install; the prompt's words)"
@@ -351,6 +351,12 @@ java -cp "$out" com.tj.linkmeter.PocketRulesTest || fail=1
 echo "== TikLive's phone helper brought back from the tablet (TikLiveWakeRules, round 54: the hotspot is switched on only when the phone was reached over Bluetooth and says it is off, TikLive's answers in words, only com.tj.tiklive with its pinned key may ask and the two doors never open for each other)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/TikLiveWakeRules.java $FM/LauncherIdentity.java tools/test/TikLiveWakeRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.TikLiveWakeRulesTest || fail=1
+echo "== The headset mic rests with the tablet's screen (HeadsetMicRules, round 55: the call mode is let go two minutes after the screen went off when no app records, kept while one records or when Android cannot say, never asked for while resting, asked for at once when the screen comes on; whole simulated nights)"
+javac -proc:none -encoding UTF-8 -d "$out" $FM/HeadsetMicRules.java tools/test/HeadsetMicRulesTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.HeadsetMicRulesTest || fail=1
+echo "== The phone's hotspot coming back is seen at once (WifiBackRules, round 55: only a Wi-Fi network that joined after the listening began is news; Home takes one look over the hotspot only, never Bluetooth, and a stopped Home stays stopped when the phone is not there; the listeners end only a wait after failures; Home's chain simulated through Standby, a missing link, another network and a day of hotspot restarts)"
+javac -proc:none -encoding UTF-8 -d "$out" $FM/WifiBackRules.java $FM/PollPace.java $FM/FollowUp.java tools/test/WifiBackRulesTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.WifiBackRulesTest || fail=1
 echo "== SpsFix (the H.264 header fix, against real x264 streams and ffmpeg)"
 tools/test-spsfix.sh || fail=1
 echo "== AnnexBFramer (cuts the phone's H.264 stream into whole pictures, against real x264 streams and ffprobe)"

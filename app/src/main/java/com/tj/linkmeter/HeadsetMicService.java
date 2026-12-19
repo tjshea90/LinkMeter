@@ -1,5 +1,6 @@
 package com.tj.linkmeter;
 
+import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -13,10 +14,14 @@ import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
+import android.media.AudioRecordingConfiguration;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import java.util.List;
 
 /**
  * Tablet only (Settings > This tablet > "Keep the headset mic on"). Keeps the Bluetooth headset in its call mode (SCO), the mode that
@@ -25,6 +30,10 @@ import android.os.Looper;
  * phone call while it is on (A2DP music quality is gone), and some headsets do not allow it without a call. Not every tablet obeys
  * (the status says what Android answered). It is a foreground service so the route holds while another app is in front.
  * Android 12 and later: setCommunicationDevice(headset) instead of startBluetoothSco.
+ *
+ * <p>Round 55 (docs/POWER_REVIEW_R55_TABLET.md, T2): the call mode RESTS while the tablet's screen is off: two minutes after the screen went off,
+ * if no app is recording, it is let go (the headset and both radios are no longer busy with a voice link all night), and it is asked for again
+ * the moment the screen comes on. An app that records with the screen off keeps it. The decisions are {@link HeadsetMicRules}.
  */
 public final class HeadsetMicService extends Service {
     private static final String CHANNEL = "headset_mic";
@@ -60,12 +69,21 @@ public final class HeadsetMicService extends Service {
     private final Handler h = new Handler(Looper.getMainLooper());
     private AudioManager am;
     private int tries;
+    /** Round 55 (T2): the call mode was let go because the tablet's screen is off ({@link HeadsetMicRules}); main thread only. */
+    private boolean resting;
+    private AlarmManager alarms;
+    private boolean lookSet;
+    /**
+     * The look while the screen is off. An alarm, not a Handler: with the screen off the processor sleeps and a Handler's wait does not count
+     * that time, so the two minutes could become hours; this alarm wakes the tablet once to let go of the call mode.
+     */
+    private final AlarmManager.OnAlarmListener restLook = this::restLook;
 
     private final Runnable engage = this::engage;
 
     /** Six seconds after the ask: if the headset has not switched to its call mode by then, wait for it (cancelled when the service ends or asks again). */
     private final Runnable scoCheck = () -> {
-        if (running && !am.isBluetoothScoOn() && Cfg.headsetMic(this)) {
+        if (running && !am.isBluetoothScoOn() && HeadsetMicRules.mayAsk(Cfg.headsetMic(this), resting)) {
             waitForHeadset("the headset did not switch to its call mode");
         }
     };
@@ -74,6 +92,17 @@ public final class HeadsetMicService extends Service {
         @Override
         public void onReceive(Context c, Intent i) {
             String a = i.getAction();
+            if (Intent.ACTION_SCREEN_OFF.equals(a)) {
+                screenOff();
+                return;
+            }
+            if (Intent.ACTION_SCREEN_ON.equals(a)) {
+                screenOn();
+                return;
+            }
+            if (!HeadsetMicRules.headsetEventCounts(resting)) {
+                return; // round 55 (T2): resting; the call mode that just dropped is the rest itself, and a headset coming in waits for the screen
+            }
             if (AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED.equals(a)) {
                 int s = i.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, -1);
                 if (s == AudioManager.SCO_AUDIO_STATE_CONNECTED) {
@@ -115,7 +144,10 @@ public final class HeadsetMicService extends Service {
         IntentFilter f = new IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED);
         f.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
         f.addAction(android.bluetooth.BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED); // the headset's call profile came up (round 36)
+        f.addAction(Intent.ACTION_SCREEN_OFF); // round 55 (T2): the rest while the screen is off
+        f.addAction(Intent.ACTION_SCREEN_ON);
         registerReceiver(watch, f);
+        alarms = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
     }
 
     @Override
@@ -128,7 +160,12 @@ public final class HeadsetMicService extends Service {
         }
         status = "starting…";
         tries = 0;
+        resting = false; // a (re)start asks for the call mode at once; with the screen off the rest comes again after its two minutes
+        cancelLook();
         again(0);
+        if (!interactive()) {
+            setLook(HeadsetMicRules.REST_AFTER_MS);
+        }
         return START_STICKY;
     }
 
@@ -137,6 +174,7 @@ public final class HeadsetMicService extends Service {
         running = false;
         h.removeCallbacks(engage);
         h.removeCallbacks(scoCheck);
+        cancelLook();
         try {
             unregisterReceiver(watch);
         } catch (RuntimeException ignored) {
@@ -154,8 +192,8 @@ public final class HeadsetMicService extends Service {
     }
 
     private void engage() {
-        if (!Cfg.headsetMic(this)) {
-            return;
+        if (!HeadsetMicRules.mayAsk(Cfg.headsetMic(this), resting)) {
+            return; // switched off, or resting while the tablet's screen is off (round 55, T2)
         }
         try {
             if (Build.VERSION.SDK_INT >= 31) {
@@ -210,6 +248,90 @@ public final class HeadsetMicService extends Service {
                 return false;
             }
             return ad.getProfileConnectionState(android.bluetooth.BluetoothProfile.HEADSET) == android.bluetooth.BluetoothProfile.STATE_CONNECTED;
+        } catch (RuntimeException e) {
+            return true;
+        }
+    }
+
+    // ------------------------------------------------------------------ round 55 (T2): resting while the tablet's screen is off
+
+    private void screenOff() {
+        if (!running || !Cfg.headsetMic(this)) {
+            return;
+        }
+        setLook(HeadsetMicRules.REST_AFTER_MS);
+    }
+
+    private void screenOn() {
+        cancelLook();
+        if (HeadsetMicRules.askOnScreenOn(Cfg.headsetMic(this), resting)) {
+            resting = false;
+            tries = 0;
+            status = "the screen is on: asking the headset again…";
+            again(0);
+        }
+    }
+
+    /** The look while the screen is off: let go of the call mode when nothing records, else look again in a minute. */
+    private void restLook() {
+        lookSet = false;
+        if (!running || resting || !Cfg.headsetMic(this)) {
+            return;
+        }
+        boolean on = interactive();
+        boolean rest = HeadsetMicRules.restNow(on, recording());
+        if (rest) {
+            resting = true;
+            h.removeCallbacks(engage);
+            h.removeCallbacks(scoCheck);
+            release();
+            status = HeadsetMicRules.RESTING_WORDS;
+        }
+        long next = HeadsetMicRules.nextLookMs(on, rest);
+        if (next > 0) {
+            setLook(next);
+        }
+    }
+
+    private void setLook(long ms) {
+        cancelLook();
+        try {
+            if (alarms != null) {
+                alarms.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + ms, "linkmeter:headset-rest", restLook, h);
+                lookSet = true;
+            }
+        } catch (RuntimeException e) {
+            lookSet = false; // no alarm: the call mode simply stays up, as before round 55
+        }
+    }
+
+    private void cancelLook() {
+        if (!lookSet) {
+            return;
+        }
+        lookSet = false;
+        try {
+            alarms.cancel(restLook);
+        } catch (RuntimeException ignored) {
+            // it had gone off
+        }
+    }
+
+    /** Does an app record now? null when Android will not say (then the call mode stays: {@link HeadsetMicRules#restNow}). */
+    private Boolean recording() {
+        try {
+            List<AudioRecordingConfiguration> l = am.getActiveRecordingConfigurations();
+            return l != null && !l.isEmpty();
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** Is the tablet's screen on? Unknown counts as on (no rest). */
+    private boolean interactive() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            return pm == null || pm.isInteractive();
         } catch (RuntimeException e) {
             return true;
         }

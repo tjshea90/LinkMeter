@@ -368,6 +368,8 @@ final class MiniTexts {
             return;
         }
         watching = true;
+        failuresNow = 0;
+        WifiBack.add(ctx, wifiBack); // round 55 (T4): only while the card listens
         final int my = ++watchGen;
         Thread t = new Thread(() -> watch(my), "linkmeter-minitexts-watch");
         t.setDaemon(true);
@@ -383,7 +385,24 @@ final class MiniTexts {
     void stop() {
         watching = false;
         watchGen++;
+        WifiBack.remove(wifiBack);
+        synchronized (pause) {
+            pause.notifyAll(); // a watch resting after a failure ends now instead of after its wait
+        }
     }
+
+    /** Round 55 (T4): the watch waits here after a failure (up to a minute), so that the news below can end the wait. */
+    private final Object pause = new Object();
+    /** Round 55 (T4): failed looks in a row of the watch (0 while it hears the phone). */
+    private volatile int failuresNow;
+    /** Round 55 (T4, {@link WifiBackRules}): the tablet joined a Wi-Fi network (the phone's hotspot may be back): a watch waiting after failures asks now. */
+    private final WifiBack.Listener wifiBack = () -> {
+        if (WifiBackRules.endsBackoff(failuresNow)) {
+            synchronized (pause) {
+                pause.notifyAll();
+            }
+        }
+    };
 
     /** The floating phone itself is gone: the helper threads end too. */
     void close() {
@@ -424,6 +443,7 @@ final class MiniTexts {
                 boolean news = !since.isEmpty() && !now.equals(since);
                 since = now;
                 backoff = 5_000;
+                failuresNow = 0;
                 if (news) {
                     ui.post(() -> {
                         if (my == watchGen) {
@@ -436,8 +456,13 @@ final class MiniTexts {
                 }
                 Thread.sleep(v2 ? (news ? 0 : 150) : 15_000);
             } catch (IOException e) {
+                failuresNow++;
                 try {
-                    Thread.sleep(backoff);
+                    synchronized (pause) {
+                        if (watching && my == watchGen) {
+                            pause.wait(backoff); // round 55 (T4): ended early when the tablet joins a Wi-Fi network, or the card stops listening
+                        }
+                    }
                 } catch (InterruptedException ie) {
                     return;
                 }

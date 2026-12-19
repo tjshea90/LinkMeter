@@ -36,9 +36,27 @@ final class FloatServiceRules {
      * Whether the floating phone listens to the phone (holds the shared CallWatch) while its service runs: only where it can do something with
      * what it hears, which is whenever a card can be on the screen (the pop-up is switched on, the user asked to see the phone, the dial pad is
      * open, or the texting card is open). Before this rule it listened from the moment the service connected, with the pop-up switch off too.
+     *
+     * <p>Round 55 (docs/POWER_REVIEW_R55_TABLET.md, T1): and only while the tablet's screen is on. With the screen off no card can be seen (nothing
+     * here turns the screen on), yet the one long request (a new one every {@code RemoteCalls.WAIT_S} seconds) went on all night and woke the
+     * tablet and the phone for each answer. The screen coming on asks the phone at once (the controller's screen receiver), so a ringing call
+     * still shows within a moment of the user looking.
      */
-    static boolean wantsWatch(boolean floatOn, boolean pinned, boolean textOpen, boolean padOpen) {
-        return floatOn || pinned || textOpen || padOpen;
+    static boolean wantsWatch(boolean floatOn, boolean pinned, boolean textOpen, boolean padOpen, boolean screenOn) {
+        return screenOn && (floatOn || pinned || textOpen || padOpen);
+    }
+
+    /**
+     * Round 55 (T1): whether the small texting card listens for news at the phone (its own waiting request). Only while the card is up AND the
+     * tablet's screen is on; the screen coming on starts it again, and that first look asks for the list at once.
+     */
+    static boolean textWatch(boolean cardUp, boolean screenOn) {
+        return cardUp && screenOn;
+    }
+
+    /** Round 55 (T1): the phone card's once-a-second clock (the call's length) runs only while the card is up and the tablet's screen is on. */
+    static boolean cardTick(boolean cardUp, boolean screenOn) {
+        return cardUp && screenOn;
     }
 
     /** The line under the switch: what is true now, in plain words. */

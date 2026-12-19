@@ -63,6 +63,7 @@ final class CallWatch {
                 w.gen++;
                 w.listeners.clear();
             }
+            WifiBack.remove(w.wifiBack);
             synchronized (w.lock) {
                 w.lock.notifyAll();
             }
@@ -87,6 +88,19 @@ final class CallWatch {
     private volatile boolean parked;
     private volatile int gen;
     private volatile String stamp = "";
+    /** Round 55 (T4): failed looks in a row of the running loop (0 while it hears the phone); read by {@link #wifiBack}. */
+    private volatile int failuresNow;
+    /**
+     * Round 55 (T4, {@link WifiBackRules}): the tablet joined a Wi-Fi network (the phone's hotspot may be back): a loop that waits after failed
+     * looks (up to two minutes) asks again now. A request open at the phone, waiting for news, is left alone. Listened to only while the loop runs.
+     */
+    private final WifiBack.Listener wifiBack = () -> {
+        if (WifiBackRules.endsBackoff(failuresNow)) {
+            synchronized (lock) {
+                lock.notifyAll();
+            }
+        }
+    };
 
     private CallWatch(Context a) {
         act = a;
@@ -100,6 +114,8 @@ final class CallWatch {
     /** Starts a new loop and ends the old one (its request, if one is open, is dropped unheard). Call with the lock of this watch held. */
     private void launch() {
         running = true;
+        failuresNow = 0;
+        WifiBack.add(act, wifiBack); // round 55 (T4): only while a loop runs
         launchedAt = SystemClock.elapsedRealtime();
         final int my = ++gen;
         Thread t = new Thread(() -> loop(my), "linkmeter-callwatch");
@@ -126,6 +142,8 @@ final class CallWatch {
         }
         if (holds > 0 && Cfg.callsWatch(act)) {
             launch();
+        } else {
+            WifiBack.remove(wifiBack);
         }
     }
 
@@ -209,6 +227,7 @@ final class CallWatch {
         running = false;
         gen++;
         stamp = ""; // nobody hears from now on: whoever comes next starts from a full look, never from "tell me when it changes"
+        WifiBack.remove(wifiBack);
         synchronized (lock) {
             lock.notifyAll();
         }
@@ -283,6 +302,7 @@ final class CallWatch {
                     return;
                 }
                 failures = 0;
+                failuresNow = 0;
                 deliver(n);
             } catch (RemoteCalls.Off e) {
                 if (my != gen) {
@@ -290,6 +310,8 @@ final class CallWatch {
                 }
                 parked = true;
                 stamp = "";
+                failures = 0;
+                failuresNow = 0; // the phone answered (calls are off there): no back-off for the Wi-Fi news to end
                 now = new Calls.Now();
                 tell(OFF, e.getMessage());
             } catch (RemoteCalls.TooOld e) {
@@ -298,6 +320,8 @@ final class CallWatch {
                 }
                 parked = true;
                 stamp = "";
+                failures = 0;
+                failuresNow = 0;
                 tell(OLD, e.getMessage());
             } catch (IOException e) {
                 if (my != gen) {
@@ -307,6 +331,7 @@ final class CallWatch {
                 String host = Net.peerHost(act);
                 tell(host.isEmpty() && testLink == null ? NO_PEER : UNREACHED, TextsTab.explain(e));
                 failures++;
+                failuresNow = failures;
                 // a phone that cannot be reached for long (the hotspot is off, the tablet is on another network) is asked about rarely:
                 // two seconds, then four, eight, sixteen, thirty; after six failures in a row every two minutes. The Calls tab, the
                 // screen coming on and any button press ask at once ({@link #wake}).

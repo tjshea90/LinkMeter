@@ -122,10 +122,16 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
     private int textLiftedFrom = -1;
     private final CallWatch.Listener watchListener = w -> update();
     private final Runnable tabletListener = this::update;
+    /**
+     * Round 55 (T1, docs/POWER_REVIEW_R55_TABLET.md): the tablet's screen is on. While it is off nothing of the floating phone can be seen, so it
+     * does not listen to the phone, the texting card does not wait for news and the card's clock does not tick ({@link FloatServiceRules});
+     * the cards themselves stay where they are. UI thread only.
+     */
+    private boolean lit = true;
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
-            if (view != null) {
+            if (FloatServiceRules.cardTick(view != null, lit)) {
                 tickText();
                 ui.postDelayed(this, 1000);
             }
@@ -139,11 +145,34 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
     private final BroadcastReceiver screenOn = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
-            if (watch != null) {
-                watch.refresh(); // the tablet was asleep: a request left open may be dead; ask the phone at once, not after its timeout
+            boolean on = !Intent.ACTION_SCREEN_OFF.equals(i.getAction());
+            if (on == lit) {
+                return;
+            }
+            lit = on;
+            // round 55 (T1): off, the floating phone lets go of the phone (and the texting card of its news); on, it listens again
+            update();
+            if (on) {
+                if (watch != null) {
+                    watch.refresh(); // the tablet was asleep: a request left open may be dead; ask the phone at once, not after its timeout
+                }
+                if (view != null) {
+                    ui.removeCallbacks(tick);
+                    ui.post(tick); // the call's length goes on from the phone's own clock
+                }
             }
         }
     };
+
+    /** Is the tablet's screen on (Android's "interactive")? Unknown counts as on: the floating phone then works as it always did. */
+    private static boolean interactive(Context c) {
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE);
+            return pm == null || pm.isInteractive();
+        } catch (RuntimeException e) {
+            return true;
+        }
+    }
 
     /**
      * @param windowType {@code TYPE_APPLICATION_OVERLAY} or {@code TYPE_ACCESSIBILITY_OVERLAY}
@@ -168,10 +197,14 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
             dismissed = false;
         }
         tablet = TabletHeadset.of(ctx); // listened to only while the card is up (show/hide)
+        lit = interactive(ctx); // round 55 (T1): a service that starts with the screen off (after a restart) does not listen until it comes on
         try {
-            ctx.registerReceiver(screenOn, new IntentFilter(Intent.ACTION_SCREEN_ON));
+            IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
+            f.addAction(Intent.ACTION_SCREEN_OFF);
+            ctx.registerReceiver(screenOn, f);
         } catch (RuntimeException ignored) {
-            // the screen-on nudge is a convenience
+            // the screen-on nudge is a convenience (and without it the floating phone simply listens as before round 55)
+            lit = true;
         }
         update();
     }
@@ -257,7 +290,7 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
         if (watch == null) {
             return;
         }
-        boolean want = FloatServiceRules.wantsWatch(Cfg.floatOn(ctx), pinned, textOpen, view != null && view.expanded());
+        boolean want = FloatServiceRules.wantsWatch(Cfg.floatOn(ctx), pinned, textOpen, view != null && view.expanded(), lit);
         if (want && !holding) {
             holding = true;
             watch.addListener(watchListener);
@@ -797,6 +830,14 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
             if (textView != null) {
                 textView.bind();
             }
+            if (texts != null) {
+                // round 55 (T1): the card's waiting request only while the screen is on; start() asks for the list at once when it begins again
+                if (FloatServiceRules.textWatch(textView != null, lit)) {
+                    texts.start();
+                } else {
+                    texts.stop();
+                }
+            }
         } else {
             hideText();
         }
@@ -899,7 +940,7 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
                 placeText(); // the card has its size (first layout) or another screen of it is on: keep all of it on the screen
             }
         });
-        texts.start();
+        // (its waiting request is started by syncText, the only caller, and only while the tablet's screen is on: round 55, T1)
     }
 
     private void hideText() {

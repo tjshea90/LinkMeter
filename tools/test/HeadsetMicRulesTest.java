@@ -1,0 +1,215 @@
+package com.tj.linkmeter;
+
+/**
+ * Tests HeadsetMicRules (round 55, T2): when the tablet's "Keep the headset mic on" lets go of the headset's call mode with the screen off, and
+ * takes it back. Every combination of the inputs against a second way of working the answer out, then whole nights of a simulated tablet that
+ * drives the rules the way HeadsetMicService does. Not part of the app.
+ */
+public final class HeadsetMicRulesTest {
+    private static int checks;
+    private static int fails;
+
+    private HeadsetMicRulesTest() {}
+
+    private static void yes(boolean ok, String what) {
+        checks++;
+        if (!ok) {
+            fails++;
+            System.out.println("FAIL " + what);
+        }
+    }
+
+    private static void eq(Object want, Object got, String what) {
+        checks++;
+        if (!String.valueOf(want).equals(String.valueOf(got))) {
+            fails++;
+            System.out.println("FAIL " + what + ": wanted " + want + " but got " + got);
+        }
+    }
+
+    public static void main(String[] args) {
+        table();
+        nights();
+        System.out.println(checks + " checks, " + fails + " failed");
+        System.exit(fails == 0 ? 0 : 1);
+    }
+
+    private static void table() {
+        eq(120000L, HeadsetMicRules.REST_AFTER_MS, "two minutes of screen off before anything changes");
+        eq(60000L, HeadsetMicRules.RECHECK_MS, "a recording is looked at again every minute");
+        boolean[] tf = {false, true};
+        Boolean[] rec = {null, Boolean.FALSE, Boolean.TRUE};
+        for (boolean on : tf) {
+            for (Boolean r : rec) {
+                boolean want = !on && r != null && !r; // only a dark screen with nothing recording, known for sure
+                eq(want, HeadsetMicRules.restNow(on, r), "restNow screenOn=" + on + " recording=" + r);
+                for (boolean rested : tf) {
+                    long next = HeadsetMicRules.nextLookMs(on, rested);
+                    eq(on || rested ? -1L : 60000L, next, "nextLookMs screenOn=" + on + " rested=" + rested);
+                }
+            }
+        }
+        for (boolean sw : tf) {
+            for (boolean resting : tf) {
+                eq(sw && !resting, HeadsetMicRules.mayAsk(sw, resting), "mayAsk switch=" + sw + " resting=" + resting);
+                eq(sw && resting, HeadsetMicRules.askOnScreenOn(sw, resting), "askOnScreenOn switch=" + sw + " resting=" + resting);
+            }
+            eq(true, HeadsetMicRules.headsetEventCounts(false), "a headset event counts while not resting");
+            eq(false, HeadsetMicRules.headsetEventCounts(true), "the call mode dropping while resting is the rest itself, not a reason to ask again");
+        }
+        yes(!HeadsetMicRules.restNow(false, null), "Android could not say whether something records: keep the call mode (the old behaviour)");
+        yes(!HeadsetMicRules.restNow(false, true), "a voice message or a call app records with the screen off: keep it");
+        yes(HeadsetMicRules.restNow(false, false), "screen off, nothing records: let go");
+        yes(!HeadsetMicRules.restNow(true, false), "screen on: never let go");
+        String w = HeadsetMicRules.RESTING_WORDS;
+        yes(w.contains("screen") && w.chars().allMatch(c -> c >= 32 && c < 127), "the resting words are plain and say why: " + w);
+    }
+
+    /** A tablet whose screen and recordings follow a script, minute by minute, driving the rules as HeadsetMicService does. */
+    private static final class Tablet {
+        boolean sw = true;
+        boolean screenOn = true;
+        boolean resting;
+        boolean sco = true; // the call mode is up at the start (the switch is on and a headset is connected)
+        long look = -1; // when the next look is due (the AlarmManager listener), -1 none
+        long asks;
+        long scoMinutesOff; // minutes with the screen off and the call mode up
+        long scoMinutesOffRecording; // ...of which an app was recording (kept on purpose)
+
+        void screenOff(long now) {
+            screenOn = false;
+            look = now + HeadsetMicRules.REST_AFTER_MS;
+        }
+
+        void screenOnAt(long now) {
+            screenOn = true;
+            look = -1;
+            if (HeadsetMicRules.askOnScreenOn(sw, resting)) {
+                resting = false;
+                ask();
+            }
+        }
+
+        void ask() {
+            if (HeadsetMicRules.mayAsk(sw, resting)) {
+                asks++;
+                sco = true;
+            }
+        }
+
+        void lookAt(long now, Boolean recording) {
+            look = -1;
+            boolean rest = HeadsetMicRules.restNow(screenOn, recording);
+            if (rest) {
+                resting = true;
+                sco = false;
+            }
+            long next = HeadsetMicRules.nextLookMs(screenOn, rest);
+            if (next > 0) {
+                look = now + next;
+            }
+        }
+
+        /** The headset dropped the call mode (it does so when let go, or by itself). */
+        void scoDropped() {
+            if (HeadsetMicRules.headsetEventCounts(resting)) {
+                ask(); // the service asks again (after 3 s); here at once
+            }
+        }
+    }
+
+    private static final long MIN = 60_000L;
+
+    private static void nights() {
+        // 1. A plain night: screen off at 23:00 (minute 0), on at 07:00 (minute 480), nothing records.
+        Tablet t = new Tablet();
+        t.screenOff(0);
+        for (long m = 0; m <= 480; m++) {
+            long now = m * MIN;
+            if (m == 480) {
+                t.screenOnAt(now);
+            }
+            if (t.look >= 0 && now >= t.look) {
+                t.lookAt(now, false);
+                t.scoDropped();
+            }
+            if (!t.screenOn && t.sco) {
+                t.scoMinutesOff++;
+            }
+        }
+        eq(2L, t.scoMinutesOff, "a night with nothing recording: the call mode is up only for the first two minutes of the screen off (was 480)");
+        yes(t.sco && !t.resting, "the screen on in the morning: the call mode is asked for again at once");
+        eq(1L, t.asks, "one ask in the morning, none in the night (the drop of the rest itself is not answered)");
+
+        // 2. A voice message recorded for five minutes right after the screen went off: kept while it records, let go within a minute after.
+        t = new Tablet();
+        t.screenOff(0);
+        for (long m = 0; m <= 60; m++) {
+            long now = m * MIN;
+            boolean rec = m < 5;
+            if (t.look >= 0 && now >= t.look) {
+                t.lookAt(now, rec);
+                if (t.resting) {
+                    t.scoDropped();
+                }
+            }
+            if (!t.screenOn && t.sco) {
+                t.scoMinutesOff++;
+                if (rec) {
+                    t.scoMinutesOffRecording++;
+                }
+            }
+        }
+        yes(t.resting && !t.sco, "after the recording ended the call mode was let go");
+        yes(t.scoMinutesOff <= 6, "kept only while recording plus at most a minute: " + t.scoMinutesOff + " minutes");
+        eq(5L, t.scoMinutesOffRecording, "never let go while an app was recording");
+
+        // 3. Android cannot say whether something records: the old behaviour (kept all night), and still looked at only once a minute.
+        t = new Tablet();
+        t.screenOff(0);
+        int looks = 0;
+        for (long m = 0; m <= 480; m++) {
+            long now = m * MIN;
+            if (t.look >= 0 && now >= t.look) {
+                looks++;
+                t.lookAt(now, null);
+            }
+        }
+        yes(t.sco && !t.resting, "unknown recording state: the call mode stays (nothing changes for such a tablet)");
+        yes(looks <= 480, "at most one look a minute: " + looks);
+
+        // 4. Short screen-offs during the day (a minute each, every ten minutes): never let go, nothing asked again.
+        t = new Tablet();
+        for (long m = 0; m < 600; m++) {
+            long now = m * MIN;
+            if (m % 10 == 0) {
+                t.screenOff(now);
+            } else if (m % 10 == 1) {
+                t.screenOnAt(now);
+            }
+            if (t.look >= 0 && now >= t.look) {
+                t.lookAt(now, false);
+            }
+        }
+        yes(t.sco && !t.resting && t.asks == 0, "screen-offs shorter than two minutes change nothing (no rest, no ask)");
+
+        // 5. The switch is off: the screen coming on never asks for the call mode.
+        t = new Tablet();
+        t.sw = false;
+        t.sco = false;
+        t.screenOff(0);
+        t.lookAt(2 * MIN, false);
+        t.screenOnAt(10 * MIN);
+        yes(!t.sco && t.asks == 0, "with the switch off nothing is ever asked for");
+
+        // 6. While resting a headset connects (ACL / its call profile): not asked for until the screen comes on.
+        t = new Tablet();
+        t.screenOff(0);
+        t.lookAt(2 * MIN, false);
+        t.scoDropped();
+        t.ask(); // the "headset connected" path goes through mayAsk too
+        yes(!t.sco && t.resting && t.asks == 0, "a headset that connects while the tablet rests does not bring the call mode back");
+        t.screenOnAt(30 * MIN);
+        yes(t.sco && t.asks == 1, "...the screen coming on does");
+    }
+}

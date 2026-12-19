@@ -554,12 +554,31 @@ final class TextsTab extends Tab {
         watching = on;
         final long gen = ++watchGen;
         if (!on) {
+            WifiBack.remove(watchWifiBack);
+            synchronized (watchPause) {
+                watchPause.notifyAll(); // a watch resting after a failure ends now instead of after its wait
+            }
             return;
         }
+        watchFailures = 0;
+        WifiBack.add(act, watchWifiBack); // round 55 (T4)
         Thread t = new Thread(() -> watchLoop(gen), "linkmeter-texts-badge");
         t.setDaemon(true);
         t.start();
     }
+
+    /** Round 55 (T4): the watch waits here after a failure (up to a minute), so that the news below can end the wait. */
+    private final Object watchPause = new Object();
+    /** Round 55 (T4): failed looks in a row of the watch (0 while it hears the phone). */
+    private volatile int watchFailures;
+    /** Round 55 (T4, {@link WifiBackRules}): the tablet joined a Wi-Fi network (the phone's hotspot may be back): a watch waiting after failures asks now. */
+    private final WifiBack.Listener watchWifiBack = () -> {
+        if (WifiBackRules.endsBackoff(watchFailures)) {
+            synchronized (watchPause) {
+                watchPause.notifyAll();
+            }
+        }
+    };
 
     /** How long the watch waits before it asks again after the phone could not be reached (it doubles up to a minute). */
     static final long WATCH_RETRY_MS = 5_000;
@@ -600,6 +619,7 @@ final class TextsTab extends Tab {
                     });
                 }
                 backoff = WATCH_RETRY_MS;
+                watchFailures = 0;
                 if (!v2Phone) {
                     Thread.sleep(30_000); // an older phone cannot hold the request: a look now and then is enough for a number
                 } else if (!changed) {
@@ -613,8 +633,13 @@ final class TextsTab extends Tab {
                 });
                 return;
             } catch (IOException | RuntimeException e) { // round 51 review R5: an odd answer must not end the watch for good
+                watchFailures++;
                 try {
-                    Thread.sleep(backoff);
+                    synchronized (watchPause) {
+                        if (gen == watchGen) {
+                            watchPause.wait(backoff); // round 55 (T4): ended early when the tablet joins a Wi-Fi network, or the watch ends
+                        }
+                    }
                 } catch (InterruptedException ie) {
                     return;
                 }
