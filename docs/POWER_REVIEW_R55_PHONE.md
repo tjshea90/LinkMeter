@@ -37,6 +37,15 @@ Resting phone (tablet away, asleep, or TikLive closed): nothing of LinkMeter's r
 - No periodic notification updates (only `startForeground` once, `Notice` on rare events, rate-limited in `Guard.java:119`).
 - Memory over days: every static collection is bounded (icons: 1.5 MB LRU, `Screen.java:1659-1662`; `SmsResultReceiver.java:30` 200; `ShareProvider.java:42` 100; `HotspotJournal` 20 in memory / 25 stored; `POWER_LOG` capped `Screen.java:442`; `VideoRing` 20); the screen buffers are freed 20 s after the last picture (round 28).
 - The Activity Log's VPN (only when Tj starts it, password-gated) blocks in `poll(-1)` (`ActivityVpn.java:579-601`): no spin.
+- The tablet's long-polls (the call watch asks `/call/now` with a 20 s wait, `RemoteCalls.java:30`; the Texts tab `/sms/stamp`) wait on the
+  phone in a monitor wait (`ChangeGate.java:21-28`), not a sleep loop; the stamp also looks again once a second (`SmsApi.java:391`), a timed
+  Java wait that never wakes a suspended phone, and with working observers the gate wakes it at once. Left as it is.
+- The shared clipboard is watched with Android's own listener inside the touch helper (`ShellClip.java:54, 240-267`), not polled.
+- The deep "Hotspot off" (`DeepSleep`) waits only inside the action's own bounded hold (210 s, `Actions.java:87-98`), released in `finally`
+  (`Actions.java:77-79`).
+- Doze and App Standby: "Prepare phone" puts LinkMeter on the Doze allow-list, in the "active" standby bucket and allows background work
+  (`Actions.java:409-414`): that is what lets the Bluetooth door and the server answer a dozing phone, and LinkMeter uses no jobs on the phone.
+  Its one alarm (Eco) does not wake the phone, so Doze deferring it is harmless (it only asks whether the tablet has gone).
 
 The status (`/s`), apart from F1 and F2: about 20 reads, each in memory or one binder call; the slow ones are already cached (`CrashNote.text` once per process `CrashNote.java:108-117`; the Bluetooth name every 5 minutes `BtServer.java:155-173`; the Doze allow-list every 30 s `FastRelay.java:115-127`; the hidden hotspot method looked up once `Radios.java:82-94`). `Cfg.setTablet` writes only on change (`Cfg.java:133-139`). Requests are parsed from a buffered stream with a head deadline (`Http.java:77-90`).
 
@@ -84,7 +93,18 @@ still screen, 20 s keyframes, adaptive bitrate, silence not sent, panel off / bl
 5. If Android's battery screen ever names LinkMeter again: Phone tab > More > "Probe phone" (its power section) and Settings > Battery >
    LinkMeter, sent together.
 
-## 7. For the parent and the tablet worker
+## 7. How it was checked
+
+- The whole app type-checks: `/home/claude/lmcheck/check.sh <checkout>` (javac against android-all + the Shizuku 13 jars + a stub R): `exit 0`
+  before and after.
+- `bash tools/test.sh`: exit 0 before and after. New: `CellReadTest` 45 checks, `ReadAgainTest` 735 checks; `ProfilePlanTest` now 5085
+  checks (its section 12 is new).
+- Each new test was shown to catch a broken rule (the rule changed by hand in a copy, the test run against it): `askDump` that ignores
+  airplane mode (3 failures), `levelWithoutCell` that turns a negative level into 0 (3), `ReadAgain.due` that keeps a copy from the future
+  (1), `checkAfterMs` without its cap (43).
+- Shizuku's `RemoteProcess` was read with javap from the API jar the app is checked against (R1).
+
+## 8. For the parent and the tablet worker
 
 - Files touched: `CellRead.java` (new), `ReadAgain.java` (new), `Status.java`, `Updater.java`, `ProfilePlan.java`, `RemoteProfile.java`,
   `Priv.java`, `Screen.java` (one catch), tests `CellReadTest.java`, `ReadAgainTest.java` (new), `ProfilePlanTest.java` (section 12),
