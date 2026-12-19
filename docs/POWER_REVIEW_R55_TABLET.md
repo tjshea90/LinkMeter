@@ -28,6 +28,12 @@ reasoning, NOT MEASURED.
 | T4 | Medium | `PollPace.java:21-56` (Home), `CallWatch.java:311-313`, `MiniTexts.java:440-444`, `TextsTab.java:617-621` | After the phone could not be reached the waits are long on purpose: Home asks every minute after ten misses and STOPS after five minutes over Bluetooth; the calls' listener waits up to two minutes, the texts' watches up to one. So when the phone's hotspot came back the tablet joined it at once, but the screens said "Not connected" for up to two minutes, and a stopped Home until "Ask again". Speed of reconnect, and the user tends to press things (more wake-ups) while it looks dead. | `WifiBack` (one `NetworkCallback` for the process, registered only while someone listens, dropped with the last one; networks already there when listening began and VPNs are not news; one telling per 800 ms) + `WifiBackRules` (pure, `tools/test/WifiBackRulesTest.java`, Home's chain simulated through Standby, a missing link, another network, a day of hotspot restarts). Home: one look over the HOTSPOT ONLY (never Bluetooth: the stop exists so a phone on Standby is not woken), and only if the phone answers there does the usual chain go on; otherwise nothing changes and a stopped Home stays stopped. `CallWatch`, `MiniTexts`, the Texts badge watch: a wait after failures (only that; a request open at the phone is left alone) ends early. Their sleeps became monitor waits so they can be ended. |
 | T5 | Low | `HomeTab.java:510` | `DateFormat.getTimeInstance(MEDIUM)` built anew for every status (every 5 s while Home is open): reads the locale's patterns each time, garbage on a 2 GB tablet. | One cached format, rebuilt when the language changes; the time zone follows a change. UI thread only. |
 
+## 1b. After the pre-release review (`docs/PRERELEASE_REVIEW_v0.2.323.md`)
+
+T2's rest could fail to drop the call mode on Android 10, where every `startBluetoothSco()` needs its own stop (R1, fixed: at most one start
+outstanding). T3: a real picture removes the black cover (R2). T1: when the floating phone lets go, the call picture reads as not heard until the
+first answer (R3). T4: a Wi-Fi nudge is never lost and gives two 2 s retries (R4). T1: the screen state is read after the receiver (R5).
+
 ## 2. Checked and found sound (no change)
 
 From the tablet worker's notes (each read in the code): `MainActivity` lifecycle (polls stop in `onHide`/`onPause`), `BootReceiver`, `FastVpn`
