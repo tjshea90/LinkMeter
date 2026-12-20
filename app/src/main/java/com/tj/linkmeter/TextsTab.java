@@ -493,6 +493,7 @@ final class TextsTab extends Tab {
     @Override
     void onShow() {
         shown = true;
+        WifiBack.add(act, pollWifiBack); // round 55 (T4): the hotspot coming back ends the poll's wait after failures
         if (!locked && mustUnlock()) {
             lockNow();
         }
@@ -521,6 +522,10 @@ final class TextsTab extends Tab {
         LOCK.left(SystemClock.elapsedRealtime());
         session++;
         pollGen++;
+        WifiBack.remove(pollWifiBack);
+        synchronized (pollPause) {
+            pollPause.notifyAll(); // a poll resting after a failure ends now (its generation is over) instead of after its wait
+        }
         act.ui.removeCallbacks(tick);
         act.ui.removeCallbacks(listRetry);
         listRetryPending = false;
@@ -892,8 +897,22 @@ final class TextsTab extends Tab {
         }
     }
 
+    /** Round 55 (T4): the poll waits here after a failure (up to 20 s), so that the tablet joining a Wi-Fi network can end the wait. */
+    private final Object pollPause = new Object();
+    /** Round 55 (T4): failed asks in a row of the running poll (0 while it hears the phone). */
+    private volatile int pollFailures;
+    /** Round 55 (T4, {@link WifiBackRules}): the phone's hotspot may be back: a poll waiting after failures asks now. Listened to while shown. */
+    private final WifiBack.Listener pollWifiBack = () -> {
+        if (WifiBackRules.endsBackoff(pollFailures)) {
+            synchronized (pollPause) {
+                pollPause.notifyAll();
+            }
+        }
+    };
+
     /** Asks the phone to say when anything changes, for as long as this tab is on screen. */
     private void startPolling() {
+        pollFailures = 0;
         final long gen = ++pollGen;
         Thread t = new Thread(() -> {
             String since = "";
@@ -911,6 +930,7 @@ final class TextsTab extends Tab {
                     since = now;
                     backoff = 2000;
                     failures = 0;
+                    pollFailures = 0;
                     // a list or conversation still behind an earlier change (its fetch failed) is asked again too
                     TextThread o = open;
                     if (changed || !problem.isEmpty() || listDue.due() || (o != null && o.behind())) {
@@ -934,6 +954,7 @@ final class TextsTab extends Tab {
                     return;
                 } catch (IOException | RuntimeException e) { // round 51 review R5: an odd answer must not end the only source of news
                     failures++;
+                    pollFailures = failures;
                     final String why = explain(e instanceof IOException ? (IOException) e : new IOException("The phone's answer could not be read.", e));
                     if (failures >= 2) { // one miss is a hiccup (a phone that was busy for a moment): ask again quietly first
                         post(() -> {
@@ -943,7 +964,11 @@ final class TextsTab extends Tab {
                         });
                     }
                     try {
-                        Thread.sleep(backoff);
+                        synchronized (pollPause) {
+                            if (gen == pollGen) {
+                                pollPause.wait(backoff); // round 55 (T4): ended early when the tablet joins a Wi-Fi network (WifiBack)
+                            }
+                        }
                     } catch (InterruptedException ie) {
                         return;
                     }
