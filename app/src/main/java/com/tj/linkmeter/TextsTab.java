@@ -588,10 +588,13 @@ final class TextsTab extends Tab {
 
     /** How long the watch waits before it asks again after the phone could not be reached (it doubles up to a minute). */
     static final long WATCH_RETRY_MS = 5_000;
+    /** Round 56 review R4: how often the number on the Texts button is looked at while another tab is in front (a phone of protocol 4). */
+    static final long QUIET_LOOK_MS = 60_000;
 
     private void watchLoop(final long gen) {
         String since = "";
         boolean v2Phone = false;
+        boolean quietPhone = false;
         boolean checked = false;
         long backoff = WATCH_RETRY_MS;
         WifiBackRules.Kick kick = new WifiBackRules.Kick(); // review R4
@@ -599,7 +602,7 @@ final class TextsTab extends Tab {
             try {
                 RemoteSms r = remote();
                 if (!checked) {
-                    Sms.State st = r.state();
+                    Sms.State st = r.state(true);
                     if (!st.supported || !st.on || !st.read) {
                         post(() -> {
                             if (gen == watchGen) {
@@ -609,15 +612,18 @@ final class TextsTab extends Tab {
                         return; // nothing to count until texts are set up (the Texts tab says what is missing)
                     }
                     v2Phone = st.version >= 2;
+                    quietPhone = st.version >= 4;
                     checked = true;
                 }
-                String now = v2Phone && !since.isEmpty() ? r.stamp(since, POLL_WAIT_S) : r.stamp();
+                // round 56 review R4 (Tj: nothing of Texts may run while the Texts tab is not in use): a phone of protocol 4 is asked once
+                // a minute, as a background look that wakes nothing there, instead of a request held open on it all the time
+                String now = quietPhone ? r.quietStamp() : v2Phone && !since.isEmpty() ? r.stamp(since, POLL_WAIT_S) : r.stamp();
                 if (gen != watchGen) {
                     return;
                 }
                 boolean changed = !now.equals(since);
                 if (changed) {
-                    final List<Sms.Thread> l = r.threads(100);
+                    final List<Sms.Thread> l = r.threads(100, quietPhone);
                     since = now; // counted: only now is the next change waited for (a failed fetch is asked again)
                     post(() -> {
                         if (gen == watchGen) {
@@ -628,7 +634,13 @@ final class TextsTab extends Tab {
                 backoff = WATCH_RETRY_MS;
                 watchFailures = 0;
                 kick.heard(watchKicks);
-                if (!v2Phone) {
+                if (quietPhone) {
+                    synchronized (watchPause) {
+                        if (gen == watchGen) {
+                            watchPause.wait(QUIET_LOOK_MS); // ended at once when the watch ends
+                        }
+                    }
+                } else if (!v2Phone) {
                     Thread.sleep(30_000); // an older phone cannot hold the request: a look now and then is enough for a number
                 } else if (!changed) {
                     Thread.sleep(150);
@@ -1756,7 +1768,8 @@ final class TextsTab extends Tab {
         out.execute(() -> {
             try {
                 Sms.DeleteResult r = remote().markRead(keys);
-                if (r.doneKeys.isEmpty()) {
+                Sms.State st = state;
+                if (r.doneKeys.isEmpty() && (st == null || st.version < 4)) { // round 56 review R10: as in tellPhoneRead
                     readRefused = true;
                 }
             } catch (IOException ignored) {

@@ -61,7 +61,11 @@ A hybrid that uses what Android allows, and nothing runs while the Texts tab is 
    (`TextsIdle` + `SmsService.idleCheck`), with the notification listener. The tablet already did no Texts work outside the tab (and the
    small badge watch while LinkMeter is on screen).
 
-What the notification way cannot do (said plainly): a chat that was read or swiped away on the phone BEFORE the tablet's Texts tab opened
+The number on the Texts button while another LinkMeter tab is in front: the tablet asks the phone once a minute as a background look
+(`bg=1`), which wakes nothing of Texts on the phone (review R4); the Texts tab itself asks live while it is open.
+
+What the notification way cannot do (said plainly): Android keeps at most 25 messages in one notification, so after a long time away only
+the newest 25 unread of one conversation can be caught; a chat that was read or swiped away on the phone BEFORE the tablet's Texts tab opened
 is not seen (it is no longer new or unread; the Messages app button shows it); pictures inside chats are not readable (Google Messages
 gives the picture only to the system); Android 15+ hides one-time codes in notifications from apps like LinkMeter; a reply to a chat
 works while Google Messages keeps its reply button usable (after that, the reply goes as an SMS to the same number if one is known).
@@ -73,5 +77,5 @@ works while Google Messages keeps its reply button usable (after that, the reply
 - [x] tablet: chats banner + Allow button + menu item, Messages app button (`AppStream.open`), chat-only subtitle "Chat (RCS)", group names in a chat, mark read not latched on v4 (no per-bubble chat label: left out to keep the bubbles as they are)
 - [x] tests in tools/test.sh (`ChatsTest`, about 115 checks; SmsV2Test now expects protocol 4)
 - [x] type-check with javac (whole app, exit 0)
-- [ ] separate review: docs/PRERELEASE_REVIEW_v0.2.N.md
+- [x] separate review: docs/PRERELEASE_REVIEW_v0.2.324.md (1 High, 3 Medium, 11 Low; all fixed, see its last section)
 - [ ] release

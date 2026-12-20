@@ -48,13 +48,13 @@ public final class ChatListener extends NotificationListenerService {
     }
 
     @Override
-    public void onNotificationRemoved(StatusBarNotification sbn) {
+    public void onNotificationRemoved(StatusBarNotification sbn, RankingMap rankingMap, int reason) {
         if (sbn == null || !ChatHub.APPS.contains(sbn.getPackageName())) {
             return;
         }
         ChatHub h = hub();
         if (h != null) {
-            h.removed(sbn);
+            h.removed(sbn, reason); // review R15: a snooze is not a read
         }
     }
 }

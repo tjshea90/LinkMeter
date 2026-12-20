@@ -458,3 +458,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-20T18:45:17Z WORK IN PROGRESS (not finished, not built): round 56 phone side of chats (ChatLog, ChatMerge, TextsIdle, ChatHub, ChatListener, SmsApi v4, idle sleep) + ChatsTest; tablet side next
 - 2026-12-20T18:50:02Z WORK IN PROGRESS (not finished, not built): round 56 tablet side (chats banner, Messages app button, chat subtitle, mark read each time on v4); all tests pass; review next
 - 2026-12-20T19:32:27Z WORK IN PROGRESS (not finished, not built): round 56 pre-release review written (docs/PRERELEASE_REVIEW_v0.2.324.md: R1 High, R2-R4 Medium, R5-R15 Low); fixing next
+- 2026-12-20T19:44:03Z WORK IN PROGRESS (not finished, not built): round 56 review fixes R1-R15 (redacted code copies, 300-conversation placement, read-on-phone, quiet badge look, idle look, worker catches, ids from clock, R9-R15); tests pass

@@ -62,6 +62,7 @@ public final class ChatsTest {
         log();
         persistence();
         merge();
+        review();
         idle();
         api();
         System.out.println(checks + " checks, " + failed + " failed");
@@ -189,12 +190,20 @@ public final class ChatsTest {
         check(b.all().size() == 2, "the file is read back");
         check(b.all().get(0).text.equals("hé 😀 \"quoted\"\nline"), "words survive the file");
         check(b.conv(conv).number.equals("+15551234567") && b.conv(conv).addrKey.equals("5551234567"), "the number survives");
+        long highest = 0;
+        for (ChatLog.Entry e : b.all()) {
+            highest = Math.max(highest, e.n);
+        }
         ChatLog.Entry m = b.addMine(conv, "next", T0 + 1);
-        check(m.n == 3, "numbering goes on after the file: " + m.n);
+        check(m.n == highest + 1, "numbering goes on after the file: " + m.n);
+        check(highest >= (T0 / 1000 - 1_700_000_000L) * 1000 && ChatLog.isChatId("c" + highest), "review R8: a new file numbers from the clock, not from 1, and the id is still valid: " + highest);
         check(!new File(f.getPath() + ".tmp").exists(), "no temp file is left");
         Files.write(f.toPath(), "{not json".getBytes(StandardCharsets.UTF_8));
+        clock.now = T0 + 5000;
         ChatLog c = new ChatLog(f, clock);
         check(c.all().isEmpty() && c.convs().isEmpty(), "a broken file starts empty, without an error");
+        ChatLog.Entry fresh = c.addMine(conv, "after", T0 + 5000);
+        check(fresh.n > m.n, "review R8: after a broken file a new message never gets an id used before: " + fresh.n + " > " + m.n);
     }
 
     static Sms.Thread th(String key, String name, long time, String... addrs) {
@@ -216,6 +225,71 @@ public final class ChatsTest {
         m.time = time;
         m.mine = mine;
         return m;
+    }
+
+    static void review() {
+        Clock clock = new Clock();
+        ChatLog log = new ChatLog(null, clock);
+        String code = ChatLog.convId("p", "s:bank");
+        // R1: a hidden copy (its lines were passed over by ChatHub) makes no conversation and renames none
+        ChatLog.Note hidden = note(code, "Messages", "", "");
+        hidden.redacted = true;
+        check(!log.take(hidden) && log.conv(code) == null, "R1: a hidden copy with no lines makes no conversation");
+        log.take(note(code, "22395", "22395", "22395", line("22395", "Your code is 482913", T0 - 1000, false)));
+        long v = log.version();
+        for (int i = 0; i < 3; i++) {
+            ChatLog.Note h = note(code, "Messages", "", "");
+            h.redacted = true;
+            log.take(h);
+        }
+        check(log.conv(code).title.equals("22395") && log.all().size() == 1 && log.version() == v,
+                "R1: three hidden copies, minutes apart, change nothing that is shown");
+
+        // R3: read on the phone while nobody listened, then a new message: the notification holds only the new one
+        String dana = ChatLog.convId("p", "s:dana");
+        log.take(note(dana, "Dana", "", "", line("Dana", "lunch?", T0 - 3 * 3600_000L, false)));
+        log.take(note(dana, "Dana", "", "", line("Dana", "or tomorrow?", T0 - 3600_000L, false)));
+        check(log.readBefore(dana, T0 - 3600_000L), "R3: what came before the notification's oldest line is read");
+        int unread = 0;
+        for (ChatLog.Entry e : log.of(dana)) {
+            unread += e.unread ? 1 : 0;
+        }
+        check(unread == 1, "R3: one unread, as on the phone");
+
+        // R12: a copy of a text is a tombstone after a day, and does not come back
+        String sms = ChatLog.convId("p", "s:sms");
+        log.take(note(sms, "Sam", "", "", line("Sam", "a text", T0 - 2 * ChatLog.SMS_COPY_MS, false)));
+        Map<Long, Integer> kinds = new HashMap<>();
+        for (ChatLog.Entry e : log.of(sms)) {
+            kinds.put(e.n, ChatLog.KIND_SMS);
+        }
+        log.classify(kinds, T0);
+        log.addMine(dana, "trigger a trim", T0);
+        check(log.of(sms).isEmpty(), "R12: an SMS copy older than a day is no longer kept whole");
+        check(!log.take(note(sms, "Sam", "", "", line("Sam", "a text", T0 - 2 * ChatLog.SMS_COPY_MS, false))), "R12: and is not taken again");
+
+        // R9: an unread chat before an unread text counts
+        List<Sms.Thread> ts = new ArrayList<>();
+        Sms.Thread t = th("5551234567", "Dana", T0, "+15551234567");
+        t.unread = true;
+        t.newIn = 1;
+        ts.add(t);
+        Sms.Msg early = msg("c1", "5551234567", "chat at nine", T0 - 30 * 60_000L, false);
+        early.unread = true;
+        Map<String, List<Sms.Msg>> by = new HashMap<>();
+        by.put("5551234567", new ArrayList<>(Collections.singletonList(early)));
+        List<Sms.Thread> l = ChatMerge.threads(ts, by, new HashMap<String, String>(), new HashMap<String, String>());
+        check(l.get(0).newIn == 2, "R9: an unread chat before an unread text counts: " + l.get(0).newIn);
+        t.unread = false;
+        t.newIn = 0;
+        l = ChatMerge.threads(ts, by, new HashMap<String, String>(), new HashMap<String, String>());
+        check(l.get(0).newIn == 0 && !l.get(0).unread, "and before a text that was read, it was read too");
+
+        // the quiet look never holds the phone
+        Map<String, String> q = new HashMap<>();
+        q.put("wait", "25");
+        q.put("bg", "1");
+        check(SmsApi.waitSeconds(q) == 0, "R4: a background look never waits");
     }
 
     static void merge() {
@@ -596,6 +670,39 @@ public final class ChatsTest {
             groupLeft |= Json.str(t, "key", "").equals(group);
         }
         check(!groupLeft, "and is gone from the list");
+
+        // R4: background looks do not ask for the chats' reader
+        int uses = chats.uses;
+        call(api, "/sms/state", "bg=1", null);
+        call(api, "/sms/stamp", "bg=1", null);
+        call(api, "/sms/threads", "limit=100&bg=1", null);
+        check(chats.uses == uses, "R4: the tablet's background looks do not wake the chats' reader");
+        call(api, "/sms/stamp", "", null);
+        check(chats.uses == uses + 1, "a look of the Texts tab does");
+
+        // R2: a chat placed by a name that is beyond the 100 newest conversations
+        for (int i = 0; i < 101; i++) {
+            Sms.Msg x = msg("s" + (100 + i), "55500" + (10000 + i), "filler " + i, T0 + 100_000 + i, false);
+            x.address = "55500" + (10000 + i);
+            fake.db.add(x);
+        }
+        Sms.Msg mom = msg("s999", "5557770000", "mom's old text", T0 - 9_000_000, false);
+        mom.address = "5557770000";
+        fake.db.add(mom);
+        fake.names.put("5557770000", "Mom");
+        String momChat = ChatLog.convId("com.google.android.apps.messaging", "s:mom");
+        clock.now = T0 + 400_000;
+        chats.log.take(note(momChat, "Mom", "", "", line("Mom", "call me", T0 + 300_000, false)));
+        List<Map<String, Object>> top = Json.objects(json(call(api, "/sms/threads", "limit=100", null)), "threads");
+        Map<String, Object> momRow = null;
+        for (Map<String, Object> row : top) {
+            if (Json.str(row, "name", "").equals("Mom")) {
+                momRow = row;
+            }
+        }
+        check(momRow != null && Json.str(momRow, "key", "").equals("5557770000"), "R2: the list files Mom's chat under her number: " + momRow);
+        List<Map<String, Object>> momMsgs = Json.objects(json(call(api, "/sms/thread", "key=5557770000&limit=50", null)), "msgs");
+        check(momMsgs.size() == 2, "R2: and opening it shows her text and the chat: " + momMsgs.size());
 
         // an old phone (no chats)
         SmsApi plain = new SmsApi(fake, new SmsOutbox(new File(dir, "outbox2"), pclock), new SmsStaging(new File(dir, "staging2"), pclock), pclock);

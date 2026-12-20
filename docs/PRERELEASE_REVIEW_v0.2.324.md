@@ -604,3 +604,40 @@ public final class ReviewProof {
     }
 }
 ```
+
+---
+
+## What was done about each finding (the writing session, 2026-12-20; every finding was read again in the code before its fix)
+
+- **R1 (High), FIXED.** `ChatHub.isPlaceholder`: a line from a person with no name, key or uri whose words are Android's
+  `redacted_notification_message` (looked up once in the system's resources, the English words as a fallback) is passed over; a notification
+  left with no lines is `Note.redacted`: it still counts as active (so the conversation is not marked read) but `ChatLog.take` makes no
+  conversation for it and never takes its title or group flag. ChatsTest `review()`: three hidden copies minutes apart change nothing.
+  (The reviewer's harness still prints PROVEN for R1 because it feeds the placeholder line straight into ChatLog, past ChatHub's filter.)
+- **R2 (Medium), FIXED.** `SmsApi.threads` places chats among the 300 newest conversations, as every other route does. ChatsTest: Mom's
+  conversation beyond the 100 newest; her chat is filed under her number in the list and opens with her text and the chat. Harness: NOT SEEN.
+- **R3 (Medium), FIXED (as suggested; to be confirmed on the phone).** `ChatHub.snapshot` -> `ChatLog.readBefore`: for a notification with
+  fewer than 25 lines, unread entries older than its oldest line were read on the phone. ChatsTest checks `readBefore`. (The harness drives
+  ChatLog directly, without the snapshot, so it still prints PROVEN.)
+- **R4 (Medium), FIXED (choice a).** The tablet's badge watch, with a phone of protocol 4, asks once a minute as a background look
+  (`bg=1`: `RemoteSms.quietStamp`, `threads(100, true)`, `state(true)`), and the phone answers it without counting it in TextsIdle, without
+  `chats.use()`, without a wait (`SmsApi.waitSeconds`), and without starting the observers (`SmsStore.QUIET`, `SmsService.serve`). The number
+  on the Texts button may then come up to a minute late; chats that came while the reader slept are counted when the Texts tab opens. An
+  older phone is asked as before. ChatsTest: background looks do not wake the reader, a Texts tab look does. (Harness: it sends the old
+  request without `bg=1`, so it still prints PROVEN; that is the old tablet's path.)
+- **R5, FIXED.** One `LOOK` Runnable; every request's end does removeCallbacks + postDelayed; no flag.
+- **R6, FIXED.** A null snapshot returns before `syncActive`; every task on ChatHub's worker catches RuntimeException.
+- **R7, FIXED.** `sleep()` clears every `active`; `markRead` presses only while bound and after this bind's first look (`looked`).
+- **R8, FIXED.** A new or lost file numbers from `seed()` (1000 numbers per second since 2023-11-14, 11 digits). The harness still prints
+  PROVEN because its clock does not move between the two files; with any real time between them the numbers differ (ChatsTest checks it).
+- **R9, FIXED.** An unread chat older than the newest text counts when the texts are unread too (`textsUnread`). Harness: NOT SEEN.
+- **R10, FIXED.** `askPhoneRead` latches only on a phone older than protocol 4.
+- **R11, FIXED.** Two or more different senders make a group; `numberOf` takes the default number, else the one mobile number, else the only
+  number, else none.
+- **R12, FIXED.** A copy of a text (KIND_SMS) older than a day becomes a tombstone (`gone`, now up to 3000); the words of all kept messages
+  are capped at 1.5 M characters. Writes stay whole-file (only while Texts is used; a few hundred KB).
+- **R13, FIXED.** `/sms/part` is not counted in TextsIdle.
+- **R14, FIXED.** `ensureWatching` drops the contact book when it registers.
+- **R15, FIXED.** `onNotificationRemoved(sbn, rankingMap, reason)`: a snooze is not a read, and a removal counts as read only if the
+  conversation is not posted again within 3 s.
+- The 25-message limit of a notification is now in docs/TEXTS_CHATS_R56.md's list of limits.

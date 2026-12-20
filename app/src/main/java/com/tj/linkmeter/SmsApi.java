@@ -291,6 +291,9 @@ final class SmsApi {
 
     /** How many seconds a /sms/stamp request may hold on: what was asked, between none and {@link #MAX_WAIT_S}. */
     static int waitSeconds(Map<String, String> q) {
+        if ("1".equals(q.get("bg"))) {
+            return 0; // review R4: a look from the background never holds the phone
+        }
         return clamp(num(q, "wait", 0), 0, MAX_WAIT_S);
     }
 
@@ -315,8 +318,9 @@ final class SmsApi {
     /** Answers one request. Never throws: a failure is a 409 with the reason. */
     FsApi.Reply handle(String route, Map<String, String> q, InputStream body, long bodyLen) {
         try {
+            boolean quiet = "1".equals(q.get("bg"));
             if (route.equals("/sms/state")) {
-                if (backend.on()) {
+                if (backend.on() && !quiet) {
                     chats.use(); // the tablet opened Texts: the chats' reader comes now, so its first look is done by the list request
                 }
                 return FsApi.Reply.json(SmsJson.state(state()));
@@ -327,7 +331,9 @@ final class SmsApi {
             if (!backend.on()) {
                 return FsApi.Reply.err(403, "off");
             }
-            chats.use();
+            if (!quiet) {
+                chats.use(); // review R4: the tablet's look for the number on its Texts button ("bg=1") does not wake the chats' reader
+            }
             switch (route) {
                 case "/sms/grant":
                     try {
@@ -391,7 +397,9 @@ final class SmsApi {
         }
         int limit = clamp(num(q, "limit", 60), 1, 300);
         List<Sms.Thread> merged = SmsMerge.threads(backend.threads(limit), outbox.all());
-        ChatView cv = chatView(merged);
+        // review R2: chats are placed among the 300 newest conversations, as on every other route (a list of 100 placed a chat by a
+        // name it did not see, and the conversation it opened was another one)
+        ChatView cv = chatView(limit >= 300 ? merged : SmsMerge.threads(backend.threads(300), outbox.all()));
         if (cv != null) {
             merged = ChatMerge.threads(merged, cv.shown, cv.titles, cv.numbers);
         }

@@ -89,7 +89,12 @@ final class RemoteSms {
 
     /** The switch and the permissions. A phone app too old for texts gives supported = false instead of an error. */
     Sms.State state() throws IOException {
-        Client.Resp r = read("/sms/state", 20_000);
+        return state(false);
+    }
+
+    /** quiet: asked as a background look (round 56 review R4: it does not wake the phone's chats reader). */
+    Sms.State state(boolean quiet) throws IOException {
+        Client.Resp r = read(quiet ? "/sms/state?bg=1" : "/sms/state", 20_000);
         if (r.code == 404 && r.body.contains("unknown request")) {
             Sms.State s = new Sms.State();
             s.supported = false;
@@ -120,11 +125,24 @@ final class RemoteSms {
     }
 
     List<Sms.Thread> threads(int limit) throws IOException {
+        return threads(limit, false);
+    }
+
+    /**
+     * quiet: round 56 review R4, the look for the number on the Texts button while another tab is in front ("bg=1"): a phone of protocol 4
+     * answers it without waking anything of Texts (no observers, no notification reader). An older phone ignores the word.
+     */
+    List<Sms.Thread> threads(int limit, boolean quiet) throws IOException {
         List<Sms.Thread> out = new ArrayList<>();
-        for (Map<String, Object> o : Json.objects(obj(read("/sms/threads?limit=" + limit, READ_MS)), "threads")) {
+        for (Map<String, Object> o : Json.objects(obj(read("/sms/threads?limit=" + limit + (quiet ? "&bg=1" : ""), READ_MS)), "threads")) {
             out.add(SmsJson.threadFrom(o));
         }
         return out;
+    }
+
+    /** Round 56 review R4: the stamp, at once, asked as a background look (see {@link #threads(int, boolean)}). */
+    String quietStamp() throws IOException {
+        return Json.str(obj(link.call("GET", "/sms/stamp?bg=1", 10000)), "stamp", "");
     }
 
     Sms.Convo thread(String key, int limit) throws IOException {

@@ -207,11 +207,13 @@ final class ChatMerge {
             Sms.Msg newest = null;
             int unreadIn = 0;
             long lastIn = 0;
+            boolean textsUnread = t.unread; // review R9: the texts' own state, before the chats
             for (Sms.Msg m : chats) {
                 if (newest == null || m.time >= newest.time) {
                     newest = m;
                 }
-                if (m.unread && !m.mine && m.time > t.time - SAME_MS) { // an unread chat older than the conversation's newest text was read
+                // an unread chat older than the conversation's newest text was read, unless that text is unread too (review R9)
+                if (m.unread && !m.mine && (textsUnread || m.time > t.time - SAME_MS)) {
                     unreadIn++;
                     lastIn = Math.max(lastIn, m.time);
                 }

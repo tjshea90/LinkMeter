@@ -17,8 +17,7 @@ final class SmsService {
     /** Round 56: is the tablet using Texts? Everything of Texts on the phone sleeps 90 s after its last request (see TextsIdle). */
     private static final TextsIdle IDLE = new TextsIdle();
     private static Handler idleHandler;
-    private static boolean idlePending;
-    private static Context appCtx;
+    private static final Runnable LOOK = SmsService::idleLook;
 
     /** The one reader of the phone's texts and contacts: Texts and Calls both use it (one set of observers, one list of contact names). */
     static synchronized SmsBackend backend(Context c) {
@@ -57,12 +56,27 @@ final class SmsService {
 
     /** Answers every /sms/* request (see SmsApi). The caller has already checked that the other device is paired. */
     static void serve(Context c, Http.Req r, OutputStream out) throws IOException {
-        IDLE.begin(android.os.SystemClock.elapsedRealtime());
+        // review R4: the tablet's background look ("bg=1", the number on its Texts button) is not use: it wakes nothing of Texts.
+        // review R13: a picture or file being downloaded is not counted either (a tablet that vanished mid-answer would hold Texts
+        // awake until the connection timed out); the Texts tab that asked for it keeps Texts awake by its own requests.
+        boolean quiet = r.query != null && "1".equals(r.query.get("bg"));
+        boolean counted = !quiet && !"/sms/part".equals(r.path);
+        if (counted) {
+            IDLE.begin(android.os.SystemClock.elapsedRealtime());
+        }
+        if (quiet) {
+            SmsStore.QUIET.set(Boolean.TRUE);
+        }
         try {
             SmsHttp.serve(api(c), r, out);
         } finally {
-            IDLE.end(android.os.SystemClock.elapsedRealtime());
-            scheduleIdleLook(c);
+            if (quiet) {
+                SmsStore.QUIET.remove();
+            }
+            if (counted) {
+                IDLE.end(android.os.SystemClock.elapsedRealtime());
+                scheduleIdleLook();
+            }
         }
     }
 
@@ -71,18 +85,13 @@ final class SmsService {
         return IDLE.awake();
     }
 
-    private static synchronized void scheduleIdleLook(Context c) {
-        if (appCtx == null) {
-            appCtx = c.getApplicationContext();
-        }
-        if (idlePending) {
-            return;
-        }
+    /** Review R5: every request's end moves the one pending look to IDLE_MS from now (no flag that a look in progress could leave stale). */
+    private static synchronized void scheduleIdleLook() {
         if (idleHandler == null) {
             idleHandler = new Handler(Looper.getMainLooper());
         }
-        idlePending = true;
-        idleHandler.postDelayed(SmsService::idleLook, TextsIdle.IDLE_MS);
+        idleHandler.removeCallbacks(LOOK);
+        idleHandler.postDelayed(LOOK, TextsIdle.IDLE_MS);
     }
 
     /** One look: still in use (look again later), or idle (the observers, their thread and the chats' listener go to sleep). */
@@ -98,11 +107,10 @@ final class SmsService {
                 }
             }
         }
-        synchronized (SmsService.class) {
-            idlePending = false;
-            if (next > 0) {
-                idlePending = true;
-                idleHandler.postDelayed(SmsService::idleLook, next);
+        if (next > 0) {
+            synchronized (SmsService.class) {
+                idleHandler.removeCallbacks(LOOK);
+                idleHandler.postDelayed(LOOK, next); // still in use: look again then (a newer request's end may move it)
             }
         }
     }

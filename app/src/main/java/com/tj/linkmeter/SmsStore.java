@@ -107,8 +107,17 @@ final class SmsStore {
         listener = r;
     }
 
+    /**
+     * Review R4 (round 56): set while the phone answers the tablet's background look (the number on its Texts button, "bg=1"): such a
+     * look never starts the observers and their thread; it reads the database once instead (scanStamp, a short-lived scan).
+     */
+    static final ThreadLocal<Boolean> QUIET = new ThreadLocal<>();
+
     private void ensureWatching() {
         if (watching) {
+            return;
+        }
+        if (Boolean.TRUE.equals(QUIET.get())) {
             return;
         }
         synchronized (watchLock) {
@@ -145,6 +154,9 @@ final class SmsStore {
                 };
                 peopleObserver = people;
                 cr.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, people);
+                synchronized (bookLock) {
+                    book = null; // review R14: names read while nothing watched the contacts (Calls) may be old: read them again
+                }
                 watching = true;
             } catch (RuntimeException e) {
                 // no permission yet, or a phone that refuses: every request then looks at the database itself. What did get registered is

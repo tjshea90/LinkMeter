@@ -39,6 +39,10 @@ final class ChatLog {
     static final long MAX_AGE_MS = 180L * 24 * 3600 * 1000;
     static final int MAX_TEXT = 20_000;
     static final int MAX_CONVS = 400;
+    /** Review R12: the words of all kept messages together, at most (characters); the oldest go first. */
+    static final long MAX_CHARS = 1_500_000;
+    /** Review R12: the copy of a text the database has is needed only so that its notification is not taken again: kept this long. */
+    static final long SMS_COPY_MS = 24L * 3600 * 1000;
 
     /** A conversation of the messaging app, as its notification names it. */
     static final class Conv {
@@ -84,6 +88,11 @@ final class ChatLog {
         boolean group;
         String addrKey = "";
         String number = "";
+        /**
+         * Review R1: Android (15 and later) handed LinkMeter a hidden copy of this notification (it holds a one-time code): its lines were
+         * passed over, and its title is the messaging app's name, not the conversation's.
+         */
+        boolean redacted;
         final List<Line> lines = new ArrayList<>();
     }
 
@@ -116,7 +125,7 @@ final class ChatLog {
      * What was removed from the tablet, by {@link #sig}: a notification that still shows it does not bring it back. Oldest first, capped.
      */
     private final java.util.LinkedHashSet<String> gone = new java.util.LinkedHashSet<>();
-    static final int MAX_GONE = 1000;
+    static final int MAX_GONE = 3000;
     private long next = 1;
     private long version = 1;
     private boolean loaded;
@@ -203,18 +212,21 @@ final class ChatLog {
         long now = clock.getAsLong();
         boolean any = false;
         Conv c = convs.get(note.conv);
+        if (c == null && note.lines.isEmpty()) {
+            return false; // review R1: nothing to keep (a hidden copy, for one): no conversation is made for it
+        }
         if (c == null) {
             c = new Conv();
             c.id = note.conv;
             convs.put(c.id, c);
             any = true;
         }
-        String title = cut(note.title, 200);
+        String title = note.redacted ? "" : cut(note.title, 200);
         if (!title.isEmpty() && !title.equals(c.title)) {
             c.title = title;
             any = true;
         }
-        if (note.group != c.group) {
+        if (note.group != c.group && !note.redacted) {
             c.group = note.group;
             any = true;
         }
@@ -271,6 +283,26 @@ final class ChatLog {
         boolean any = false;
         for (Entry e : msgs) {
             if (e.unread && !active.contains(e.conv)) {
+                e.unread = false;
+                any = true;
+            }
+        }
+        if (any) {
+            changed();
+        }
+        return any;
+    }
+
+    /**
+     * Review R3: the conversation's notification, seen at a look after the listener slept, holds only messages from {@code oldest} on:
+     * what came before and is still unread here was read on the phone meanwhile (the messaging app shows only the unread ones). The caller
+     * passes only a notification with fewer lines than Android keeps (25), so that none was dropped by Android itself.
+     */
+    synchronized boolean readBefore(String conv, long oldest) {
+        load();
+        boolean any = false;
+        for (Entry e : msgs) {
+            if (e.unread && e.conv.equals(conv) && e.time < oldest) {
                 e.unread = false;
                 any = true;
             }
@@ -451,8 +483,25 @@ final class ChatLog {
                 return c != 0 ? c : Long.compare(a.n, b.n);
             }
         });
-        while (!msgs.isEmpty() && (msgs.size() > MAX_MSGS || msgs.get(0).time < oldest)) {
-            msgs.remove(0);
+        // review R12: a copy of a text the database has is not shown; after a day it is only a tombstone, so it is not taken again
+        long copies = clock.getAsLong() - SMS_COPY_MS;
+        for (int i = msgs.size() - 1; i >= 0; i--) {
+            Entry e = msgs.get(i);
+            if (e.kind == KIND_SMS && e.time < copies) {
+                gone.add(sig(e.conv, e.mine, e.time, e.text));
+                msgs.remove(i);
+            }
+        }
+        long chars = 0;
+        for (Entry e : msgs) {
+            chars += e.text.length() + e.sender.length();
+        }
+        while (!msgs.isEmpty() && (msgs.size() > MAX_MSGS || msgs.get(0).time < oldest || chars > MAX_CHARS)) {
+            Entry e = msgs.remove(0);
+            chars -= e.text.length() + e.sender.length();
+        }
+        while (gone.size() > MAX_GONE) {
+            gone.remove(gone.iterator().next());
         }
         if (convs.size() > MAX_CONVS) {
             Set<String> used = new HashSet<>();
@@ -484,12 +533,14 @@ final class ChatLog {
             return;
         }
         loaded = true;
+        // review R8: a new or lost file numbers from the clock, never from 1 again: the tablet hides deleted messages by id
+        next = seed();
         if (file == null || !file.isFile()) {
             return;
         }
         try {
             Map<String, Object> m = Json.parseObject(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
-            next = Math.max(1, Json.num(m, "next", 1));
+            next = Math.max(next, Json.num(m, "next", 1));
             for (Map<String, Object> o : Json.objects(m, "convs")) {
                 Conv c = new Conv();
                 c.id = Json.str(o, "id", "");
@@ -528,7 +579,18 @@ final class ChatLog {
             convs.clear();
             msgs.clear();
             gone.clear();
+            next = Math.max(next, seed());
         }
+    }
+
+    /**
+     * Review R8: where numbering starts in a new (or lost) file: 1000 numbers for every second since 2023-11-14 (11 digits until about
+     * 2050, inside the 12 that an id may have), so a file started later never hands out a number an earlier one used (that would take more
+     * than 1000 messages a second).
+     */
+    private long seed() {
+        long s = clock.getAsLong() / 1000 - 1_700_000_000L;
+        return Math.max(1, s * 1000);
     }
 
     private void save() {

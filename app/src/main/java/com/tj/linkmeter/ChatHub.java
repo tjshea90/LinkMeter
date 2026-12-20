@@ -80,6 +80,13 @@ final class ChatHub implements SmsApi.Chats {
     };
     /** The bound listener, null while unbound. */
     private volatile ChatListener live;
+    /** Review R7: the first look of this bind is done (until then, what the buttons say about the phone may be old). */
+    private volatile boolean looked;
+    /** Review R15: when a conversation's notification went (it counts as read a few seconds later, unless it comes back). */
+    private final Map<String, Long> goneAt = new HashMap<>();
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    /** Android keeps at most this many messages in a MessagingStyle notification (MessagingStyle.MAXIMUM_RETAINED_MESSAGES). */
+    private static final int MAX_LINES = 25;
     private volatile long rebindAt = -1_000_000;
     private volatile Runnable onChange;
     /** One worker thread for reading notifications and the file; it ends after 20 s with nothing to do. */
@@ -140,7 +147,13 @@ final class ChatHub implements SmsApi.Chats {
     void sleep() {
         ChatListener l = live;
         live = null;
+        looked = false;
         rebindAt = -1_000_000;
+        synchronized (buttons) {
+            for (Buttons b : buttons.values()) {
+                b.active = false; // review R7: nobody watches the phone now; the next look says what is still there
+            }
+        }
         if (l != null) {
             try {
                 l.requestUnbind();
@@ -162,12 +175,20 @@ final class ChatHub implements SmsApi.Chats {
             return;
         }
         live = l;
-        work.execute(() -> snapshot(l));
+        looked = false;
+        work.execute(() -> {
+            try {
+                snapshot(l);
+            } catch (RuntimeException e) {
+                // review R6: one odd notification must not end the phone's app (an uncaught error on this thread would)
+            }
+        });
     }
 
     void disconnected(ChatListener l) {
         if (live == l) {
             live = null;
+            looked = false;
         }
     }
 
@@ -186,19 +207,30 @@ final class ChatHub implements SmsApi.Chats {
                 b.active = false;
             }
         }
-        if (all != null) {
-            for (StatusBarNotification sbn : all) {
-                if (sbn == null || !APPS.contains(sbn.getPackageName())) {
-                    continue;
-                }
-                ChatLog.Note n = read(sbn);
-                if (n != null) {
-                    active.add(n.conv);
-                    any |= log.take(n);
+        if (all == null) {
+            return; // review R6: not bound after all, or the system did not answer: that is not "nothing is on the phone"
+        }
+        for (StatusBarNotification sbn : all) {
+            if (sbn == null || !APPS.contains(sbn.getPackageName())) {
+                continue;
+            }
+            ChatLog.Note n = read(sbn);
+            if (n != null) {
+                active.add(n.conv);
+                any |= log.take(n);
+                if (!n.redacted && !n.lines.isEmpty() && n.lines.size() < MAX_LINES) {
+                    long oldest = Long.MAX_VALUE;
+                    for (ChatLog.Line ln : n.lines) {
+                        oldest = Math.min(oldest, ln.time);
+                    }
+                    any |= log.readBefore(n.conv, oldest); // review R3: read on the phone while nobody listened
                 }
             }
         }
         any |= log.syncActive(active);
+        if (live == l) {
+            looked = true;
+        }
         if (any) {
             changed();
         }
@@ -209,32 +241,67 @@ final class ChatHub implements SmsApi.Chats {
             return;
         }
         work.execute(() -> {
-            ChatLog.Note n = read(sbn);
-            if (n != null && log.take(n)) {
-                changed();
+            try {
+                ChatLog.Note n = read(sbn);
+                if (n != null) {
+                    synchronized (goneAt) {
+                        goneAt.remove(n.conv); // review R15: it came back (posted again): not read
+                    }
+                    if (log.take(n)) {
+                        changed();
+                    }
+                }
+            } catch (RuntimeException e) {
+                // review R6: passed over
             }
         });
     }
 
-    void removed(final StatusBarNotification sbn) {
-        if (live == null) {
+    /** Review R15: a snooze is not a read; a removal counts as read only if the conversation is not posted again within 3 s. */
+    private static final int REASON_SNOOZED = 18;
+    private static final long GONE_GRACE_MS = 3_000;
+
+    void removed(final StatusBarNotification sbn, int reason) {
+        if (live == null || reason == REASON_SNOOZED) {
             return;
         }
-        work.execute(() -> {
-            String conv = convOf(sbn);
-            if (conv == null) {
-                return;
+        final String conv;
+        try {
+            conv = convOf(sbn);
+        } catch (RuntimeException e) {
+            return;
+        }
+        if (conv == null) {
+            return;
+        }
+        final long at = SystemClock.elapsedRealtime();
+        synchronized (buttons) {
+            Buttons b = buttons.get(conv);
+            if (b != null) {
+                b.active = false; // the buttons are kept: a reply button usually still works after the notification went
             }
-            synchronized (buttons) {
-                Buttons b = buttons.get(conv);
-                if (b != null) {
-                    b.active = false; // the buttons are kept: a reply button usually still works after the notification went
+        }
+        synchronized (goneAt) {
+            goneAt.put(conv, at);
+        }
+        main.postDelayed(() -> {
+            synchronized (goneAt) {
+                Long when = goneAt.get(conv);
+                if (when == null || when != at) {
+                    return; // posted again, or a newer removal decides
                 }
+                goneAt.remove(conv);
             }
-            if (log.markRead(conv)) { // read or swiped away on the phone
-                changed();
-            }
-        });
+            work.execute(() -> {
+                try {
+                    if (log.markRead(conv)) { // read or swiped away on the phone
+                        changed();
+                    }
+                } catch (RuntimeException e) {
+                    // review R6: passed over
+                }
+            });
+        }, GONE_GRACE_MS);
     }
 
     // ------------------------------------------------------------ reading a notification
@@ -276,6 +343,8 @@ final class ChatHub implements SmsApi.Chats {
             note.group = x.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false);
             Person self = x.getParcelable(Notification.EXTRA_MESSAGING_PERSON);
             Uri personUri = null;
+            Set<String> senders = new HashSet<>();
+            int hidden = 0;
             for (Parcelable p : arr) {
                 if (!(p instanceof Bundle)) {
                     continue;
@@ -290,6 +359,13 @@ final class ChatHub implements SmsApi.Chats {
                 l.sender = l.mine ? "" : who != null ? str(who.getName()) : str(whoName);
                 String type = b.getString("type");
                 l.media = type != null && !type.startsWith("text/");
+                if (!l.mine && isPlaceholder(who, whoName, l.text)) {
+                    hidden++; // review R1: Android's hidden copy of a one-time code: not a message
+                    continue;
+                }
+                if (!l.mine) {
+                    senders.add(l.sender);
+                }
                 if (!l.mine && who != null && who.getUri() != null && personUri == null) {
                     try {
                         personUri = Uri.parse(who.getUri());
@@ -298,6 +374,12 @@ final class ChatHub implements SmsApi.Chats {
                     }
                 }
                 note.lines.add(l);
+            }
+            if (hidden > 0 && note.lines.isEmpty()) {
+                note.redacted = true; // the whole notification was hidden: its title is the app's name, not the conversation's
+            }
+            if (senders.size() > 1) {
+                note.group = true; // review R11: two people wrote in it, whatever the flag says
             }
             if (!note.group) {
                 String num = numberOf(personUri);
@@ -311,6 +393,42 @@ final class ChatHub implements SmsApi.Chats {
         } catch (RuntimeException e) {
             return null; // a notification that cannot be read is passed over
         }
+    }
+
+    /** Android's words for a hidden notification ("Sensitive notification content hidden"), looked up once. */
+    private static volatile String placeholder;
+
+    private static String placeholderText() {
+        String p = placeholder;
+        if (p == null) {
+            p = "Sensitive notification content hidden";
+            try {
+                android.content.res.Resources r = android.content.res.Resources.getSystem();
+                int id = r.getIdentifier("redacted_notification_message", "string", "android");
+                if (id != 0) {
+                    p = r.getString(id);
+                }
+            } catch (RuntimeException e) {
+                // the English words then
+            }
+            placeholder = p;
+        }
+        return p;
+    }
+
+    /**
+     * Review R1: Android 15 and later give an app like LinkMeter a hidden copy of a notification that holds a one-time code: one message
+     * from a person without a name, with the words "Sensitive notification content hidden" and the time of delivery (so it would be a new
+     * message at every look).
+     */
+    static boolean isPlaceholder(Person who, CharSequence whoName, String text) {
+        boolean nameless = (who != null && str(who.getName()).isEmpty() && who.getKey() == null && who.getUri() == null)
+                || (who == null && whoName != null && whoName.length() == 0);
+        if (!nameless) {
+            return false;
+        }
+        String t = text == null ? "" : text.trim();
+        return t.equals(placeholderText()) || t.equals("Sensitive notification content hidden");
     }
 
     private static boolean samePerson(Person a, Person b) {
@@ -340,13 +458,47 @@ final class ChatHub implements SmsApi.Chats {
                 return "";
             }
             String id = contact.getLastPathSegment();
+            // review R11: the contact's default number, else its one mobile number, else its only number; with several and none of
+            // those, no number (the chat is then placed by its name, or stays its own conversation: never a guess like a landline)
+            String primary = "";
+            List<String> mobiles = new ArrayList<>();
+            List<String> all = new ArrayList<>();
             try (Cursor c = cr.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                    new String[] {ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.IS_SUPER_PRIMARY},
-                    ContactsContract.CommonDataKinds.Phone.CONTACT_ID + " = ?", new String[] {id},
-                    ContactsContract.CommonDataKinds.Phone.IS_SUPER_PRIMARY + " DESC")) {
-                if (c != null && c.moveToFirst() && !c.isNull(0)) {
-                    return PhoneNumbers.forSending(c.getString(0));
+                    new String[] {ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.IS_SUPER_PRIMARY,
+                            ContactsContract.CommonDataKinds.Phone.TYPE},
+                    ContactsContract.CommonDataKinds.Phone.CONTACT_ID + " = ?", new String[] {id}, null)) {
+                while (c != null && c.moveToNext()) {
+                    if (c.isNull(0)) {
+                        continue;
+                    }
+                    String n = PhoneNumbers.forSending(c.getString(0));
+                    if (n.isEmpty()) {
+                        continue;
+                    }
+                    boolean known = false;
+                    for (String a : all) {
+                        known |= PhoneNumbers.key(a).equals(PhoneNumbers.key(n));
+                    }
+                    if (known) {
+                        continue;
+                    }
+                    all.add(n);
+                    if (!c.isNull(1) && c.getInt(1) != 0) {
+                        primary = n;
+                    }
+                    if (!c.isNull(2) && c.getInt(2) == ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE) {
+                        mobiles.add(n);
+                    }
                 }
+            }
+            if (!primary.isEmpty()) {
+                return primary;
+            }
+            if (mobiles.size() == 1) {
+                return mobiles.get(0);
+            }
+            if (all.size() == 1) {
+                return all.get(0);
             }
         } catch (RuntimeException e) {
             // no such contact, or not allowed
@@ -488,7 +640,8 @@ final class ChatHub implements SmsApi.Chats {
             active = b != null && b.active;
         }
         boolean pressed = false;
-        if (a != null && active) { // only a notification that is still there: an old button could mark newer messages read
+        if (a != null && active && live != null && looked) {
+            // only a notification that is still there, seen by this bind's look (review R7): an old button could mark newer messages read
             try {
                 a.actionIntent.send();
                 pressed = true;
