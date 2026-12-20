@@ -78,4 +78,20 @@ works while Google Messages keeps its reply button usable (after that, the reply
 - [x] tests in tools/test.sh (`ChatsTest`, about 115 checks; SmsV2Test now expects protocol 4)
 - [x] type-check with javac (whole app, exit 0)
 - [x] separate review: docs/PRERELEASE_REVIEW_v0.2.324.md (1 High, 3 Medium, 11 Low; all fixed, see its last section)
-- [ ] release
+- [x] second fresh re-check of the fixes (same file, N1-N6)
+- [ ] release (the closing plain checkpoint; expected v0.2.324)
+
+## 5. Checks for Tj (on the devices; never send a text from someone else's account to test)
+
+1. Install the new release on BOTH the phone and the tablet.
+2. Tablet, Texts tab: if an amber line says chats are not shown yet, tap Allow (it uses Shizuku on the phone). If it cannot, on the phone:
+   Settings > Notifications > Device and app notifications > LinkMeter > on. The amber line then goes.
+3. Ask someone who uses Google Messages or an iPhone to send you a message (a chat), and leave it unread on the phone. Open Texts on the
+   tablet: the message shows in that person's conversation within a few seconds, and the list says it is new.
+4. Close LinkMeter on the tablet (or switch the tablet's screen off), get another chat on the phone, wait a few minutes, open Texts again:
+   it is there too. That is the "while asleep" case.
+5. Open that conversation on the tablet: on the phone, Google Messages' notification for it goes away (marked read there too).
+6. Answer from the tablet: the person gets it as a chat (blue/RCS bubble in Google Messages on the phone).
+7. Tap the speech-bubble button at the top of the Texts list: the real Google Messages opens on the tablet (Run app).
+8. A one-time code text left unread on the phone shows once in the tablet's list, with no "Sensitive notification content hidden" bubble.
+9. Battery: leave the tablet on another tab, or close it, for an hour; Settings > Battery on the phone should show no extra LinkMeter use.

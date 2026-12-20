@@ -240,13 +240,20 @@ final class ChatHub implements SmsApi.Chats {
         if (live == null) {
             return;
         }
+        try {
+            String c = convOf(sbn);
+            if (c != null) {
+                synchronized (goneAt) {
+                    goneAt.remove(c); // review R15 / re-check N2: it came back (posted again): not read. Here, on the main thread, as the timer
+                }
+            }
+        } catch (RuntimeException e) {
+            // read below decides
+        }
         work.execute(() -> {
             try {
                 ChatLog.Note n = read(sbn);
                 if (n != null) {
-                    synchronized (goneAt) {
-                        goneAt.remove(n.conv); // review R15: it came back (posted again): not read
-                    }
                     if (log.take(n)) {
                         changed();
                     }
@@ -261,8 +268,30 @@ final class ChatHub implements SmsApi.Chats {
     private static final int REASON_SNOOZED = 18;
     private static final long GONE_GRACE_MS = 3_000;
 
+    /**
+     * Re-check N2: the removals that mean the person saw it (a tap, a swipe, clear all, the messaging app cancelling it after it was read,
+     * a listener or the assistant cancelling it). Anything else (a snooze, the app being updated or suspended, lockdown, a timeout) is not
+     * a read.
+     */
+    static boolean meansRead(int reason) {
+        switch (reason) {
+            case 1: // REASON_CLICK
+            case 2: // REASON_CANCEL
+            case 3: // REASON_CANCEL_ALL
+            case 8: // REASON_APP_CANCEL
+            case 9: // REASON_APP_CANCEL_ALL
+            case 10: // REASON_LISTENER_CANCEL
+            case 11: // REASON_LISTENER_CANCEL_ALL
+            case 12: // REASON_GROUP_SUMMARY_CANCELED
+            case 22: // REASON_ASSISTANT_CANCEL
+                return true;
+            default:
+                return false;
+        }
+    }
+
     void removed(final StatusBarNotification sbn, int reason) {
-        if (live == null || reason == REASON_SNOOZED) {
+        if (live == null || reason == REASON_SNOOZED || !meansRead(reason)) {
             return;
         }
         final String conv;

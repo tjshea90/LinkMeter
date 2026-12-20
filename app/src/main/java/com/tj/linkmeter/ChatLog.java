@@ -226,11 +226,16 @@ final class ChatLog {
             c.title = title;
             any = true;
         }
-        if (note.group != c.group && !note.redacted) {
-            c.group = note.group;
+        if (note.group && !c.group && !note.redacted) {
+            c.group = true; // once a group, always (a later notification with one sender in it does not make it one person's)
             any = true;
         }
-        if (!note.addrKey.isEmpty() && !note.addrKey.equals(c.addrKey)) {
+        if (c.group && !c.addrKey.isEmpty()) {
+            c.addrKey = ""; // re-check N4: a group first seen with one sender is not that person's conversation
+            c.number = "";
+            any = true;
+        }
+        if (!c.group && !note.addrKey.isEmpty() && !note.addrKey.equals(c.addrKey)) {
             c.addrKey = note.addrKey;
             c.number = cut(note.number, 40);
             any = true;
@@ -584,8 +589,8 @@ final class ChatLog {
     }
 
     /**
-     * Review R8: where numbering starts in a new (or lost) file: 1000 numbers for every second since 2023-11-14 (11 digits until about
-     * 2050, inside the 12 that an id may have), so a file started later never hands out a number an earlier one used (that would take more
+     * Review R8: where numbering starts in a new (or lost) file: 1000 numbers for every second since 2023-11-14 (12 digits from 2027 until about
+     * 2055, the most an id may have), so a file started later never hands out a number an earlier one used (that would take more
      * than 1000 messages a second).
      */
     private long seed() {

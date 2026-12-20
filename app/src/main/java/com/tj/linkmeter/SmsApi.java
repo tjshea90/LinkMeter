@@ -331,7 +331,7 @@ final class SmsApi {
             if (!backend.on()) {
                 return FsApi.Reply.err(403, "off");
             }
-            if (!quiet) {
+            if (!quiet && !route.equals("/sms/part")) { // re-check N3: a download is not a visit
                 chats.use(); // review R4: the tablet's look for the number on its Texts button ("bg=1") does not wake the chats' reader
             }
             switch (route) {
@@ -399,7 +399,8 @@ final class SmsApi {
         List<Sms.Thread> merged = SmsMerge.threads(backend.threads(limit), outbox.all());
         // review R2: chats are placed among the 300 newest conversations, as on every other route (a list of 100 placed a chat by a
         // name it did not see, and the conversation it opened was another one)
-        ChatView cv = chatView(limit >= 300 ? merged : SmsMerge.threads(backend.threads(300), outbox.all()));
+        ChatView cv = chats.convs().isEmpty() ? null // re-check N5: no second scan when there are no chats
+                : chatView(limit >= 300 ? merged : SmsMerge.threads(backend.threads(300), outbox.all()));
         if (cv != null) {
             merged = ChatMerge.threads(merged, cv.shown, cv.titles, cv.numbers);
         }

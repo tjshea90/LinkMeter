@@ -157,6 +157,8 @@ final class SmsStore {
                 synchronized (bookLock) {
                     book = null; // review R14: names read while nothing watched the contacts (Calls) may be old: read them again
                 }
+                // re-check N1: a scan made while nothing watched (the tablet's background look) must not be trusted for 30 s from now on
+                dirty.incrementAndGet();
                 watching = true;
             } catch (RuntimeException e) {
                 // no permission yet, or a phone that refuses: every request then looks at the database itself. What did get registered is
