@@ -928,8 +928,11 @@ final class TextsTab extends Tab {
     /** Round 55 (T4): failed asks in a row of the running poll (0 while it hears the phone). */
     private volatile int pollFailures;
     /** Round 55 (T4, {@link WifiBackRules}): the phone's hotspot may be back: a poll waiting after failures asks now. Listened to while shown. */
+    /** Round 55 review R4 pattern: nudges so far (see {@link WifiBackRules.Kick}); a nudge is never lost and gives two short waits. */
+    private volatile int pollKicks;
     private final WifiBack.Listener pollWifiBack = () -> {
         if (WifiBackRules.endsBackoff(pollFailures)) {
+            pollKicks++; // main thread only
             synchronized (pollPause) {
                 pollPause.notifyAll();
             }
@@ -944,6 +947,7 @@ final class TextsTab extends Tab {
             String since = "";
             long backoff = 2000;
             int failures = 0;
+            WifiBackRules.Kick kick = new WifiBackRules.Kick(); // round 55: as the badge watch (review R4)
             while (gen == pollGen) {
                 try {
                     RemoteSms r = remote();
@@ -957,6 +961,7 @@ final class TextsTab extends Tab {
                     backoff = 2000;
                     failures = 0;
                     pollFailures = 0;
+                    kick.heard(pollKicks);
                     // a list or conversation still behind an earlier change (its fetch failed) is asked again too
                     TextThread o = open;
                     if (changed || !problem.isEmpty() || listDue.due() || (o != null && o.behind())) {
@@ -990,9 +995,10 @@ final class TextsTab extends Tab {
                         });
                     }
                     try {
+                        long wait = kick.waitAfterFailure(pollKicks, backoff);
                         synchronized (pollPause) {
-                            if (gen == pollGen) {
-                                pollPause.wait(backoff); // round 55 (T4): ended early when the tablet joins a Wi-Fi network (WifiBack)
+                            if (gen == pollGen && kick.mayWait(pollKicks)) {
+                                pollPause.wait(wait); // round 55 (T4): ended early when the tablet joins a Wi-Fi network (WifiBack)
                             }
                         }
                     } catch (InterruptedException ie) {
