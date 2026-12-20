@@ -84,7 +84,13 @@ final class SmsAccess {
         if (has(c, Manifest.permission.READ_CONTACTS) && !has(c, WRITE_CONTACTS)) {
             Priv.run("pm grant " + pkg + " " + WRITE_CONTACTS, 15); // so that the tablet can save a contact here; texts work without it
         }
+        if (!ChatHub.granted(c)) {
+            // round 56: chats (RCS) are read from the messaging app's notifications, which needs notification access; the listener is
+            // bound only while the tablet uses Texts (ChatHub), so allowing it costs nothing the rest of the time
+            Priv.run("cmd notification allow_listener " + ChatHub.component(c).flattenToString(), 15);
+        }
         String left = note(c);
-        return left.isEmpty() ? "Texts are allowed." : sb + left;
+        String chats = ChatHub.granted(c) ? "" : "\nChats (RCS) need notification access: Settings > Notifications > Device and app notifications > LinkMeter.";
+        return left.isEmpty() ? "Texts are allowed." + chats : sb + left + chats;
     }
 }

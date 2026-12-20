@@ -32,12 +32,15 @@ final class SmsApi {
     /**
      * 2 = /sms/stamp can wait for news, /sms/thread pages back in time, /sms/search, /sms/delete, /sms/read.
      * 3 = /sms/contact saves or renames a contact on the phone, /sms/contacts can list many.
+     * 4 = round 56: chats (RCS) read from the messaging app's notifications are in the lists ("c12" messages, "c:..." conversations),
+     *     /sms/send to a "c:..." address answers through the notification, /sms/state says "ch" (see {@link Chats}).
      */
-    static final int VERSION = 3;
+    static final int VERSION = 4;
     /** The longest a /sms/stamp request may wait for news, in seconds. */
     static final int MAX_WAIT_S = 25;
     private static final Pattern PROVIDER_ID = Pattern.compile("[sm][0-9]{1,12}");
     private static final Pattern OUTBOX_ID = Pattern.compile("o[0-9]{1,12}");
+    private static final Pattern CHAT_ID = Pattern.compile("c[0-9]{1,12}");
     static final long MAX_BODY = 256 * 1024;
     /** The most contacts one /sms/contacts request may list (the tablet's Contacts screen asks for many; the suggestions ask for 20). */
     static final int MAX_CONTACTS = 1000;
@@ -156,7 +159,88 @@ final class SmsApi {
         }
     }
 
+    /**
+     * Round 56: the chats (RCS) that the phone saw in the messaging app's notifications (see {@link ChatLog}, ChatHub on the phone). Chat
+     * messages are never in Android's messages database, so they come from here and are put into the conversations by {@link ChatMerge}.
+     */
+    interface Chats {
+        /** A Texts request came in: the notification reader is asked to be there (it is let go of when the tablet stops asking). */
+        void use();
+
+        /** {@link Sms#CHATS_OFF} or {@link Sms#CHATS_ON} ({@link Sms#CHATS_UNKNOWN}: this phone cannot read chats at all). */
+        int state();
+
+        /** What to do about chats, "" when they are read. */
+        String note();
+
+        /** Changes whenever a chat arrives or changes. */
+        String stamp();
+
+        /** The kept messages, oldest first, with the young ones decided first (the database is asked about them). */
+        List<ChatLog.Entry> entries();
+
+        List<ChatLog.Conv> convs();
+
+        /** Sends through the conversation's reply button. ok=false with a sentence when it has none or it failed. */
+        Sms.SendResult reply(String conv, String text);
+
+        /** Presses the conversation's "Mark as read" in the messaging app (and marks it read here). True if the button was pressed. */
+        boolean markRead(String conv);
+
+        /** Removes messages and conversations from the phone's copy (the messaging app keeps its own). Returns the message ids removed. */
+        List<String> remove(List<String> ids, List<String> convs);
+    }
+
+    /** A phone (or a test) without chats. */
+    static final Chats NO_CHATS = new Chats() {
+        @Override
+        public void use() {}
+
+        @Override
+        public int state() {
+            return Sms.CHATS_UNKNOWN;
+        }
+
+        @Override
+        public String note() {
+            return "";
+        }
+
+        @Override
+        public String stamp() {
+            return "";
+        }
+
+        @Override
+        public List<ChatLog.Entry> entries() {
+            return new ArrayList<>();
+        }
+
+        @Override
+        public List<ChatLog.Conv> convs() {
+            return new ArrayList<>();
+        }
+
+        @Override
+        public Sms.SendResult reply(String conv, String text) {
+            Sms.SendResult r = new Sms.SendResult();
+            r.error = "This phone cannot answer chats.";
+            return r;
+        }
+
+        @Override
+        public boolean markRead(String conv) {
+            return false;
+        }
+
+        @Override
+        public List<String> remove(List<String> ids, List<String> convs) {
+            return new ArrayList<>();
+        }
+    };
+
     private final Backend backend;
+    private final Chats chats;
     private final SmsOutbox outbox;
     private final SmsStaging staging;
     private final LongSupplier clock;
@@ -174,12 +258,22 @@ final class SmsApi {
     private final ChangeGate gate = new ChangeGate();
 
     SmsApi(Backend backend, SmsOutbox outbox, SmsStaging staging, LongSupplier clock) {
+        this(backend, NO_CHATS, outbox, staging, clock);
+    }
+
+    SmsApi(Backend backend, Chats chats, SmsOutbox outbox, SmsStaging staging, LongSupplier clock) {
         this.backend = backend;
+        this.chats = chats == null ? NO_CHATS : chats;
         this.outbox = outbox;
         this.staging = staging;
         this.clock = clock;
         backend.setChangeListener(gate::bump);
         outbox.setOnChange(gate::bump);
+    }
+
+    /** Round 56: news from outside the database's observers (a chat arrived): a waiting /sms/stamp answers at once. */
+    void bumpNews() {
+        gate.bump();
     }
 
     private static String p(Map<String, String> q, String key, String def) {
@@ -213,6 +307,8 @@ final class SmsApi {
         s.contacts = backend.canContacts();
         s.contactsWrite = backend.canWriteContacts();
         s.note = backend.note();
+        s.chats = chats.state();
+        s.chatNote = chats.note();
         return s;
     }
 
@@ -220,6 +316,9 @@ final class SmsApi {
     FsApi.Reply handle(String route, Map<String, String> q, InputStream body, long bodyLen) {
         try {
             if (route.equals("/sms/state")) {
+                if (backend.on()) {
+                    chats.use(); // the tablet opened Texts: the chats' reader comes now, so its first look is done by the list request
+                }
                 return FsApi.Reply.json(SmsJson.state(state()));
             }
             if (!route.startsWith("/sms/")) {
@@ -228,6 +327,7 @@ final class SmsApi {
             if (!backend.on()) {
                 return FsApi.Reply.err(403, "off");
             }
+            chats.use();
             switch (route) {
                 case "/sms/grant":
                     try {
@@ -291,13 +391,20 @@ final class SmsApi {
         }
         int limit = clamp(num(q, "limit", 60), 1, 300);
         List<Sms.Thread> merged = SmsMerge.threads(backend.threads(limit), outbox.all());
+        ChatView cv = chatView(merged);
+        if (cv != null) {
+            merged = ChatMerge.threads(merged, cv.shown, cv.titles, cv.numbers);
+        }
         List<Object> out = new ArrayList<>();
         for (Sms.Thread t : merged) {
             if (out.size() >= limit) {
                 break;
             }
-            if (t.providerId == 0 && !t.addresses.isEmpty()) {
-                t.name = namesOf(t.addresses); // a person only the tablet's record knows
+            if (t.providerId == 0 && !t.addresses.isEmpty() && !ChatLog.isConvId(t.addresses.get(0))) {
+                String n = namesOf(t.addresses); // a person only the tablet's record (or a chat) knows
+                if (!(cv != null && cv.titles.containsKey(t.key) && n.equals(PhoneNumbers.pretty(t.addresses.get(0))))) {
+                    t.name = n; // a contact's name wins; a bare number does not replace the chat's own name for it
+                }
             }
             out.add(SmsJson.thread(t));
         }
@@ -315,6 +422,9 @@ final class SmsApi {
         }
         int limit = clamp(num(q, "limit", 100), 1, 500);
         long before = num(q, "before", 0);
+        if (ChatLog.isConvId(key)) {
+            return chatThread(key, limit, before);
+        }
         List<Sms.Msg> logged = outbox.forKey(key);
         List<Sms.Msg> asked;
         if (before > 0) { // the page before the one the tablet has
@@ -330,6 +440,17 @@ final class SmsApi {
             asked = backend.messages(key, limit + 1);
         }
         List<Sms.Msg> merged = SmsMerge.thread(asked, logged);
+        ChatView cv = chatView(backend.threads(300));
+        List<Sms.Msg> chatMsgs = cv == null ? null : cv.shown.get(key);
+        if (chatMsgs != null && !chatMsgs.isEmpty()) {
+            List<Sms.Msg> page = new ArrayList<>();
+            for (Sms.Msg c : chatMsgs) {
+                if (before <= 0 || c.time < before) {
+                    page.add(c);
+                }
+            }
+            merged = ChatMerge.messages(merged, page);
+        }
         boolean more = false; // one message more than asked for was fetched, to find out
         if (merged.size() > limit) {
             merged = new ArrayList<>(merged.subList(merged.size() - limit, merged.size()));
@@ -346,10 +467,18 @@ final class SmsApi {
                     }
                 }
             }
+            String num = cv == null ? null : cv.numbers.get(key);
+            if (head.addresses.isEmpty() && num != null && !num.isEmpty()) {
+                head.addresses.add(num); // a person only a chat knows
+            }
             if (head.addresses.isEmpty()) {
                 head.addresses.add(key);
             }
             head.name = namesOf(head.addresses);
+            String title = cv == null ? null : cv.titles.get(key);
+            if (title != null && !title.isEmpty() && head.name.equals(PhoneNumbers.pretty(head.addresses.get(0)))) {
+                head.name = title;
+            }
         }
         List<Object> msgs = new ArrayList<>();
         for (Sms.Msg m : merged) {
@@ -368,7 +497,99 @@ final class SmsApi {
     }
 
     private String currentStamp() {
-        return backend.stamp() + "|" + outbox.stamp();
+        String c = chats.stamp();
+        return backend.stamp() + "|" + outbox.stamp() + (c.isEmpty() ? "" : "|c" + c);
+    }
+
+    // ------------------------------------------------------------ round 56: chats in the conversations
+
+    /** The chats, placed in the conversations. */
+    private static final class ChatView {
+        final Map<String, List<ChatLog.Conv>> byKey;
+        final Map<String, List<Sms.Msg>> shown = new HashMap<>();
+        final Map<String, String> titles = new HashMap<>();
+        final Map<String, String> numbers = new HashMap<>();
+
+        ChatView(Map<String, List<ChatLog.Conv>> byKey) {
+            this.byKey = byKey;
+        }
+    }
+
+    /** null when there are no chats. {@code threads}: the conversations to place them in (their keys and names). */
+    private ChatView chatView(List<Sms.Thread> threads) {
+        List<ChatLog.Conv> convs = chats.convs();
+        if (convs.isEmpty()) {
+            return null;
+        }
+        ChatView v = new ChatView(ChatMerge.byKey(convs, threads));
+        Map<String, String> keyOf = new HashMap<>();
+        Map<String, ChatLog.Conv> byId = new HashMap<>();
+        for (Map.Entry<String, List<ChatLog.Conv>> e : v.byKey.entrySet()) {
+            for (ChatLog.Conv c : e.getValue()) {
+                keyOf.put(c.id, e.getKey());
+                byId.put(c.id, c);
+            }
+        }
+        Map<String, List<ChatLog.Entry>> entries = new HashMap<>();
+        for (ChatLog.Entry e : chats.entries()) {
+            String k = keyOf.get(e.conv);
+            if (k == null) {
+                continue;
+            }
+            List<ChatLog.Entry> l = entries.get(k);
+            if (l == null) {
+                l = new ArrayList<>();
+                entries.put(k, l);
+            }
+            l.add(e);
+        }
+        for (Map.Entry<String, List<ChatLog.Entry>> e : entries.entrySet()) {
+            v.shown.put(e.getKey(), ChatMerge.shown(e.getValue(), e.getKey(), byId));
+        }
+        ChatMerge.namesAndNumbers(v.byKey, v.titles, v.numbers);
+        return v;
+    }
+
+    /** A conversation that only chats have (a group chat, or someone the notification did not say the number of). */
+    private FsApi.Reply chatThread(String key, int limit, long before) throws IOException {
+        ChatView cv = chatView(backend.threads(300));
+        List<Sms.Msg> all = cv == null ? null : cv.shown.get(key);
+        List<Sms.Msg> page = new ArrayList<>();
+        if (all != null) {
+            for (Sms.Msg m : all) {
+                if (before <= 0 || m.time < before) {
+                    page.add(m);
+                }
+            }
+        }
+        page = ChatMerge.messages(new ArrayList<Sms.Msg>(), page);
+        boolean more = false;
+        if (page.size() > limit) {
+            page = new ArrayList<>(page.subList(page.size() - limit, page.size()));
+            more = true;
+        }
+        List<Object> msgs = new ArrayList<>();
+        for (Sms.Msg m : page) {
+            msgs.add(SmsJson.msg(m));
+        }
+        String title = cv == null ? null : cv.titles.get(key);
+        Map<String, Object> who = new java.util.LinkedHashMap<>(ChatMerge.senders(page));
+        List<Object> addr = new ArrayList<>();
+        addr.add(key);
+        return FsApi.Reply.json(Json.obj("key", key, "name", title == null || title.isEmpty() ? "Chat" : title, "addr", addr, "msgs", msgs,
+                "more", more, "who", who));
+    }
+
+    /** The chat conversations in a conversation (a "c:" key is its own). */
+    private List<String> convsOf(String key, ChatView cv) {
+        List<String> out = new ArrayList<>();
+        List<ChatLog.Conv> l = cv == null ? null : cv.byKey.get(key);
+        if (l != null) {
+            for (ChatLog.Conv c : l) {
+                out.add(c.id);
+            }
+        }
+        return out;
     }
 
     /**
@@ -413,6 +634,16 @@ final class SmsApi {
                     found.add(m);
                 }
             }
+            ChatView cv = chatView(backend.threads(300));
+            if (cv != null) {
+                for (List<Sms.Msg> l : cv.shown.values()) { // chats are only in the phone's copy of the notifications
+                    for (Sms.Msg m : l) {
+                        if (m.body.toLowerCase(Locale.ROOT).contains(low) && !ChatMerge.copyOf(m, found)) {
+                            found.add(m);
+                        }
+                    }
+                }
+            }
             Collections.sort(found, new Comparator<Sms.Msg>() {
                 @Override
                 public int compare(Sms.Msg a, Sms.Msg b) {
@@ -423,6 +654,13 @@ final class SmsApi {
             Map<String, String> names = new HashMap<>();
             for (Sms.Thread t : SmsMerge.threads(backend.threads(300), outbox.all())) {
                 names.put(t.key, t.name);
+            }
+            if (cv != null) {
+                for (Map.Entry<String, String> e : cv.titles.entrySet()) {
+                    if (!names.containsKey(e.getKey())) {
+                        names.put(e.getKey(), e.getValue());
+                    }
+                }
             }
             for (Sms.Msg m : found) {
                 if (out.size() >= limit) {
@@ -467,11 +705,14 @@ final class SmsApi {
         Sms.DeleteResult r = new Sms.DeleteResult();
         List<String> providerIds = new ArrayList<>();
         List<String> logIds = new ArrayList<>();
+        List<String> chatIds = new ArrayList<>();
         for (String id : ids) {
             if (PROVIDER_ID.matcher(id).matches()) {
                 providerIds.add(id);
             } else if (OUTBOX_ID.matcher(id).matches()) {
                 logIds.add(id);
+            } else if (CHAT_ID.matcher(id).matches()) {
+                chatIds.add(id);
             } else {
                 r.failedIds.add(id);
             }
@@ -479,13 +720,24 @@ final class SmsApi {
         outbox.remove(logIds);
         r.doneIds.addAll(logIds); // gone from the record, or never there: either way gone
         List<String> askKeys = new ArrayList<>();
+        List<String> chatConvs = new ArrayList<>();
+        ChatView cv = keys.isEmpty() ? null : chatView(backend.threads(300));
         for (String k : keys) {
             if (k.isEmpty() || k.length() > 400) {
                 r.failedKeys.add(k);
                 continue;
             }
             outbox.removeKey(k);
-            askKeys.add(k);
+            chatConvs.addAll(convsOf(k, cv));
+            if (ChatLog.isConvId(k)) {
+                r.doneKeys.add(k); // only the phone's copy of the chat had it
+            } else {
+                askKeys.add(k);
+            }
+        }
+        if (!chatIds.isEmpty() || !chatConvs.isEmpty()) {
+            chats.remove(chatIds, chatConvs);
+            r.doneIds.addAll(chatIds); // gone from the phone's copy (the messaging app keeps its own)
         }
         if (!providerIds.isEmpty() || !askKeys.isEmpty()) {
             addAll(r, backend.delete(providerIds, askKeys));
@@ -503,7 +755,26 @@ final class SmsApi {
         if (keys.size() > 100) {
             return FsApi.Reply.err(409, "That is too many at once.");
         }
-        return FsApi.Reply.json(SmsJson.deleteResult(backend.markRead(keys)));
+        // round 56: the messaging app's own "Mark as read" button (in its notification) marks the conversation read in the messaging app
+        // itself, which then writes the database: the one way an app that is not the default messaging app can do it
+        Sms.DeleteResult r = new Sms.DeleteResult();
+        List<String> rest = new ArrayList<>();
+        ChatView cv = chatView(backend.threads(300));
+        for (String k : keys) {
+            boolean pressed = false;
+            for (String c : convsOf(k, cv)) {
+                pressed |= chats.markRead(c);
+            }
+            if (pressed || ChatLog.isConvId(k)) {
+                r.doneKeys.add(k);
+            } else {
+                rest.add(k);
+            }
+        }
+        if (!rest.isEmpty()) {
+            addAll(r, backend.markRead(rest));
+        }
+        return FsApi.Reply.json(SmsJson.deleteResult(r));
     }
 
     private static byte[] readBody(InputStream body, long len, long max) throws IOException {
@@ -558,6 +829,9 @@ final class SmsApi {
         if (rawTo.isEmpty()) {
             return failed("Who is it for? Add a name or a number.");
         }
+        if (rawTo.size() == 1 && ChatLog.isConvId(rawTo.get(0).trim().toLowerCase(Locale.ROOT))) {
+            return chatSend(rawTo.get(0).trim().toLowerCase(Locale.ROOT), text, ids, Json.str(m, "cid", ""));
+        }
         if (rawTo.size() > MAX_RECIPIENTS) {
             return failed("That is too many people (the limit is " + MAX_RECIPIENTS + ").");
         }
@@ -596,6 +870,14 @@ final class SmsApi {
         out.text = text;
         out.subject = subject;
         boolean mms = !out.files.isEmpty() || out.to.size() > 1 || !subject.isEmpty();
+        if (!mms && out.to.size() == 1) {
+            // round 56: a conversation whose newest message is a chat is answered as a chat (as Google Messages itself would), when its
+            // notification's reply button is there; otherwise, or when that fails, as a text, as before
+            FsApi.Reply asChat = chatReplyIfNewest(PhoneNumbers.threadKey(out.to), text, Json.str(m, "cid", ""));
+            if (asChat != null) {
+                return asChat;
+            }
+        }
 
         Sms.Msg msg = new Sms.Msg();
         msg.key = PhoneNumbers.threadKey(out.to);
@@ -652,6 +934,83 @@ final class SmsApi {
             }
         }
         return FsApi.Reply.json(Json.obj("ok", true, "id", logged.id));
+    }
+
+    /** A message to a chat conversation, through its notification's reply button (never as a text: there is no number to text). */
+    private FsApi.Reply chatSend(String conv, String text, List<String> ids, String cid) throws IOException {
+        if (!ids.isEmpty()) {
+            staging.release(ids);
+            return failed("Pictures and files cannot go into a chat from the tablet. Use the Messages app button to send them.");
+        }
+        if (text.trim().isEmpty()) {
+            return failed("There is nothing to send.");
+        }
+        if (text.length() > MAX_TEXT) {
+            return failed("That message is too long.");
+        }
+        ChatView cv = chatView(backend.threads(300));
+        List<String> convs = convsOf(conv, cv);
+        if (convs.isEmpty()) {
+            return failed("This chat is no longer on the phone. Use the Messages app button to answer it.");
+        }
+        return replyOnce(convs.get(convs.size() - 1), text, cid, true);
+    }
+
+    /** The same send twice (a repeated request) is answered once; see {@link #recentSends}. failIsReply: a failure is the answer. */
+    private FsApi.Reply replyOnce(String conv, String text, String cid, boolean failIsReply) {
+        if (!cid.isEmpty()) {
+            synchronized (recentSends) {
+                String first = recentSends.get(cid);
+                if (first != null) {
+                    return FsApi.Reply.json(Json.obj("ok", true, "id", first));
+                }
+                recentSends.put(cid, "");
+            }
+        }
+        Sms.SendResult r = chats.reply(conv, text);
+        if (r.ok) {
+            if (!cid.isEmpty()) {
+                synchronized (recentSends) {
+                    recentSends.put(cid, r.id);
+                }
+            }
+            return FsApi.Reply.json(Json.obj("ok", true, "id", r.id, "chat", true));
+        }
+        forgetSend(cid);
+        return failIsReply ? failed(r.error.isEmpty() ? "The chat could not be answered from here. Use the Messages app button." : r.error) : null;
+    }
+
+    /** null: send it as a text. Else the answer of a chat reply (see the caller). */
+    private FsApi.Reply chatReplyIfNewest(String key, String text, String cid) throws IOException {
+        ChatView cv = chatView(backend.threads(300));
+        List<Sms.Msg> chatMsgs = cv == null ? null : cv.shown.get(key);
+        if (chatMsgs == null || chatMsgs.isEmpty()) {
+            return null;
+        }
+        Sms.Msg newestChat = null;
+        for (Sms.Msg c : chatMsgs) {
+            if (newestChat == null || c.time >= newestChat.time) {
+                newestChat = c;
+            }
+        }
+        long newestText = 0;
+        for (Sms.Msg s : backend.messages(key, 1)) {
+            newestText = Math.max(newestText, s.time);
+        }
+        for (Sms.Msg s : outbox.forKey(key)) {
+            newestText = Math.max(newestText, s.time);
+        }
+        if (newestChat == null || newestChat.time < newestText) {
+            return null;
+        }
+        String conv = null; // the newest chat's own notification conversation answers
+        for (ChatLog.Entry e : chats.entries()) {
+            if (e.id().equals(newestChat.id)) {
+                conv = e.conv;
+                break;
+            }
+        }
+        return conv == null ? null : replyOnce(conv, text, cid, false);
     }
 
     private void forgetSend(String cid) {

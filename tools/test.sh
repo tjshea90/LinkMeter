@@ -264,12 +264,15 @@ echo "== Texts, pure parts (phone-number keys, merging the phone's messages with
 javac -proc:none -encoding UTF-8 -cp "$out" -d "$out" $FM/PhoneNumbers.java $FM/Sms.java $FM/SmsPreview.java $FM/SmsMerge.java $FM/MmsPdu.java $FM/MmsFit.java $FM/TextTime.java tools/test/SmsPureTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.SmsPureTest || fail=1
 echo "== Texts protocol (the real server code and the real client over a real socket against a fake phone: privacy, permissions, lists, threads, sending, files, the outbox log)"
-javac -proc:none -encoding UTF-8 -cp "$out" -d "$out" $FM/ChangeGate.java $FM/SmsJson.java $FM/SmsOutbox.java $FM/SmsStaging.java $FM/SmsApi.java $FM/SmsHttp.java $FM/RemoteSms.java \
+javac -proc:none -encoding UTF-8 -cp "$out" -d "$out" $FM/ChangeGate.java $FM/SmsJson.java $FM/SmsOutbox.java $FM/SmsStaging.java $FM/SmsApi.java $FM/SmsHttp.java $FM/RemoteSms.java $FM/ChatLog.java $FM/ChatMerge.java \
   tools/test/SmsProtocolTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.SmsProtocolTest || fail=1
 echo "== Texts protocol 2 (waiting for news instead of asking every 3 s, paging back through a conversation, search, delete and mark read, over a real socket)"
 javac -proc:none -encoding UTF-8 -cp "$out" -d "$out" tools/test/SmsV2Test.java || fail=1
 java -cp "$out" com.tj.linkmeter.SmsV2Test || fail=1
+echo "== Chats (RCS) from the messaging app's notifications, round 56 (ChatLog: what the phone keeps, numbered, capped, removed ones stay removed, read on the phone = read; ChatMerge: one person is one conversation, a text the database has is never shown twice; TextsIdle: Texts on the phone sleep 90 s after the last request; SmsApi protocol 4: lists, conversations, answering a chat through its reply button or as a text, mark read, search, delete, an older phone)"
+javac -proc:none -encoding UTF-8 -cp "$out" -d "$out" $FM/TextsIdle.java tools/test/ChatsTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.ChatsTest || fail=1
 echo "== Calls, the rules (CallRules: what may be dialed, over every short string of the keypad's characters: no emergency number and no # or inner * ever passes; how a number is shown while typed; the keypad's letters; which contacts a typed number finds; the call log's grouping; the timer words; the wire form of everything; what the headset card says and offers in every state)"
 javac -proc:none -encoding UTF-8 -cp "$out" -d "$out" $FM/ContactBook.java $FM/Calls.java $FM/CallTracker.java $FM/CallRules.java $FM/CallJson.java $FM/HeadsetRules.java tools/test/CallsLogicTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.CallsLogicTest || fail=1

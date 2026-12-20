@@ -306,7 +306,7 @@ public final class SmsV2Test {
         try (Srv srv = new Srv()) {
             RemoteSms sms = srv.sms();
             Sms.State st = sms.state();
-            eq(3, st.version, "the phone says it speaks protocol 3");
+            eq(4, st.version, "the phone says it speaks protocol 4 (round 56: chats)");
             String s0 = sms.stamp();
             check(!s0.isEmpty(), "there is a stamp");
 

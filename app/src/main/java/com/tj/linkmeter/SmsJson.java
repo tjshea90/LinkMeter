@@ -9,7 +9,8 @@ final class SmsJson {
     private SmsJson() {}
 
     static Map<String, Object> state(Sms.State s) {
-        return Json.obj("v", s.version, "on", s.on, "read", s.read, "send", s.send, "contacts", s.contacts, "cw", s.contactsWrite, "note", s.note);
+        return Json.obj("v", s.version, "on", s.on, "read", s.read, "send", s.send, "contacts", s.contacts, "cw", s.contactsWrite, "note", s.note,
+                "ch", s.chats, "chn", s.chatNote);
     }
 
     static Sms.State stateFrom(Map<String, Object> m) {
@@ -21,6 +22,8 @@ final class SmsJson {
         s.contacts = Json.bool(m, "contacts", false);
         s.contactsWrite = Json.bool(m, "cw", false);
         s.note = Json.str(m, "note", "");
+        s.chats = (int) Json.num(m, "ch", Sms.CHATS_UNKNOWN); // an older phone does not say
+        s.chatNote = Json.str(m, "chn", "");
         return s;
     }
 

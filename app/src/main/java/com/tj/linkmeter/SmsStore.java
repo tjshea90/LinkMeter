@@ -1120,6 +1120,61 @@ final class SmsStore {
     }
 
     /** Texts and picture messages whose text contains the query (letters of any case), newest first. */
+    /**
+     * Round 56: does the database hold this message that a notification of the messaging app showed (the messaging app notifies texts too,
+     * not only chats)? A text with the same words on the same side within 10 minutes, or, for a picture, a picture message on the same
+     * side within 2 minutes. Two or three small queries, asked once or twice per message (ChatHub keeps the answer). null when the database
+     * could not be asked (the message stays undecided: shown, and asked about again later; nothing is lost).
+     */
+    Boolean hasCopy(String text, long time, boolean mine, boolean media) {
+        String w = text == null ? "" : text.trim().replaceAll("\\s+", " ");
+        try {
+            if (!w.isEmpty() && !(media && w.equals("Photo"))) {
+                long span = ChatMerge.SAME_MS;
+                try (Cursor c = query(SMS, new String[] {"_id", "body", "type"}, "date >= ? AND date <= ?",
+                        new String[] {Long.toString(time - span), Long.toString(time + span)}, "date DESC", 200)) {
+                    while (c != null && c.moveToNext()) {
+                        boolean out = lng(c, "type", 1) != 1;
+                        if (out == mine && str(c, "body").trim().replaceAll("\\s+", " ").equals(w)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            long spanS = (media ? ChatMerge.SAME_MEDIA_MS : ChatMerge.SAME_MS) / 1000;
+            List<Long> ids = new ArrayList<>();
+            try (Cursor c = query(MMS, new String[] {"_id", "msg_box"}, "date >= ? AND date <= ?",
+                    new String[] {Long.toString(time / 1000 - spanS), Long.toString(time / 1000 + spanS)}, "date DESC", 100)) {
+                while (c != null && c.moveToNext()) {
+                    boolean out = lng(c, "msg_box", 1) != 1;
+                    if (out == mine) {
+                        ids.add(lng(c, "_id", -1));
+                    }
+                }
+            }
+            if (ids.isEmpty()) {
+                return false;
+            }
+            if (media || w.isEmpty()) {
+                return true; // a picture message on the same side at that time
+            }
+            StringBuilder in = new StringBuilder();
+            for (long id : ids) {
+                in.append(in.length() > 0 ? "," : "").append(id);
+            }
+            try (Cursor c = query(MMS_PART, new String[] {"_id", "mid", "ct", "text"}, "mid IN (" + in + ") AND ct = 'text/plain'", null, "_id", 200)) {
+                while (c != null && c.moveToNext()) {
+                    if (str(c, "text").trim().replaceAll("\\s+", " ").equals(w)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     List<Sms.Msg> search(String q, int limit) {
         rawThreads(300, false); // so that a message can be given the key of its conversation
         List<Sms.Msg> out = new ArrayList<>();

@@ -1,6 +1,8 @@
 package com.tj.linkmeter;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -12,6 +14,11 @@ final class SmsService {
     private static SmsOutbox outbox;
     private static SmsApi api;
     private static SmsBackend backend;
+    /** Round 56: is the tablet using Texts? Everything of Texts on the phone sleeps 90 s after its last request (see TextsIdle). */
+    private static final TextsIdle IDLE = new TextsIdle();
+    private static Handler idleHandler;
+    private static boolean idlePending;
+    private static Context appCtx;
 
     /** The one reader of the phone's texts and contacts: Texts and Calls both use it (one set of observers, one list of contact names). */
     static synchronized SmsBackend backend(Context c) {
@@ -39,14 +46,64 @@ final class SmsService {
     private static synchronized SmsApi api(Context c) throws IOException {
         if (api == null) {
             Context app = c.getApplicationContext();
-            api = new SmsApi(backend(app), outbox(app), new SmsStaging(new File(app.getCacheDir(), "sms-staging"), System::currentTimeMillis),
+            ChatHub chats = ChatHub.get(app);
+            api = new SmsApi(backend(app), chats, outbox(app), new SmsStaging(new File(app.getCacheDir(), "sms-staging"), System::currentTimeMillis),
                     System::currentTimeMillis);
+            final SmsApi a = api;
+            chats.setChangeListener(a::bumpNews);
         }
         return api;
     }
 
     /** Answers every /sms/* request (see SmsApi). The caller has already checked that the other device is paired. */
     static void serve(Context c, Http.Req r, OutputStream out) throws IOException {
-        SmsHttp.serve(api(c), r, out);
+        IDLE.begin(android.os.SystemClock.elapsedRealtime());
+        try {
+            SmsHttp.serve(api(c), r, out);
+        } finally {
+            IDLE.end(android.os.SystemClock.elapsedRealtime());
+            scheduleIdleLook(c);
+        }
+    }
+
+    /** Is the tablet using Texts now (a request in the last 90 s)? The chats' listener asks when Android binds it. */
+    static boolean textsAwake() {
+        return IDLE.awake();
+    }
+
+    private static synchronized void scheduleIdleLook(Context c) {
+        if (appCtx == null) {
+            appCtx = c.getApplicationContext();
+        }
+        if (idlePending) {
+            return;
+        }
+        if (idleHandler == null) {
+            idleHandler = new Handler(Looper.getMainLooper());
+        }
+        idlePending = true;
+        idleHandler.postDelayed(SmsService::idleLook, TextsIdle.IDLE_MS);
+    }
+
+    /** One look: still in use (look again later), or idle (the observers, their thread and the chats' listener go to sleep). */
+    private static void idleLook() {
+        long next;
+        synchronized (IDLE) {
+            next = IDLE.look(android.os.SystemClock.elapsedRealtime());
+            if (next < 0) {
+                sleep(); // the observers of the texts and contacts and their thread
+                ChatHub h = ChatHub.peek();
+                if (h != null) {
+                    h.sleep(); // the notification listener lets go
+                }
+            }
+        }
+        synchronized (SmsService.class) {
+            idlePending = false;
+            if (next > 0) {
+                idlePending = true;
+                idleHandler.postDelayed(SmsService::idleLook, next);
+            }
+        }
     }
 }

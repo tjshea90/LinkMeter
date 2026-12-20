@@ -6,7 +6,7 @@ import java.util.Locale;
 final class PhoneNumbers {
     private PhoneNumbers() {}
 
-    private static String digits(String s) {
+    static String digits(String s) {
         StringBuilder d = new StringBuilder();
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);

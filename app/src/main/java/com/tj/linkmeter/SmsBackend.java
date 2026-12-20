@@ -131,6 +131,11 @@ final class SmsBackend implements SmsApi.Backend {
         SmsSender.send(ctx, out, msgId);
     }
 
+    /** Round 56: does the database hold this message that a notification showed (null: it could not be asked)? */
+    Boolean hasCopy(String text, long time, boolean mine, boolean media) {
+        return canRead() ? store.hasCopy(text, time, mine, media) : null;
+    }
+
     @Override
     public byte[] scale(byte[] image, int px) {
         return ImageScale.jpeg(image, px, 80);

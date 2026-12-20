@@ -129,7 +129,18 @@ final class Sms {
         boolean contactsWrite;
         /** A sentence about what is missing, "" when all is well. */
         String note = "";
+        /**
+         * Round 56 (protocol 4): chat (RCS) messages, read from the messaging app's notifications. {@link #CHATS_UNKNOWN} = an older phone,
+         * {@link #CHATS_OFF} = the phone has not given LinkMeter notification access yet, {@link #CHATS_ON} = chats are read.
+         */
+        int chats = CHATS_UNKNOWN;
+        /** What to do about chats, in a sentence ("" when they are read). */
+        String chatNote = "";
     }
+
+    static final int CHATS_UNKNOWN = 0;
+    static final int CHATS_OFF = 1;
+    static final int CHATS_ON = 2;
 
     /** What the phone did when asked to save a contact or to rename one. */
     static final class ContactResult {
