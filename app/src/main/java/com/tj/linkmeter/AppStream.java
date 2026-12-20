@@ -187,6 +187,34 @@ final class AppStream {
     }
 
     /**
+     * Round 56 (Tj: "share the google messages app itself when I go to the texts tab"): shows ONE app of the phone at once, with no list:
+     * the Texts tab's "Messages app" button, for what the light Texts view cannot do (pictures in chats, a chat whose notification is gone,
+     * the messaging app's settings). The same wake, unlock and sleep afterwards as an app picked from the list; nothing of the Screen tab
+     * is paused or restarted (the hooks are those of the Screen tab only).
+     */
+    static void open(final MainActivity act, final String pkg, final String label) {
+        onOpenHook = null;
+        onCloseHook = null;
+        closeOwed = false;
+        final int gen = PICK_GEN.incrementAndGet();
+        Call.runOverHotspot(act, "GET", "/screen/state", 4000, (okState, textState, jsonState) -> {
+            if (gen != PICK_GEN.get()) {
+                return; // the app ended (or another was opened) before the phone answered: nothing is woken, nothing is owed
+            }
+            wokeIt = okState && jsonState != null && !jsonState.optBoolean("on", true);
+            PinSync.ensure(act, () -> act.ui.post(() -> {
+                if (gen != PICK_GEN.get()) {
+                    return;
+                }
+                Call.runOverHotspot(act, "POST", PhonePower.wake(RUN, gen), 30000, (ok, text, json) -> {
+                    // nothing to show: starting the app wakes and unlocks the phone again if this failed
+                });
+            }));
+        });
+        new AppStream(act, pkg, label).show();
+    }
+
+    /**
      * keepAsking: the "Apps" button of an app that is shown now. That app's end did not put the phone to sleep (keepAwake), so whether the
      * phone was asleep BEFORE any of this is still what wokeIt says: it is not looked at again (the phone is awake because of this tablet now).
      */

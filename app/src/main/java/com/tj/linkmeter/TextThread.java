@@ -127,7 +127,7 @@ final class TextThread {
         this.key = key;
         this.name = name;
         this.addresses = new ArrayList<>(addresses);
-        this.group = key.indexOf(',') >= 0 || addresses.size() > 1;
+        this.group = key.indexOf(',') >= 0 || addresses.size() > 1 || ChatLog.isConvId(key); // round 56: a chat of its own may be a group
         due.stale(); // round 51 review R4: the first load counts as news too, so a failed first load is asked again
         this.seenAtOpen = tab.local().seenAt(key);
     }
@@ -375,6 +375,9 @@ final class TextThread {
     private String subtitleText() {
         if (addresses.size() > 1) {
             return addresses.size() + " people";
+        }
+        if (!addresses.isEmpty() && ChatLog.isConvId(addresses.get(0))) {
+            return "Chat (RCS)"; // round 56: a chat the phone saw in the messaging app's notifications; it has no number to show
         }
         return addresses.isEmpty() ? "" : PhoneNumbers.pretty(addresses.get(0));
     }

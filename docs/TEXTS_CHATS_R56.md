@@ -67,11 +67,11 @@ gives the picture only to the system); Android 15+ hides one-time codes in notif
 works while Google Messages keeps its reply button usable (after that, the reply goes as an SMS to the same number if one is known).
 
 ## 4. Status (keep true)
-- [ ] phone: TextsIdle + idle sleep of observers
-- [ ] phone: ChatListener, ChatHub, ChatLog, ChatMerge (pure, tested), SmsApi v4 (state chats, merged threads/thread, chat reply, mark read)
-- [ ] phone: grant notification access through Shizuku (SmsAccess)
-- [ ] tablet: chats banner + allow button, Messages app button, chat tag on bubbles, chat-only subtitle, mark read not latched on v4
-- [ ] tests in tools/test.sh
-- [ ] type-check with javac
+- [x] phone: TextsIdle + idle sleep of observers (`SmsService.serve` begin/end, `idleLook`)
+- [x] phone: ChatListener, ChatHub, ChatLog, ChatMerge (pure, tested), SmsApi v4 (state chats, merged threads/thread, chat reply, mark read, search, delete)
+- [x] phone: grant notification access through Shizuku (SmsAccess)
+- [x] tablet: chats banner + Allow button + menu item, Messages app button (`AppStream.open`), chat-only subtitle "Chat (RCS)", group names in a chat, mark read not latched on v4 (no per-bubble chat label: left out to keep the bubbles as they are)
+- [x] tests in tools/test.sh (`ChatsTest`, about 115 checks; SmsV2Test now expects protocol 4)
+- [x] type-check with javac (whole app, exit 0)
 - [ ] separate review: docs/PRERELEASE_REVIEW_v0.2.N.md
 - [ ] release

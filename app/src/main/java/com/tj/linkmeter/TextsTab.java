@@ -275,7 +275,10 @@ final class TextsTab extends Tab {
         out.execute(() -> {
             try {
                 Sms.DeleteResult r = remote().markRead(java.util.Collections.singletonList(key));
-                if (r.doneKeys.isEmpty()) {
+                Sms.State st = state;
+                if (r.doneKeys.isEmpty() && (st == null || st.version < 4)) {
+                    // an older phone can only try its database, which refuses every time. A phone of round 56 also presses the
+                    // conversation's "Mark as read" in the messaging app's notification, which works whenever there is one: asked each time
                     readRefused = true;
                 }
             } catch (IOException ignored) {
@@ -792,6 +795,11 @@ final class TextsTab extends Tab {
                                 + "Open LinkMeter on the phone, Phone tab, and tap \"" + PhoneScreenRules.TEXTS_BUTTON + "\". Shizuku has to be "
                                 + "running on the phone for this to work from here.", "Check again", this::loadState, null, null);
                     } else {
+                        if (fs != null && fs.version >= 4 && fs.chats == Sms.CHATS_OFF) {
+                            // round 56: texts are allowed, chats are not (no Shizuku, or Android refused): the way by hand
+                            Toast.makeText(act, "The phone could not allow chats by itself. On the phone: Settings > Notifications > Device and app "
+                                    + "notifications > LinkMeter > on.", Toast.LENGTH_LONG).show();
+                        }
                         applyState(fs, fe);
                     }
                 }
@@ -1086,7 +1094,7 @@ final class TextsTab extends Tab {
         bannerRow.setGravity(Gravity.CENTER_VERTICAL);
         bannerRow.setBackgroundColor(Ui.CARD);
         bannerRow.addView(banner, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        bannerButton = Ui.quiet(act, "Try again", v -> retryNow());
+        bannerButton = Ui.quiet(act, "Try again", v -> bannerPressed());
         bannerButton.setVisibility(View.GONE);
         bannerRow.addView(bannerButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         col.addView(bannerRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1170,6 +1178,7 @@ final class TextsTab extends Tab {
         titles.addView(titleView);
         titles.addView(subtitleView);
         normalBar.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        normalBar.addView(TextsViews.icon(act, Icons.Kind.CHAT, "Open Google Messages from the phone", v -> openMessagesApp()));
         normalBar.addView(TextsViews.icon(act, Icons.Kind.SEARCH, "Search", v -> openSearch()));
         normalBar.addView(TextsViews.icon(act, Icons.Kind.MORE, "More", v -> showMenu()));
 
@@ -1269,9 +1278,33 @@ final class TextsTab extends Tab {
             return;
         }
         boolean show = !problem.isEmpty();
-        banner.setText(show ? problem : "");
-        banner.setVisibility(show ? View.VISIBLE : View.GONE);
-        bannerButton.setVisibility(show ? View.VISIBLE : View.GONE);
+        boolean chats = !show && chatsOff();
+        banner.setText(show ? problem : chats ? CHATS_OFF_LINE : "");
+        banner.setVisibility(show || chats ? View.VISIBLE : View.GONE);
+        bannerButton.setText(chats ? "Allow" : "Try again");
+        bannerButton.setVisibility(show || chats ? View.VISIBLE : View.GONE);
+    }
+
+    /** Round 56: the line that says chats are missing until the phone gives notification access (its button asks the phone to). */
+    static final String CHATS_OFF_LINE = "Chats (RCS) from Google Messages are not shown yet: the phone has to let LinkMeter read its notifications.";
+
+    /** Round 56: the phone can read chats but has not been allowed to (notification access). */
+    private boolean chatsOff() {
+        Sms.State st = state;
+        return st != null && st.version >= 4 && st.chats == Sms.CHATS_OFF;
+    }
+
+    private void bannerPressed() {
+        if (problem.isEmpty() && chatsOff()) {
+            grant();
+        } else {
+            retryNow();
+        }
+    }
+
+    /** Round 56: the real Google Messages of the phone, on this tablet (the Run app), for what the Texts view cannot do. */
+    private void openMessagesApp() {
+        AppStream.open(act, "com.google.android.apps.messaging", "Messages");
     }
 
     private void retryNow() {
@@ -1900,6 +1933,12 @@ final class TextsTab extends Tab {
         });
         labels.add("Mark all as read");
         acts.add(this::readAll);
+        labels.add("Open Google Messages from the phone");
+        acts.add(this::openMessagesApp);
+        if (chatsOff()) {
+            labels.add("Show chats (RCS) too");
+            acts.add(this::grant);
+        }
         labels.add("Refresh now");
         acts.add(this::retryNow);
         labels.add("Contacts");
