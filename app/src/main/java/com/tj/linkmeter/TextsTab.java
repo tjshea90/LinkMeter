@@ -321,7 +321,7 @@ final class TextsTab extends Tab {
     /** A clean screen: nothing open, nothing selected, answers that are still on their way are ignored (a rebuilt tab, or the lock). */
     private void resetScreen() {
         session++;
-        pollGen++;
+        endPoll(); // review R8: a poll resting after a failure ends now, not after its wait
         open = null;
         openKey = "";
         composing = false;
@@ -702,7 +702,7 @@ final class TextsTab extends Tab {
         messageMode = true;
         open = null;
         openKey = "";
-        pollGen++;
+        endPoll(); // review R8
         act.backHandler = null;
         act.setTabBarVisible(true);
         LinearLayout col = new LinearLayout(act);
@@ -748,6 +748,7 @@ final class TextsTab extends Tab {
 
     private void applyState(Sms.State st, String err) {
         state = st;
+        stateFailed = st == null; // review R2
         if (st == null) {
             if (!threads.isEmpty() && listPane != null) { // the saved copy stays readable
                 setProblem(err == null ? "The phone could not be reached." : err);
@@ -930,7 +931,23 @@ final class TextsTab extends Tab {
     /** Round 55 (T4, {@link WifiBackRules}): the phone's hotspot may be back: a poll waiting after failures asks now. Listened to while shown. */
     /** Round 55 review R4 pattern: nudges so far (see {@link WifiBackRules.Kick}); a nudge is never lost and gives two short waits. */
     private volatile int pollKicks;
+    /** Round 57 review R2: the state question (the tab's first look) failed; the tablet joining a Wi-Fi network asks it again. Main thread. */
+    private boolean stateFailed;
+
+    /** Round 57 review R8: ends the running poll (its generation) and wakes it if it rests after a failure, so it ends at once. */
+    private void endPoll() {
+        pollGen++;
+        synchronized (pollPause) {
+            pollPause.notifyAll();
+        }
+    }
+
     private final WifiBack.Listener pollWifiBack = () -> {
+        if (stateFailed && shown && !locked) {
+            stateFailed = false;
+            loadState(); // review R2: no poll runs yet (the first look failed): the hotspot coming back asks again by itself
+            return;
+        }
         if (WifiBackRules.endsBackoff(pollFailures)) {
             pollKicks++; // main thread only
             synchronized (pollPause) {
@@ -943,11 +960,15 @@ final class TextsTab extends Tab {
     private void startPolling() {
         pollFailures = 0;
         final long gen = ++pollGen;
+        synchronized (pollPause) {
+            pollPause.notifyAll(); // review R8: the poll before this one ends now if it rests after a failure
+        }
         Thread t = new Thread(() -> {
             String since = "";
             long backoff = 2000;
             int failures = 0;
             WifiBackRules.Kick kick = new WifiBackRules.Kick(); // round 55: as the badge watch (review R4)
+            kick.heard(pollKicks); // review R7: nudges from before this poll began are spent
             while (gen == pollGen) {
                 try {
                     RemoteSms r = remote();
@@ -985,7 +1006,9 @@ final class TextsTab extends Tab {
                     return;
                 } catch (IOException | RuntimeException e) { // round 51 review R5: an odd answer must not end the only source of news
                     failures++;
-                    pollFailures = failures;
+                    if (gen == pollGen) {
+                        pollFailures = failures; // review R7: an old poll that is ending does not mark the new one as failing
+                    }
                     final String why = explain(e instanceof IOException ? (IOException) e : new IOException("The phone's answer could not be read.", e));
                     if (failures >= 2) { // one miss is a hiccup (a phone that was busy for a moment): ask again quietly first
                         post(() -> {

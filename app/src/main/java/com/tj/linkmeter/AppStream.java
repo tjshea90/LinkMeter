@@ -640,6 +640,7 @@ final class AppStream {
             }
         });
         open = true;
+        OPEN_NOW = this; // review R3: MainActivity.onDestroy ends it if the activity goes while it is open
         watchScreen(true); // round 55 (T6)
         if (statsOn) {
             act.ui.removeCallbacks(statsTick);
@@ -1901,11 +1902,13 @@ final class AppStream {
                 cc.close();
             }
             sleepPhoneWhileAway();
+            keepScreenOn(false); // round 57 review R1: a paused window must not hold the tablet's screen on for ever
             say("Paused to save the batteries.\nTap here to continue " + label + ".");
             msg.setOnClickListener(v -> {
                 msg.setOnClickListener(null);
                 paused = false;
                 started = false;
+                keepScreenOn(true);
                 maybeStart();
             });
         }
@@ -1913,6 +1916,60 @@ final class AppStream {
 
     /** Round 50: this window has the focus now (the tablet may read its own clipboard only then). */
     private boolean winFocus;
+
+    /** Round 57 review R1: the window keeps the tablet's screen on while the app plays, not while it is paused. */
+    private void keepScreenOn(boolean on) {
+        Dialog d = dlg;
+        Window w = d == null ? null : d.getWindow();
+        if (w == null) {
+            return;
+        }
+        if (on) {
+            w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
+    /**
+     * Round 57 review R4/R5 (audit C1, T4): the pause half a minute after the tablet's screen went elsewhere is an alarm that wakes the tablet,
+     * not a Handler delay: a Handler does not count the time the tablet sleeps, so with the screen off and a still app (no sound) the pause and
+     * the phone's sleep order could come hours late. A pause already on its way keeps its time (the screen going off after a focus loss does not
+     * push it back). Main thread only.
+     */
+    private boolean pauseSet;
+    private final android.app.AlarmManager.OnAlarmListener pauseAlarm = () -> {
+        pauseSet = false;
+        autoPause.run();
+    };
+
+    private void schedulePause() {
+        if (pauseSet || paused) {
+            return;
+        }
+        try {
+            android.app.AlarmManager am = (android.app.AlarmManager) act.getSystemService(Context.ALARM_SERVICE);
+            am.set(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP, android.os.SystemClock.elapsedRealtime() + ScreenPace.RUN_AWAY_MS,
+                    "linkmeter:run-app-pause", pauseAlarm, act.ui);
+            pauseSet = true;
+        } catch (RuntimeException e) {
+            act.ui.removeCallbacks(autoPause);
+            act.ui.postDelayed(autoPause, ScreenPace.RUN_AWAY_MS); // no alarm: the old way (awake time only)
+        }
+    }
+
+    private void cancelPause() {
+        act.ui.removeCallbacks(autoPause);
+        if (!pauseSet) {
+            return;
+        }
+        pauseSet = false;
+        try {
+            ((android.app.AlarmManager) act.getSystemService(Context.ALARM_SERVICE)).cancel(pauseAlarm);
+        } catch (RuntimeException ignored) {
+            // it had gone off
+        }
+    }
 
     /**
      * Round 55 (T6, {@link ScreenPace#runScreenStep}): the tablet's screen going off is a reason of its own to pause, half a minute later, as the
@@ -1927,10 +1984,9 @@ final class AppStream {
             }
             int step = ScreenPace.runScreenStep(android.content.Intent.ACTION_SCREEN_ON.equals(i.getAction()), winFocus, paused);
             if (step == ScreenPace.RUN_PAUSE_LATER) {
-                act.ui.removeCallbacks(autoPause);
-                act.ui.postDelayed(autoPause, ScreenPace.RUN_AWAY_MS);
+                schedulePause(); // review R4: a pause already due (focus lost first) keeps its time
             } else if (step == ScreenPace.RUN_STAY) {
-                act.ui.removeCallbacks(autoPause); // back within the half minute, and the window still has the focus: it goes on
+                cancelPause(); // back within the half minute, and the window still has the focus: it goes on
             }
         }
     };
@@ -1959,20 +2015,59 @@ final class AppStream {
         if (!open) {
             return;
         }
-        act.ui.removeCallbacks(autoPause);
         if (has) {
+            if (screenIsOn()) {
+                cancelPause(); // back in front with the screen on: it goes on (a pause due because the screen is off stays: review R4)
+            }
             immersive();
             CtlChannel cc = ctl;
             // round 50: a copy made in a tablet app while this was in the background goes to the phone's clipboard now
             ClipShare.tabletFocus(act, cc != null && !cc.isDead() && cc.can("clip"));
         } else if (!paused) {
-            act.ui.postDelayed(autoPause, ScreenPace.RUN_AWAY_MS);
+            schedulePause();
+        }
+    }
+
+    private boolean screenIsOn() {
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) act.getSystemService(Context.POWER_SERVICE);
+            return pm == null || pm.isInteractive();
+        } catch (RuntimeException e) {
+            return true;
+        }
+    }
+
+    /** Round 57 review R3: the Run app window that is open now (main thread), so a MainActivity that is destroyed can end it. */
+    private static AppStream OPEN_NOW;
+
+    /**
+     * Round 57 review R3: MainActivity is going (a configuration change it does not handle, e.g. Battery Saver's dark theme, or the system ending
+     * it): end a Run app window of that activity, as closing it would (sound, touch line, the phone it woke), instead of leaving them running.
+     */
+    static void activityGone(MainActivity a) {
+        AppStream s = OPEN_NOW;
+        if (s == null || s.act != a) {
+            return;
+        }
+        Dialog d = s.dlg;
+        try {
+            if (d != null && d.isShowing()) {
+                d.dismiss(); // its dismiss listener runs end()
+            }
+        } catch (RuntimeException ignored) {
+            // the window is already gone
+        }
+        if (s.open) {
+            s.end();
         }
     }
 
     private void end() {
         boolean wasOpen = open;
         open = false;
+        if (OPEN_NOW == this) {
+            OPEN_NOW = null;
+        }
         watchScreen(false);
         act.ui.removeCallbacks(statsTick);
         if (orientBefore != Integer.MIN_VALUE) {
@@ -1986,7 +2081,7 @@ final class AppStream {
                 onCloseHook.run();
             }
         }
-        act.ui.removeCallbacks(autoPause);
+        cancelPause();
         act.ui.removeCallbacks(reopenOnField); // round 44 (Gemini B1)
         stopVideo();
         stopSound();

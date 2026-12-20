@@ -263,7 +263,9 @@ final class CallWatch {
     /** Ask now, whatever the last answer was (the Calls tab was opened, the user pressed Check again). Starts listening if it is not. */
     synchronized void wake() {
         parked = false;
-        if (!running) {
+        // round 57 audit T2: only while somebody holds the watch (as refresh() and ensureRunning()). An action's answer that came after the app
+        // went to the background started a loop nobody stopped: a long request to the phone every 20 s all night, waking both devices.
+        if (!running && holds > 0 && Cfg.callsWatch(act)) {
             launch();
         }
         synchronized (lock) {

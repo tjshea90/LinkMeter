@@ -259,6 +259,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        AppStream.activityGone(this); // round 57 review R3: a Run app window left open ends with the activity
         holdLock(false);
         releaseWatch();
         dropWatchListener(); // the watch lives on in the process (the floating phone uses it): it must not keep this screen

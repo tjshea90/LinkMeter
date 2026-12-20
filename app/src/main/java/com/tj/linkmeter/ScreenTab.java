@@ -1393,7 +1393,9 @@ final class ScreenTab extends Tab {
                 // round 55 (T3b): the black cover goes up below, so this tab now waits for the phone's screen. applyPoll sees no change when
                 // the phone was already thought off (a visit after one that ended with it off: waitingForScreen starts false at each build),
                 // and phoneWokeUp() then returned early: the cover stayed over the pictures, and the waking phone was not asked at once.
-                waitingForScreen = true;
+                if (!phoneOn) {
+                    waitingForScreen = true; // review R6: not when PhonePower ignored this "off" (just after Wake): the phone is on
+                }
                 showOff();
             } else {
                 showNote(f.note);
