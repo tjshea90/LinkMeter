@@ -640,6 +640,7 @@ final class AppStream {
             }
         });
         open = true;
+        watchScreen(true); // round 55 (T6)
         if (statsOn) {
             act.ui.removeCallbacks(statsTick);
             act.ui.postDelayed(statsTick, 2000);
@@ -1913,6 +1914,46 @@ final class AppStream {
     /** Round 50: this window has the focus now (the tablet may read its own clipboard only then). */
     private boolean winFocus;
 
+    /**
+     * Round 55 (T6, {@link ScreenPace#runScreenStep}): the tablet's screen going off is a reason of its own to pause, half a minute later, as the
+     * focus going elsewhere is; with no lock screen Android may leave the focus where it was, and the sound and the touch line went on all night.
+     * Registered while the window is open.
+     */
+    private final android.content.BroadcastReceiver screenWatch = new android.content.BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, android.content.Intent i) {
+            if (!open) {
+                return;
+            }
+            int step = ScreenPace.runScreenStep(android.content.Intent.ACTION_SCREEN_ON.equals(i.getAction()), winFocus, paused);
+            if (step == ScreenPace.RUN_PAUSE_LATER) {
+                act.ui.removeCallbacks(autoPause);
+                act.ui.postDelayed(autoPause, ScreenPace.RUN_AWAY_MS);
+            } else if (step == ScreenPace.RUN_STAY) {
+                act.ui.removeCallbacks(autoPause); // back within the half minute, and the window still has the focus: it goes on
+            }
+        }
+    };
+    private boolean screenWatchOn;
+
+    private void watchScreen(boolean on) {
+        if (on == screenWatchOn) {
+            return;
+        }
+        try {
+            if (on) {
+                android.content.IntentFilter f = new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF);
+                f.addAction(android.content.Intent.ACTION_SCREEN_ON);
+                act.registerReceiver(screenWatch, f);
+            } else {
+                act.unregisterReceiver(screenWatch);
+            }
+            screenWatchOn = on;
+        } catch (RuntimeException e) {
+            screenWatchOn = false; // the focus still pauses it, as before round 55
+        }
+    }
+
     private void focus(boolean has) {
         winFocus = has;
         if (!open) {
@@ -1925,13 +1966,14 @@ final class AppStream {
             // round 50: a copy made in a tablet app while this was in the background goes to the phone's clipboard now
             ClipShare.tabletFocus(act, cc != null && !cc.isDead() && cc.can("clip"));
         } else if (!paused) {
-            act.ui.postDelayed(autoPause, 30000);
+            act.ui.postDelayed(autoPause, ScreenPace.RUN_AWAY_MS);
         }
     }
 
     private void end() {
         boolean wasOpen = open;
         open = false;
+        watchScreen(false);
         act.ui.removeCallbacks(statsTick);
         if (orientBefore != Integer.MIN_VALUE) {
             act.setRequestedOrientation(orientBefore); // the tablet turns freely again, as it did before the app
