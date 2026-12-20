@@ -67,3 +67,10 @@ Rules for this project:
 - Compile before pushing: `./gradlew --no-daemon assembleRelease` (about a minute) where it works. Some cloud sandboxes cannot reach Google's Maven (dl.google.com answers 403): then type-check the whole app with `javac` against an android-all jar and the Shizuku jars (how: `docs/REVIEW_ROUND52.md`, "How it was checked"), say so in HANDOFF, and let CI do the real build.
 - Before calling a feature done, trace it end to end (request -> `Api.handle` route -> handler -> reply -> parse). CI only
   proves it compiles. Run `tools/test.sh` (the offline tests; the pipeline runs them too and will not merge if they fail).
+
+## Cut-off handoff rule (Tj, 2026-12-20, permanent)
+
+Any session can be cut off by a usage limit at any moment, and the next session may be a different Claude account that has nothing but this GitHub repo. So:
+- **Before any work:** read `CLAUDE.md` and `HANDOFF.md`, then `git fetch --all` as above.
+- **During work:** commit and push your session branch after every finished step (the three kinds of save above), never only at the end. Work that is not pushed does not exist for the next account.
+- **Keep `HANDOFF.md` Status current at every push:** what is done, what is in progress, the exact next step, the files touched, and how to resume (the session branch to merge and the commands). If something in it is no longer true, fix it in the same push.
