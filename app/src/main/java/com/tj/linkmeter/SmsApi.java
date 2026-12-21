@@ -396,11 +396,14 @@ final class SmsApi {
             return no;
         }
         int limit = clamp(num(q, "limit", 60), 1, 300);
+        // round 58 (audit C3): with chats, the 300 newest are read FIRST, so the list of `limit` below comes from the same scan (the scan cache
+        // serves a smaller list from a bigger one, not the other way round): one scan after a new message instead of two
+        List<Sms.Thread> all300 = chats.convs().isEmpty() ? null : backend.threads(300);
         List<Sms.Thread> merged = SmsMerge.threads(backend.threads(limit), outbox.all());
         // review R2: chats are placed among the 300 newest conversations, as on every other route (a list of 100 placed a chat by a
         // name it did not see, and the conversation it opened was another one)
         ChatView cv = chats.convs().isEmpty() ? null // re-check N5: no second scan when there are no chats
-                : chatView(limit >= 300 ? merged : SmsMerge.threads(backend.threads(300), outbox.all()));
+                : chatView(limit >= 300 ? merged : SmsMerge.threads(all300 != null ? all300 : backend.threads(300), outbox.all()));
         if (cv != null) {
             merged = ChatMerge.threads(merged, cv.shown, cv.titles, cv.numbers);
         }
@@ -449,7 +452,7 @@ final class SmsApi {
             asked = backend.messages(key, limit + 1);
         }
         List<Sms.Msg> merged = SmsMerge.thread(asked, logged);
-        ChatView cv = chatView(backend.threads(300));
+        ChatView cv = chatView300();
         List<Sms.Msg> chatMsgs = cv == null ? null : cv.shown.get(key);
         if (chatMsgs != null && !chatMsgs.isEmpty()) {
             List<Sms.Msg> page = new ArrayList<>();
@@ -525,6 +528,17 @@ final class SmsApi {
     }
 
     /** null when there are no chats. {@code threads}: the conversations to place them in (their keys and names). */
+    /**
+     * Round 58 (audit C3): the chat view over the 300 newest conversations, without reading them when there are no chats at all (it was read
+     * for nothing on every conversation, search and send).
+     */
+    private ChatView chatView300() throws IOException {
+        if (chats.convs().isEmpty()) {
+            return null;
+        }
+        return chatView(backend.threads(300));
+    }
+
     private ChatView chatView(List<Sms.Thread> threads) {
         List<ChatLog.Conv> convs = chats.convs();
         if (convs.isEmpty()) {
@@ -561,7 +575,7 @@ final class SmsApi {
 
     /** A conversation that only chats have (a group chat, or someone the notification did not say the number of). */
     private FsApi.Reply chatThread(String key, int limit, long before) throws IOException {
-        ChatView cv = chatView(backend.threads(300));
+        ChatView cv = chatView300();
         List<Sms.Msg> all = cv == null ? null : cv.shown.get(key);
         List<Sms.Msg> page = new ArrayList<>();
         if (all != null) {
@@ -643,7 +657,7 @@ final class SmsApi {
                     found.add(m);
                 }
             }
-            ChatView cv = chatView(backend.threads(300));
+            ChatView cv = chatView300();
             if (cv != null) {
                 for (List<Sms.Msg> l : cv.shown.values()) { // chats are only in the phone's copy of the notifications
                     for (Sms.Msg m : l) {
@@ -730,7 +744,7 @@ final class SmsApi {
         r.doneIds.addAll(logIds); // gone from the record, or never there: either way gone
         List<String> askKeys = new ArrayList<>();
         List<String> chatConvs = new ArrayList<>();
-        ChatView cv = keys.isEmpty() ? null : chatView(backend.threads(300));
+        ChatView cv = keys.isEmpty() ? null : chatView300();
         for (String k : keys) {
             if (k.isEmpty() || k.length() > 400) {
                 r.failedKeys.add(k);
@@ -768,7 +782,7 @@ final class SmsApi {
         // itself, which then writes the database: the one way an app that is not the default messaging app can do it
         Sms.DeleteResult r = new Sms.DeleteResult();
         List<String> rest = new ArrayList<>();
-        ChatView cv = chatView(backend.threads(300));
+        ChatView cv = chatView300();
         for (String k : keys) {
             boolean pressed = false;
             for (String c : convsOf(k, cv)) {
@@ -957,7 +971,7 @@ final class SmsApi {
         if (text.length() > MAX_TEXT) {
             return failed("That message is too long.");
         }
-        ChatView cv = chatView(backend.threads(300));
+        ChatView cv = chatView300();
         List<String> convs = convsOf(conv, cv);
         if (convs.isEmpty()) {
             return failed("This chat is no longer on the phone. Use the Messages app button to answer it.");
@@ -991,7 +1005,7 @@ final class SmsApi {
 
     /** null: send it as a text. Else the answer of a chat reply (see the caller). */
     private FsApi.Reply chatReplyIfNewest(String key, String text, String cid) throws IOException {
-        ChatView cv = chatView(backend.threads(300));
+        ChatView cv = chatView300();
         List<Sms.Msg> chatMsgs = cv == null ? null : cv.shown.get(key);
         if (chatMsgs == null || chatMsgs.isEmpty()) {
             return null;

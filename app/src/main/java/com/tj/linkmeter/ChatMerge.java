@@ -49,6 +49,37 @@ final class ChatMerge {
 
     /** Which conversation key a chat conversation belongs to (see the class). */
     static String keyFor(ChatLog.Conv c, List<Sms.Thread> threads) {
+        return keyFor(c, threads, null);
+    }
+
+    /** {@link #nameIndex}: two one-person conversations have that name. */
+    private static final String AMBIGUOUS = "\u0000two";
+
+    /**
+     * Round 58 (audit P4): normalised name of every one-person conversation -> its key (or {@link #AMBIGUOUS}), made once per request instead
+     * of a regex over every conversation's name for every chat conversation (up to 400 x 300 on each Texts request).
+     */
+    static Map<String, String> nameIndex(List<Sms.Thread> threads) {
+        Map<String, String> out = new java.util.HashMap<>();
+        for (Sms.Thread th : threads) {
+            if (th.addresses.size() == 1 && th.key.indexOf(',') < 0) {
+                String n = words(th.name).toLowerCase(Locale.ROOT);
+                if (n.isEmpty()) {
+                    continue;
+                }
+                String had = out.get(n);
+                if (had == null) {
+                    out.put(n, th.key);
+                } else if (!had.equals(th.key)) {
+                    out.put(n, AMBIGUOUS);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** @param index {@link #nameIndex} of {@code threads}, or null to work it out here */
+    static String keyFor(ChatLog.Conv c, List<Sms.Thread> threads, Map<String, String> index) {
         if (!c.addrKey.isEmpty()) {
             return c.addrKey;
         }
@@ -63,23 +94,19 @@ final class ChatMerge {
         if (t.isEmpty()) {
             return c.id;
         }
-        String found = null;
-        for (Sms.Thread th : threads) {
-            if (th.addresses.size() == 1 && th.key.indexOf(',') < 0 && words(th.name).toLowerCase(Locale.ROOT).equals(t)) {
-                if (found != null && !found.equals(th.key)) {
-                    return c.id; // two conversations have that name: no guessing
-                }
-                found = th.key;
-            }
-        }
-        return found == null ? c.id : found;
+        String found = (index != null ? index : nameIndex(threads)).get(t);
+        return found == null || AMBIGUOUS.equals(found) ? c.id : found; // two conversations have that name: no guessing
     }
 
     /** conversation key -> the chat conversations in it (usually one). */
     static Map<String, List<ChatLog.Conv>> byKey(List<ChatLog.Conv> convs, List<Sms.Thread> threads) {
         Map<String, List<ChatLog.Conv>> out = new LinkedHashMap<>();
+        Map<String, String> index = null;
         for (ChatLog.Conv c : convs) {
-            String k = keyFor(c, threads);
+            if (index == null && c.addrKey.isEmpty() && !c.group) {
+                index = nameIndex(threads); // round 58 (P4): once, and only when a conversation needs a name lookup
+            }
+            String k = keyFor(c, threads, index);
             List<ChatLog.Conv> l = out.get(k);
             if (l == null) {
                 l = new ArrayList<>();

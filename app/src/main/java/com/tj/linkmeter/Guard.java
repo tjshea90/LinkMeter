@@ -41,12 +41,54 @@ final class Guard {
         start();
     }
 
+    /**
+     * Round 58 (audit P3): airplane mode started from the tablet ends by itself after 15 minutes, but the ticks that end it count only the
+     * time the phone is awake, and a phone in airplane mode with its screen off barely wakes. An alarm that may go off in Doze too
+     * (setAndAllowWhileIdle) wakes the phone at that time and runs one look of the safety net.
+     */
+    private static final String WAKE_ACTION = "com.tj.linkmeter.GUARD_WAKE";
+    private static boolean wakeReceiver;
+
+    static synchronized void wakeAt(Context c, long wallMs) {
+        appCtx = c.getApplicationContext();
+        try {
+            if (!wakeReceiver) {
+                android.content.BroadcastReceiver r = new android.content.BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context ctx, android.content.Intent i) {
+                        H.removeCallbacks(TICK);
+                        H.post(TICK); // one look now (it ends the airplane mode that is due, and goes on watching as usual)
+                    }
+                };
+                android.content.IntentFilter f = new android.content.IntentFilter(WAKE_ACTION);
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    appCtx.registerReceiver(r, f, Context.RECEIVER_NOT_EXPORTED);
+                } else {
+                    appCtx.registerReceiver(r, f);
+                }
+                wakeReceiver = true;
+            }
+            android.app.PendingIntent pi = android.app.PendingIntent.getBroadcast(appCtx, 55,
+                    new android.content.Intent(WAKE_ACTION).setPackage(appCtx.getPackageName()),
+                    android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+            long in = Math.max(1000, wallMs - System.currentTimeMillis()) + 2000;
+            appCtx.getSystemService(android.app.AlarmManager.class).setAndAllowWhileIdle(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    SystemClock.elapsedRealtime() + in, pi);
+        } catch (RuntimeException ignored) {
+            // the ticks still end it, later
+        }
+    }
+
     /** The service has started: if anything LinkMeter changed is still in place, watch closely again. */
     static synchronized void resume(Context c) {
         appCtx = c.getApplicationContext();
         if (Saved.pendingRadio(appCtx)) {
             POLICY.arm(SystemClock.elapsedRealtime());
             start();
+            long airUntil = Saved.airplaneUntil(appCtx);
+            if (airUntil > 0) {
+                wakeAt(appCtx, airUntil); // round 58 (P3): after a restart the airplane mode still ends on time
+            }
             final Context app = appCtx;
             if (CLEANING.compareAndSet(false, true)) {
                 // what an older version left (a band lock, a "5G leg off" request, a stale types memory) is undone once, if Shizuku is ready

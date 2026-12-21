@@ -2377,8 +2377,37 @@ final class Screen {
     }
 
     /** The screen as raw pixels straight from screencap: no PNG, no file, no decode. */
+    /** Round 58 (audit C2): the time a raw screenshot may take before its process is ended (the PNG way already had the same limit). */
+    private static final long RAW_CAPTURE_MS = 8000;
+    private static final java.util.concurrent.ScheduledThreadPoolExecutor CAPTURE_DOG = captureDog();
+
+    private static java.util.concurrent.ScheduledThreadPoolExecutor captureDog() {
+        java.util.concurrent.ScheduledThreadPoolExecutor e = new java.util.concurrent.ScheduledThreadPoolExecutor(1, r -> {
+            Thread t = new Thread(r, "linkmeter-capture-dog");
+            t.setDaemon(true);
+            return t;
+        });
+        e.setKeepAliveTime(20, java.util.concurrent.TimeUnit.SECONDS);
+        e.allowCoreThreadTimeOut(true);
+        e.setRemoveOnCancelPolicy(true);
+        return e;
+    }
+
     private static Bitmap rawCapture() throws IOException {
-        Process p = Priv.spawn("exec screencap 2>/dev/null");
+        final Process p = Priv.spawn("exec screencap 2>/dev/null");
+        // round 58 (C2): a screencap that stalls is ended, so its read fails instead of holding FRAME_LOCK (and every picture request behind it)
+        java.util.concurrent.ScheduledFuture<?> dog = null;
+        try {
+            dog = CAPTURE_DOG.schedule(() -> {
+                try {
+                    p.destroy();
+                } catch (RuntimeException ignored) {
+                    // Shizuku went away: the read fails anyway
+                }
+            }, RAW_CAPTURE_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (RuntimeException ignored) {
+            // no watchdog thread to be had: as before
+        }
         try {
             DataInputStream din = new DataInputStream(p.getInputStream());
             byte[] h = new byte[16];
@@ -2404,7 +2433,14 @@ final class Screen {
             full.copyPixelsFromBuffer(ByteBuffer.wrap(raw, 0, (int) size));
             return full;
         } finally {
-            p.destroy();
+            if (dog != null) {
+                dog.cancel(false);
+            }
+            try {
+                p.destroy();
+            } catch (RuntimeException ignored) {
+                // round 58: a dead Shizuku binder (as in review R1 of round 55)
+            }
         }
     }
 
