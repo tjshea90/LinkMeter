@@ -210,7 +210,13 @@ final class ScreenEncoder {
         long lastOut = 0; // round 44: when the last packet went out (0: no picture yet)
         try {
             while (true) {
-                int i = codec.dequeueOutputBuffer(info, 200_000);
+                // Battery audit 2026-12-21 (LM-P1): a picture wakes this at once, whatever the timeout; the timeout only has to bring the loop
+                // round for the next sign of life, so it is the time left to it (was a flat 0.2 s: five wake-ups a second on a still screen)
+                long waitUs = 200_000;
+                if (lastOut > 0) {
+                    waitUs = Math.max(50_000L, Math.min(ALIVE_MS * 1000L, (lastOut + ALIVE_MS - android.os.SystemClock.elapsedRealtime()) * 1000L));
+                }
+                int i = codec.dequeueOutputBuffer(info, waitUs);
                 if (i < 0) {
                     // timeout, or the output format or buffers changed: nothing to send. Round 44 (Mica F1): after the first picture, a
                     // still screen sends a length of 0 every 2 s, so the phone app can tell a still screen from a helper or encoder that

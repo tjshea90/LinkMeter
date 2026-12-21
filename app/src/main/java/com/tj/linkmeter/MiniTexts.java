@@ -418,6 +418,7 @@ final class MiniTexts {
         String since = "";
         boolean v2 = false;
         boolean checked = false;
+        boolean held = false; // round 59 review R2
         long backoff = 5_000;
         WifiBackRules.Kick kick = new WifiBackRules.Kick(); // review R4
         while (watching && my == watchGen) {
@@ -440,7 +441,10 @@ final class MiniTexts {
                     v2 = st.version >= 2;
                     checked = true;
                 }
-                String now = v2 && !since.isEmpty() ? r.stamp(since, 20) : r.stamp();
+                String now = v2 && !since.isEmpty() ? r.stamp(since, TextsTab.pollWaitS(held)) : r.stamp();
+                if (v2 && !since.isEmpty()) {
+                    held = true;
+                }
                 if (my != watchGen) {
                     return;
                 }
@@ -462,6 +466,7 @@ final class MiniTexts {
                 Thread.sleep(v2 ? (news ? 0 : 150) : 15_000);
             } catch (IOException e) {
                 failuresNow++;
+                held = false;
                 long wait = kick.waitAfterFailure(kicks, backoff); // review R4: after the Wi-Fi news, two short waits
                 try {
                     synchronized (pause) {

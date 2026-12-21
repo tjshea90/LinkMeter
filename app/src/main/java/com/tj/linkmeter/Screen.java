@@ -1410,7 +1410,10 @@ final class Screen {
         startDark(c, r, appMode);
         rec.engine = "screenrecord";
         try {
-            r.sock.setSendBufferSize(128 * 1024);
+            // battery audit 2026-12-21 (B-02): sized from the bitrate as the built-in engine's (VideoQueue.sendBuffer: 32 to 128 KB), not a flat
+            // 128 KB that Android doubles: on a link that is too slow, screenrecord then feels the slow link sooner and seconds of old
+            // picture are not encoded, sent and decoded for nothing. What the phone shows and makes (the display, the engine) is unchanged.
+            r.sock.setSendBufferSize(VideoQueue.sendBuffer(br));
         } catch (java.net.SocketException ignored) {
             // the system's own size stays
         }
@@ -1431,7 +1434,8 @@ final class Screen {
                     // a slow tablet slows screenrecord down (a full queue blocks the reader) instead of piling up. 32 reads, not 256 (round 35):
                     // 256 reads of up to 64 KB could hold seconds of video behind a slow link, all shown late; the socket's own buffer is set
                     // as the built-in engine's (pumpBuiltIn) for the same reason
-                    final LinkedBlockingQueue<byte[]> q = new LinkedBlockingQueue<>(32);
+                    // battery audit 2026-12-21 (B-02): 8 reads (up to 512 KB, far more than a keyframe of this video), no longer 32 (up to 2 MB)
+                    final LinkedBlockingQueue<byte[]> q = new LinkedBlockingQueue<>(8);
                     rd = new Thread(() -> {
                         byte[] rb = new byte[64 * 1024];
                         try {
@@ -2016,7 +2020,7 @@ final class Screen {
         try {
             while (!gone.get()) {
                 long now = SystemClock.elapsedRealtime();
-                // audit 2026-12-13 (15): the hold is refreshed on a still screen too (this loop wakes at least every 0.2 s)
+                // audit 2026-12-13 (15): the hold is refreshed on a still screen too (this loop wakes at least every 5 s, the refresh is due every 20 s)
                 if (holdCpu && now - heldAt > 20000) {
                     // an app that runs for the tablet while the phone's own screen is off must not be put to sleep under it
                     heldAt = now;
@@ -2041,8 +2045,19 @@ final class Screen {
                     if (queue.closedAndEmpty()) {
                         return; // the helper ended
                     }
+                    // Battery audit 2026-12-21 (LM-P2): a picture, the end and a drop all wake this at once (VideoQueue notifies), so the wait
+                    // only has to reach the next thing this loop does by itself: the CPU lease refresh (every 20 s) and, while pictures are
+                    // being skipped, the new keyframe ask (VideoQueue.KEY_WAIT_MS). Never 0: VideoQueue.await(0) waits 1 ms.
+                    long waitMs;
+                    if (queue.skipping()) {
+                        waitMs = 1000;
+                    } else if (holdCpu) {
+                        waitMs = Math.max(200, Math.min(5000, heldAt + 20000 - SystemClock.elapsedRealtime()));
+                    } else {
+                        waitMs = 5000;
+                    }
                     try {
-                        queue.await(200);
+                        queue.await(waitMs);
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                         return;
@@ -2390,9 +2405,38 @@ final class Screen {
         }
     }
 
+    /** Round 58 (audit C2): the time a raw screenshot may take before its process is ended (the PNG way already had the same limit). */
+    private static final long RAW_CAPTURE_MS = 8000;
+    private static final java.util.concurrent.ScheduledThreadPoolExecutor CAPTURE_DOG = captureDog();
+
+    private static java.util.concurrent.ScheduledThreadPoolExecutor captureDog() {
+        java.util.concurrent.ScheduledThreadPoolExecutor e = new java.util.concurrent.ScheduledThreadPoolExecutor(1, r -> {
+            Thread t = new Thread(r, "linkmeter-capture-dog");
+            t.setDaemon(true);
+            return t;
+        });
+        e.setKeepAliveTime(20, java.util.concurrent.TimeUnit.SECONDS);
+        e.allowCoreThreadTimeOut(true);
+        e.setRemoveOnCancelPolicy(true);
+        return e;
+    }
+
     /** The screen as raw pixels straight from screencap: no PNG, no file, no decode. */
     private static Bitmap rawCapture() throws IOException {
-        Process p = Priv.spawn("exec screencap 2>/dev/null");
+        final Process p = Priv.spawn("exec screencap 2>/dev/null");
+        // round 58 (C2): a screencap that stalls is ended, so its read fails instead of holding FRAME_LOCK (and every picture request behind it)
+        java.util.concurrent.ScheduledFuture<?> dog = null;
+        try {
+            dog = CAPTURE_DOG.schedule(() -> {
+                try {
+                    p.destroy();
+                } catch (RuntimeException ignored) {
+                    // Shizuku went away: the read fails anyway
+                }
+            }, RAW_CAPTURE_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (RuntimeException ignored) {
+            // no watchdog thread to be had: as before
+        }
         try {
             DataInputStream din = new DataInputStream(p.getInputStream());
             byte[] h = new byte[16];
@@ -2418,7 +2462,10 @@ final class Screen {
             full.copyPixelsFromBuffer(ByteBuffer.wrap(raw, 0, (int) size));
             return full;
         } finally {
-            Priv.destroy(p);
+            if (dog != null) {
+                dog.cancel(false);
+            }
+            Priv.destroy(p); // never throws (a dead Shizuku binder); also closes its output pipe and lets Shizuku's list forget it (S5)
         }
     }
 

@@ -298,7 +298,8 @@ public final class SmsV2Test {
     // ---------------------------------------------------------------- state, waiting for news
 
     static void waitingForNews() throws Exception {
-        eq(25, SmsApi.waitSeconds(Collections.singletonMap("wait", "999")), "the longest wait is capped");
+        eq(SmsApi.MAX_WAIT_S, SmsApi.waitSeconds(Collections.singletonMap("wait", "999")), "the longest wait is capped");
+        eq(55, SmsApi.waitSeconds(Collections.singletonMap("wait", "55")), "the tablet's 55 s wait (round 59) is held in full");
         eq(0, SmsApi.waitSeconds(Collections.singletonMap("wait", "-5")), "a negative wait is none");
         eq(0, SmsApi.waitSeconds(Collections.singletonMap("wait", "abc")), "a wait that is not a number is none");
         eq(7, SmsApi.waitSeconds(Collections.singletonMap("wait", "7")), "a normal wait is kept");

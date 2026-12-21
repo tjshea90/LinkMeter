@@ -80,6 +80,8 @@ public final class HeadsetMicService extends Service {
     private boolean resting;
     private AlarmManager alarms;
     private boolean lookSet;
+    /** Looks of this dark period that found something recording (HeadsetMicRules.nextLookMs): the wait between looks grows with it. */
+    private int looksSoFar;
     /**
      * The look while the screen is off. An alarm, not a Handler: with the screen off the processor sleeps and a Handler's wait does not count
      * that time, so the two minutes could become hours; this alarm wakes the tablet once to let go of the call mode.
@@ -177,6 +179,7 @@ public final class HeadsetMicService extends Service {
         tries = 0;
         resting = false; // a (re)start asks for the call mode at once; with the screen off the rest comes again after its two minutes
         cancelLook();
+        looksSoFar = 0;
         again(0);
         if (!interactive()) {
             setLook(HeadsetMicRules.REST_AFTER_MS);
@@ -285,11 +288,13 @@ public final class HeadsetMicService extends Service {
         if (!running || !Cfg.headsetMic(this)) {
             return;
         }
+        looksSoFar = 0;
         setLook(HeadsetMicRules.REST_AFTER_MS);
     }
 
     private void screenOn() {
         cancelLook();
+        looksSoFar = 0;
         if (HeadsetMicRules.askOnScreenOn(Cfg.headsetMic(this), resting)) {
             resting = false;
             tries = 0;
@@ -313,8 +318,9 @@ public final class HeadsetMicService extends Service {
             release();
             status = HeadsetMicRules.RESTING_WORDS;
         }
-        long next = HeadsetMicRules.nextLookMs(on, rest);
+        long next = HeadsetMicRules.nextLookMs(on, rest, looksSoFar);
         if (next > 0) {
+            looksSoFar++;
             setLook(next);
         }
     }
@@ -347,7 +353,17 @@ public final class HeadsetMicService extends Service {
     private Boolean recording() {
         try {
             List<AudioRecordingConfiguration> l = am.getActiveRecordingConfigurations();
-            return l != null && !l.isEmpty();
+            if (l == null) {
+                return false;
+            }
+            for (AudioRecordingConfiguration r : l) {
+                // round 58 (audit T3): a recorder Android has silenced (an app left it open in the background) hears nothing: it does not keep
+                // the headset's call mode up all night
+                if (Build.VERSION.SDK_INT < 29 || !r.isClientSilenced()) {
+                    return true;
+                }
+            }
+            return false;
         } catch (RuntimeException e) {
             return null;
         }

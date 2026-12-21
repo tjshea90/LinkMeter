@@ -199,6 +199,17 @@
                 android:value="Keeps this device's own Activity Log of the sites it visits, password-gated" />
         </service>
 
+        <!-- Tablet (round 58, audit T1): keeps the process up while a job another app asked for runs (the Launcher's pocket return,
+             TikLive's phone wake), and only then. -->
+        <service
+            android:name=".JobKeeper"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Finishes a short task the user's own launcher or TikLive app asked of this app on the user's own tablet" />
+        </service>
+
         <!-- Tablet: the floating phone (docs/FLOATING_PHONE.md), a small window over other apps that shows a ringing or current call with
              Answer, End, a dial pad and the headset's Bluetooth buttons. It runs only while the user has it on and Android allows it. -->
         <service

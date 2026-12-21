@@ -26,8 +26,25 @@ final class RemoteCalls {
         }
     }
 
-    /** The longest a /call/now request may be held at the phone; the tablet waits a little longer than that. */
-    static final int WAIT_S = 20;
+    /**
+     * The longest a /call/now request may be held at the phone; the tablet waits a little longer than that. Battery audit 2026-12-21
+     * (B-04): 55 s, was 20 s. A ring or a call change answers the held request at once (CallApi's gate), so only the time to notice a
+     * silently dead link grows (the read timeout is this + 12 s; Wi-Fi coming back and the screen coming on still ask at once). A phone
+     * of an older version holds for 25 s at most and answers then: that works too.
+     */
+    static final int WAIT_S = 55;
+    /**
+     * Round 59 review R2: the FIRST held request of a loop waits only this long. A request the tablet drops (the app went to the background,
+     * a new look began) cannot be called back and holds a worker on the phone until its wait ends; one that was dropped soon after the loop
+     * began is then gone in 20 s, as before the longer wait, so switching apps back and forth cannot pile up held requests on the phone.
+     * The later requests of the same loop (a screen that stays in front) wait the full {@link #WAIT_S}.
+     */
+    static final int FIRST_WAIT_S = 20;
+
+    /** The wait for the next held request: {@code heldBefore} says this loop has already had one answered. */
+    static int waitS(boolean heldBefore) {
+        return heldBefore ? WAIT_S : FIRST_WAIT_S;
+    }
 
     private final RemoteStore.Link link;
 
@@ -106,7 +123,7 @@ final class RemoteCalls {
             return CallJson.nowFrom(get("/call/now", 15_000));
         }
         int w = Math.min(waitSec, CallApi.MAX_WAIT_S);
-        return CallJson.nowFrom(obj(link.call("GET", "/call/now?since=" + enc(since) + "&wait=" + w, (w + 12) * 1000)));
+        return CallJson.nowFrom(obj(link.call("GET", "/call/now?since=" + enc(since) + "&wait=" + w, (w + Math.max(12, w / 2)) * 1000))); // round 59 review R3: the margin grows with the wait (a phone that dozes stretches a long wait by about as much)
     }
 
     /** ok = false carries a sentence in why (an emergency number, a call already on, no permission). */

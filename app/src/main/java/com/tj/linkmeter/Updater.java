@@ -201,6 +201,7 @@ final class Updater {
                 // this thread would end the phone's app.)
             } finally {
                 forgetLog(); // still running, so the install did not replace the app: the next status shows what it said
+                apk.delete(); // round 58 (audit P7): a failed update's file (up to 40 MB) is not kept until the next start; the tablet sends it again
             }
         }, "linkmeter-update").start();
     }

@@ -108,7 +108,24 @@ final class CallBanner extends LinearLayout {
         answer.setVisibility(ring ? VISIBLE : GONE);
         hang.setContentDescription(ring ? "Decline" : "End call");
         paintText();
-        ui.postDelayed(tick, 1000);
+        if (!paused) {
+            ui.postDelayed(tick, 1000);
+        }
+    }
+
+    /** True while the app is out of sight: answers of the watch (the floating phone keeps it going) repaint the strip but start no 1 s tick. */
+    private boolean paused;
+
+    /** The app went out of sight: the 1 s tick of the call time stops (battery audit 2026-12-21, LM-T3) and stays stopped (round 59 review R9) until {@link #resume}. */
+    void pause() {
+        paused = true;
+        ui.removeCallbacks(tick);
+    }
+
+    /** The app is in front again: the strip follows the watch at once and the call time counts again. */
+    void resume() {
+        paused = false;
+        refresh();
     }
 
     @Override

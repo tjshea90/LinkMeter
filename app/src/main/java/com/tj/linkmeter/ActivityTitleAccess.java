@@ -37,6 +37,25 @@ import java.util.concurrent.ExecutorService;
  */
 public final class ActivityTitleAccess extends AccessibilityService {
     private static volatile boolean connected;
+    /** Round 58 (audit T8): the connected service, so that switching the titles off in LinkMeter can switch this service off too. */
+    private static volatile ActivityTitleAccess live;
+
+    /**
+     * Round 58 (audit T8): with the titles switched off in LinkMeter, the service leaves Android's list of active accessibility services
+     * ({@code disableSelf}). While it is listed, every Compose app on the tablet does its screen-reader work (round LM3 measured about a
+     * third of YT Lite's scrolling time), and it read nothing anyway. Switching it off is never a step towards reading more: switching it ON
+     * stays the user's own act in Android's settings.
+     */
+    static void titlesOff() {
+        ActivityTitleAccess s = live;
+        if (s != null) {
+            try {
+                s.disableSelf();
+            } catch (RuntimeException ignored) {
+                // Android keeps it on: it stays idle, as before
+            }
+        }
+    }
 
     /** The service is switched on in Android's Accessibility settings and connected (the OS-level half of "is this
      * on"; {@link Cfg#activityTitlesWanted} is the app's own half, and both are needed before anything is read). */
@@ -63,11 +82,18 @@ public final class ActivityTitleAccess extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         connected = true;
+        live = this;
+        if (!Cfg.activityTitlesWanted(this)) {
+            titlesOff(); // round 58 (T8): switched on in Android's settings while LinkMeter's own switch is off: it does not stay listed
+        }
     }
 
     @Override
     public boolean onUnbind(Intent intent) {
         connected = false;
+        if (live == this) {
+            live = null;
+        }
         return super.onUnbind(intent);
     }
 

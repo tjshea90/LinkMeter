@@ -125,7 +125,14 @@ final class PocketJob {
             endedAt = 0;
             save(app);
         }
-        new Thread(() -> runJob(app), "linkmeter-pocket").start();
+        new Thread(() -> {
+            JobKeeper.hold(app); // round 58 (audit T1): the process is not the low-memory killer's first pick while the job runs
+            try {
+                runJob(app);
+            } finally {
+                JobKeeper.release();
+            }
+        }, "linkmeter-pocket").start();
         return new Snapshot(PocketRules.State.RUNNING, false, "", startedAt, 0, false);
     }
 
@@ -171,6 +178,13 @@ final class PocketJob {
                 save(app);
             }
         } finally {
+            if (!FloatingPhone.appInFront()) {
+                try {
+                    BtLink.closeWhenFree(); // round 58 (audit T7, review R4: after a request in flight, not under it): the link this job opened ends with it; its 30 s idle close counts only awake time
+                } catch (RuntimeException ignored) {
+                    // already closed
+                }
+            }
             try {
                 if (wl != null && wl.isHeld()) {
                     wl.release();

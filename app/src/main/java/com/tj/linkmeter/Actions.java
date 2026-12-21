@@ -635,6 +635,7 @@ final class Actions {
         } else if (name.equals("airplane_on")) {
             Saved.rememberAirplaneUntil(app, now + AIRPLANE_AUTO_OFF_MS);
             Guard.arm(app);
+            Guard.wakeAt(app, now + AIRPLANE_AUTO_OFF_MS); // round 58 (audit P3): ends on time also on a phone that sleeps
         }
     }
 

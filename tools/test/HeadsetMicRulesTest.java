@@ -38,6 +38,15 @@ public final class HeadsetMicRulesTest {
     private static void table() {
         eq(120000L, HeadsetMicRules.REST_AFTER_MS, "two minutes of screen off before anything changes");
         eq(60000L, HeadsetMicRules.RECHECK_MS, "a recording is looked at again every minute");
+        // battery audit 2026-12-21 (B-11a): the wait grows while the same recording goes on, and never when the screen is on or it rested
+        eq(60000L, HeadsetMicRules.nextLookMs(false, false, 0), "first look after a recording: 1 minute");
+        eq(60000L, HeadsetMicRules.nextLookMs(false, false, 4), "fifth: still 1 minute");
+        eq(180000L, HeadsetMicRules.nextLookMs(false, false, 5), "sixth: 3 minutes");
+        eq(180000L, HeadsetMicRules.nextLookMs(false, false, 9), "tenth: 3 minutes");
+        eq(300000L, HeadsetMicRules.nextLookMs(false, false, 10), "after that: 5 minutes");
+        eq(300000L, HeadsetMicRules.nextLookMs(false, false, 5000), "and never longer");
+        eq(-1L, HeadsetMicRules.nextLookMs(true, false, 7), "screen on: no more looks");
+        eq(-1L, HeadsetMicRules.nextLookMs(false, true, 7), "rested: no more looks");
         boolean[] tf = {false, true};
         Boolean[] rec = {null, Boolean.FALSE, Boolean.TRUE};
         for (boolean on : tf) {
@@ -74,17 +83,20 @@ public final class HeadsetMicRulesTest {
         boolean sco = true; // the call mode is up at the start (the switch is on and a headset is connected)
         long look = -1; // when the next look is due (the AlarmManager listener), -1 none
         long asks;
+        int looksSoFar; // round 59 review R7: the looks of this dark period that did not rest (the service's counter, reset with the screen)
         long scoMinutesOff; // minutes with the screen off and the call mode up
         long scoMinutesOffRecording; // ...of which an app was recording (kept on purpose)
 
         void screenOff(long now) {
             screenOn = false;
+            looksSoFar = 0;
             look = now + HeadsetMicRules.REST_AFTER_MS;
         }
 
         void screenOnAt(long now) {
             screenOn = true;
             look = -1;
+            looksSoFar = 0;
             if (HeadsetMicRules.askOnScreenOn(sw, resting)) {
                 resting = false;
                 ask();
@@ -105,9 +117,10 @@ public final class HeadsetMicRulesTest {
                 resting = true;
                 sco = false;
             }
-            long next = HeadsetMicRules.nextLookMs(screenOn, rest);
+            long next = HeadsetMicRules.nextLookMs(screenOn, rest, looksSoFar); // as HeadsetMicService.restLook does
             if (next > 0) {
                 look = now + next;
+                looksSoFar++;
             }
         }
 
@@ -165,6 +178,32 @@ public final class HeadsetMicRulesTest {
         yes(t.scoMinutesOff <= 6, "kept only while recording plus at most a minute: " + t.scoMinutesOff + " minutes");
         eq(5L, t.scoMinutesOffRecording, "never let go while an app was recording");
 
+        // 2b. Round 59 (B-11a + review R7): a recording of 45 minutes: looked at with a growing wait, let go within five minutes after it ended.
+        t = new Tablet();
+        t.screenOff(0);
+        int looksRec = 0;
+        for (long m = 0; m <= 120; m++) {
+            long now = m * MIN;
+            boolean rec = m < 45;
+            if (t.look >= 0 && now >= t.look) {
+                looksRec++;
+                t.lookAt(now, rec);
+                if (t.resting) {
+                    t.scoDropped();
+                }
+            }
+            if (!t.screenOn && t.sco) {
+                t.scoMinutesOff++;
+                if (rec) {
+                    t.scoMinutesOffRecording++;
+                }
+            }
+        }
+        yes(t.resting && !t.sco, "after a long recording ended the call mode was let go");
+        yes(t.scoMinutesOff <= 45 + 5, "kept while recording plus at most five minutes: " + t.scoMinutesOff + " minutes");
+        eq(45L, t.scoMinutesOffRecording, "never let go while an app was recording (45 minutes)");
+        yes(looksRec <= 5 + 5 + 8, "a 45-minute recording costs few looks, not 45: " + looksRec);
+
         // 3. Android cannot say whether something records: the old behaviour (kept all night), and still looked at only once a minute.
         t = new Tablet();
         t.screenOff(0);
@@ -178,6 +217,7 @@ public final class HeadsetMicRulesTest {
         }
         yes(t.sco && !t.resting, "unknown recording state: the call mode stays (nothing changes for such a tablet)");
         yes(looks <= 480, "at most one look a minute: " + looks);
+        yes(looks <= 5 + 5 + (480 - 2 - 5 - 15) / 5 + 2, "round 59 (B-11a): a whole night of looks is about a hundred, not 480: " + looks);
 
         // 4. Short screen-offs during the day (a minute each, every ten minutes): never let go, nothing asked again.
         t = new Tablet();

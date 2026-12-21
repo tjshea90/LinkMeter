@@ -93,7 +93,14 @@ final class TikLiveWakeJob {
             startedAt = System.currentTimeMillis();
         }
         try {
-            new Thread(() -> run(app), "linkmeter-tiklive").start();
+            new Thread(() -> {
+                JobKeeper.hold(app); // round 58 (audit T1): the process is held up while the job runs
+                try {
+                    run(app);
+                } finally {
+                    JobKeeper.release();
+                }
+            }, "linkmeter-tiklive").start();
         } catch (RuntimeException | Error e) {          // review R7: a job that never started must not read RUNNING for ever
             set(FAILED, "LinkMeter could not start the job: " + e);
             return new String[]{FAILED, "LinkMeter could not start the job: " + e, "", ""};
@@ -129,6 +136,13 @@ final class TikLiveWakeJob {
                 if (RUNNING.equals(state)) {
                     state = FAILED;
                     text = "LinkMeter's job stopped unexpectedly.";
+                }
+            }
+            if (!FloatingPhone.appInFront()) {
+                try {
+                    BtLink.closeWhenFree(); // round 58 (audit T7, review R4: after a request in flight, not under it): the link this job opened ends with it; its 30 s idle close counts only awake time
+                } catch (RuntimeException ignored) {
+                    // already closed
                 }
             }
             try {

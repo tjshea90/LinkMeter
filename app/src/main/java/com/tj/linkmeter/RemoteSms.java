@@ -121,7 +121,7 @@ final class RemoteSms {
         if (since == null || since.isEmpty() || waitSec <= 0) {
             return stamp();
         }
-        return Json.str(obj(link.call("GET", "/sms/stamp?since=" + enc(since) + "&wait=" + waitSec, (waitSec + 12) * 1000)), "stamp", "");
+        return Json.str(obj(link.call("GET", "/sms/stamp?since=" + enc(since) + "&wait=" + waitSec, (waitSec + Math.max(12, waitSec / 2)) * 1000)), "stamp", ""); // round 59 review R3: the margin grows with the wait (a phone that dozes stretches a long wait by about as much)
     }
 
     List<Sms.Thread> threads(int limit) throws IOException {

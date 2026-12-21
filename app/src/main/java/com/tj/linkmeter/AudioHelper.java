@@ -168,6 +168,9 @@ final class AudioHelper {
                     }
                 }
                 samples += got / (2 * CHANNELS);
+                if (!SoundRules.drain(silent)) {
+                    continue; // a long silence: nothing went in, so nothing is waiting in the encoder (SoundRules.drain)
+                }
                 for (int o = enc.dequeueOutputBuffer(info, 0); o != MediaCodec.INFO_TRY_AGAIN_LATER; o = enc.dequeueOutputBuffer(info, 0)) {
                     if (o >= 0) {
                         if (info.size > 0) {

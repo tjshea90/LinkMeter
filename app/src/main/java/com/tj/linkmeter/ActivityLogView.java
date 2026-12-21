@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
 import javax.crypto.SecretKey;
 
 /**
@@ -36,9 +37,45 @@ final class ActivityLogView {
     private static final long LOCAL_POLL_MS = 3000;
     private static final int REMOTE_WAIT_S = 20;
 
+    /**
+     * Battery audit 2026-12-21 (LM-T1): the viewer that is open, so that {@link MainActivity#onPause} can stop its two polling loops (the
+     * 3 s local look and the 20 s long request to the other device) while the app is out of sight and {@link MainActivity#onResume}
+     * can start them again. Touched on the main thread only.
+     */
+    private static ActivityLogView current;
+
+    static void pauseOpen() {
+        if (current != null) {
+            current.pause();
+        }
+    }
+
+    static void resumeOpen() {
+        if (current != null) {
+            current.resume();
+        }
+    }
+
+    /** The activity is being destroyed: its viewer goes with it. */
+    static void closeOpen() {
+        if (current != null && current.dialog != null) {
+            current.dialog.dismiss();
+        }
+        current = null;
+    }
+
     private final MainActivity act;
     private final SecretKey localKey;
     private volatile boolean open;
+    /** Main thread only: true while the app is out of sight. */
+    private boolean paused;
+    /**
+     * Which run of the two loops is current: bumped by every pause, resume and close, so a loop (or an answer that was on its way when
+     * the app went away) of an older run ends or is dropped, and resuming never leaves two runs alive. Volatile: the remote thread reads it.
+     */
+    private volatile int gen;
+    /** The one worker of the local look (was a new thread every 3 s); it ends 30 s after the last look. */
+    private ExecutorService localWorker;
     /** Size and modification time of the log file when it was last read in full; -1 = not read yet. Read before the file is read. */
     private volatile long seenLen = -1;
     private volatile long seenMod = -1;
@@ -65,7 +102,16 @@ final class ActivityLogView {
         dialog = d;
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         d.setContentView(build());
-        d.setOnDismissListener(dd -> open = false);
+        d.setOnDismissListener(dd -> {
+            open = false;
+            gen++;
+            if (localWorker != null) {
+                localWorker.shutdown();
+            }
+            if (current == this) {
+                current = null;
+            }
+        });
         d.show();
         Window w = d.getWindow();
         if (w != null) {
@@ -73,10 +119,36 @@ final class ActivityLogView {
             w.setBackgroundDrawable(new ColorDrawable(Ui.BG));
         }
         open = true;
+        current = this;
+        localWorker = Pools.single(r -> new Thread(r, "activity-log-view-local"));
         seenLen = -1;
         seenMod = -1;
-        pollLocal();
-        new Thread(this::pollRemote, "activity-log-view-remote").start();
+        startLoops();
+    }
+
+    private void startLoops() {
+        final int g = ++gen;
+        pollLocal(g);
+        final long since = otherSince; // the rows applied so far (UI thread); the worker then advances its own copy (round 59 review R1)
+        new Thread(() -> pollRemote(g, since), "activity-log-view-remote").start();
+    }
+
+    /** The app went out of sight (or the screen went off): both loops stop; whatever they were doing ends without a trace (see {@link #gen}). */
+    private void pause() {
+        if (!open || paused) {
+            return;
+        }
+        paused = true;
+        gen++;
+    }
+
+    /** The app is back: both loops start again at once, one of each. */
+    private void resume() {
+        if (!open || !paused) {
+            return;
+        }
+        paused = false;
+        startLoops();
     }
 
     private View build() {
@@ -132,11 +204,11 @@ final class ActivityLogView {
 
     // ------------------------------------------------------------------------------------------- this device
 
-    private void pollLocal() {
-        if (!open) {
+    private void pollLocal(final int g) {
+        if (!open || paused || g != gen) {
             return;
         }
-        new Thread(() -> {
+        localWorker.execute(() -> {
             List<ActivityEntry> rows = null;
             File f = ActivityVpn.file(act);
             long len = f.length();
@@ -145,45 +217,51 @@ final class ActivityLogView {
             if (len != seenLen || mod != seenMod) {
                 try {
                     rows = new ActivityLog(new ActivityRecordFile(f), new AesGcmSealer(localKey)).readAll();
-                    seenLen = len;
-                    seenMod = mod;
                 } catch (IOException e) {
                     rows = null; // seen* stay as they were: the next look reads again
                 }
             }
             List<ActivityEntry> got = rows;
             act.ui.post(() -> {
-                if (!open) {
+                if (!open || paused || g != gen) {
                     return;
                 }
                 if (got != null) {
+                    seenLen = len; // only now that the rows are shown: a read of a stopped run (see gen) leaves the next look to read again
+                    seenMod = mod;
                     thisRows.clear();
                     thisRows.addAll(got);
                     if (!other) {
                         repaint();
                     }
                 }
-                act.ui.postDelayed(this::pollLocal, LOCAL_POLL_MS);
+                act.ui.postDelayed(() -> pollLocal(g), LOCAL_POLL_MS);
             });
-        }, "activity-log-view-local").start();
+        });
     }
 
     // ------------------------------------------------------------------------------------------- the other device
 
-    private void pollRemote() {
-        while (open) {
+    private void pollRemote(final int g, long since) {
+        // `since` is this run's own: the next ask must not wait for the UI thread to apply the last answer, or the same rows come
+        // back and show twice (round 59 review R1). `otherSince` is moved only by the applied answers, so a run that was stopped
+        // before its answer was applied leaves the next run to ask from the same point again.
+        while (open && g == gen) {
             String host = Net.peerHost(act);
             if (host.isEmpty()) {
-                applyRemoteNote(FileBrowser.noPeer(act));
+                applyRemoteNote(g, FileBrowser.noPeer(act));
                 sleepQuiet(5000);
                 continue;
             }
             try {
                 RemoteActivity ra = new RemoteActivity(new PeerLink(host, Net.peerToken(act), 8000));
-                RemoteActivity.Answer a = ra.rows(otherSince, REMOTE_WAIT_S);
-                applyRemote(a);
+                RemoteActivity.Answer a = ra.rows(since, REMOTE_WAIT_S);
+                for (ActivityEntry e : a.rows) {
+                    since = Math.max(since, e.whenMs);
+                }
+                applyRemote(g, a);
             } catch (IOException e) {
-                applyRemoteNote(TextsTab.explain(e));
+                applyRemoteNote(g, TextsTab.explain(e));
                 sleepQuiet(5000);
             }
         }
@@ -197,8 +275,11 @@ final class ActivityLogView {
         }
     }
 
-    private void applyRemoteNote(String note) {
+    private void applyRemoteNote(final int g, String note) {
         act.ui.post(() -> {
+            if (g != gen) {
+                return; // an answer of a run that was stopped
+            }
             otherNote = note;
             if (other) {
                 repaint();
@@ -206,11 +287,14 @@ final class ActivityLogView {
         });
     }
 
-    private void applyRemote(RemoteActivity.Answer a) {
-        for (ActivityEntry e : a.rows) {
-            otherSince = Math.max(otherSince, e.whenMs);
-        }
+    private void applyRemote(final int g, RemoteActivity.Answer a) {
         act.ui.post(() -> {
+            if (g != gen) {
+                return; // an answer of a run that was stopped: the run that replaced it asks again from the same point, so no row is lost or doubled
+            }
+            for (ActivityEntry e : a.rows) {
+                otherSince = Math.max(otherSince, e.whenMs);
+            }
             otherRows.addAll(a.rows);
             otherNote = a.locked
                     ? (a.wanted ? "The other device's Activity Log needs its password again there (it was restarted); "
@@ -224,11 +308,9 @@ final class ActivityLogView {
 
     // ------------------------------------------------------------------------------------------- the list
 
+    /** The rows being shown, oldest first as stored; the list shows them newest first by counting backwards (LM-T2: it used to copy and reverse the whole list for every row). */
     private List<ActivityEntry> shown() {
-        List<ActivityEntry> src = other ? otherRows : thisRows;
-        List<ActivityEntry> rev = new ArrayList<>(src);
-        Collections.reverse(rev); // newest first
-        return rev;
+        return other ? otherRows : thisRows;
     }
 
     private final class RowAdapter extends BaseAdapter {
@@ -239,7 +321,8 @@ final class ActivityLogView {
 
         @Override
         public Object getItem(int i) {
-            return shown().get(i);
+            List<ActivityEntry> src = shown();
+            return src.get(src.size() - 1 - i); // newest first
         }
 
         @Override
@@ -271,7 +354,8 @@ final class ActivityLogView {
                 row.addView(detail);
                 row.setTag("r");
             }
-            ActivityEntry e = shown().get(i);
+            List<ActivityEntry> src = shown();
+            ActivityEntry e = src.get(src.size() - 1 - i); // newest first
             // the browser-reading round (BrowserPageInfo) fills title/path on top of the plain domain capture; a row with
             // neither reads exactly as it always has.
             host.setText(!e.title.isEmpty() ? e.title : e.host.isEmpty() ? "(no hostname seen)" : e.host);

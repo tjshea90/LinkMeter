@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
  */
 final class CallApi {
     /** The longest a /call/now request may wait for news, in seconds. */
-    static final int MAX_WAIT_S = 25;
+    static final int MAX_WAIT_S = 60; // battery audit 2026-12-21 (B-04): the tablet asks for 55 (RemoteCalls.WAIT_S); an older tablet asks for 20
     static final long MAX_BODY = 64 * 1024;
     static final int MAX_LOG = 200;
     static final int MAX_CONTACTS = 1000;

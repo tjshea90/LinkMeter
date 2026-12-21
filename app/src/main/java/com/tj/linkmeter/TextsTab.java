@@ -45,7 +45,14 @@ final class TextsTab extends Tab {
     static RemoteStore.Link testLink;
 
     /** How long one request for news may wait at the phone. */
-    private static final int POLL_WAIT_S = 20;
+    /** Seconds a stamp request is held at the phone. Battery audit 2026-12-21 (B-04): 55, was 20 (news answers it at once; a phone of an older version holds 25 s at most). */
+    static final int POLL_WAIT_S = 55;
+    /** Round 59 review R2: the first held request of a poll waits 20 s (see {@link RemoteCalls#FIRST_WAIT_S}), the later ones {@link #POLL_WAIT_S}. */
+    static final int FIRST_POLL_WAIT_S = 20;
+
+    static int pollWaitS(boolean heldBefore) {
+        return heldBefore ? POLL_WAIT_S : FIRST_POLL_WAIT_S;
+    }
     private static final int WIDE_DP = 720;
     private static final int LIST_DP = 340;
 
@@ -321,7 +328,7 @@ final class TextsTab extends Tab {
     /** A clean screen: nothing open, nothing selected, answers that are still on their way are ignored (a rebuilt tab, or the lock). */
     private void resetScreen() {
         session++;
-        pollGen++;
+        endPoll(); // review R8: a poll resting after a failure ends now, not after its wait
         open = null;
         openKey = "";
         composing = false;
@@ -496,6 +503,7 @@ final class TextsTab extends Tab {
     @Override
     void onShow() {
         shown = true;
+        WifiBack.add(act, pollWifiBack); // round 55 (T4): the hotspot coming back ends the poll's wait after failures
         if (!locked && mustUnlock()) {
             lockNow();
         }
@@ -524,6 +532,10 @@ final class TextsTab extends Tab {
         LOCK.left(SystemClock.elapsedRealtime());
         session++;
         pollGen++;
+        WifiBack.remove(pollWifiBack);
+        synchronized (pollPause) {
+            pollPause.notifyAll(); // a poll resting after a failure ends now (its generation is over) instead of after its wait
+        }
         act.ui.removeCallbacks(tick);
         act.ui.removeCallbacks(listRetry);
         listRetryPending = false;
@@ -596,6 +608,7 @@ final class TextsTab extends Tab {
         boolean v2Phone = false;
         boolean quietPhone = false;
         boolean checked = false;
+        boolean held = false; // round 59 review R2
         long backoff = WATCH_RETRY_MS;
         WifiBackRules.Kick kick = new WifiBackRules.Kick(); // review R4
         while (gen == watchGen) {
@@ -617,7 +630,10 @@ final class TextsTab extends Tab {
                 }
                 // round 56 review R4 (Tj: nothing of Texts may run while the Texts tab is not in use): a phone of protocol 4 is asked once
                 // a minute, as a background look that wakes nothing there, instead of a request held open on it all the time
-                String now = quietPhone ? r.quietStamp() : v2Phone && !since.isEmpty() ? r.stamp(since, POLL_WAIT_S) : r.stamp();
+                String now = quietPhone ? r.quietStamp() : v2Phone && !since.isEmpty() ? r.stamp(since, pollWaitS(held)) : r.stamp();
+                if (!quietPhone && v2Phone && !since.isEmpty()) {
+                    held = true;
+                }
                 if (gen != watchGen) {
                     return;
                 }
@@ -654,6 +670,7 @@ final class TextsTab extends Tab {
                 return;
             } catch (IOException | RuntimeException e) { // round 51 review R5: an odd answer must not end the watch for good
                 watchFailures++;
+                held = false;
                 long wait = kick.waitAfterFailure(watchKicks, backoff); // review R4: after the Wi-Fi news, two short waits
                 try {
                     synchronized (watchPause) {
@@ -697,7 +714,7 @@ final class TextsTab extends Tab {
         messageMode = true;
         open = null;
         openKey = "";
-        pollGen++;
+        endPoll(); // review R8
         act.backHandler = null;
         act.setTabBarVisible(true);
         LinearLayout col = new LinearLayout(act);
@@ -743,6 +760,7 @@ final class TextsTab extends Tab {
 
     private void applyState(Sms.State st, String err) {
         state = st;
+        stateFailed = st == null; // review R2
         if (st == null) {
             if (!threads.isEmpty() && listPane != null) { // the saved copy stays readable
                 setProblem(err == null ? "The phone could not be reached." : err);
@@ -918,17 +936,71 @@ final class TextsTab extends Tab {
         }
     }
 
+    /** Round 55 (T4): the poll waits here after a failure (up to 20 s), so that the tablet joining a Wi-Fi network can end the wait. */
+    private final Object pollPause = new Object();
+    /** Round 55 (T4): failed asks in a row of the running poll (0 while it hears the phone). */
+    private volatile int pollFailures;
+    /** Round 55 (T4, {@link WifiBackRules}): the phone's hotspot may be back: a poll waiting after failures asks now. Listened to while shown. */
+    /** Round 55 review R4 pattern: nudges so far (see {@link WifiBackRules.Kick}); a nudge is never lost and gives two short waits. */
+    private volatile int pollKicks;
+    /**
+     * Round 58 (audit T5): Google Messages shown from the phone covers this tab: its waiting request and list fetches rest (and on the phone
+     * Texts can go to sleep), instead of running under the app for as long as it is read.
+     */
+    private boolean appCovers;
+
+    /** Round 57 review R2: the state question (the tab's first look) failed; the tablet joining a Wi-Fi network asks it again. Main thread. */
+    private boolean stateFailed;
+
+    /** Round 57 review R8: ends the running poll (its generation) and wakes it if it rests after a failure, so it ends at once. */
+    private void endPoll() {
+        pollGen++;
+        synchronized (pollPause) {
+            pollPause.notifyAll();
+        }
+    }
+
+    private final WifiBack.Listener pollWifiBack = () -> {
+        if (appCovers) {
+            return; // round 58 (T5): the app over the tab; resumeAfterApp looks again
+        }
+        if (stateFailed && shown && !locked) {
+            stateFailed = false;
+            loadState(); // review R2: no poll runs yet (the first look failed): the hotspot coming back asks again by itself
+            return;
+        }
+        if (WifiBackRules.endsBackoff(pollFailures)) {
+            pollKicks++; // main thread only
+            synchronized (pollPause) {
+                pollPause.notifyAll();
+            }
+        }
+    };
+
     /** Asks the phone to say when anything changes, for as long as this tab is on screen. */
     private void startPolling() {
+        if (appCovers) {
+            return; // round 58 (T5): an answer that came in while the app covers the tab starts nothing; resumeAfterApp looks again
+        }
+        pollFailures = 0;
         final long gen = ++pollGen;
+        synchronized (pollPause) {
+            pollPause.notifyAll(); // review R8: the poll before this one ends now if it rests after a failure
+        }
         Thread t = new Thread(() -> {
             String since = "";
             long backoff = 2000;
             int failures = 0;
+            boolean held = false; // round 59 review R2: this poll has had a held request answered
+            WifiBackRules.Kick kick = new WifiBackRules.Kick(); // round 55: as the badge watch (review R4)
+            kick.heard(pollKicks); // review R7: nudges from before this poll began are spent
             while (gen == pollGen) {
                 try {
                     RemoteSms r = remote();
-                    String now = v2 && !since.isEmpty() ? r.stamp(since, POLL_WAIT_S) : r.stamp();
+                    String now = v2 && !since.isEmpty() ? r.stamp(since, pollWaitS(held)) : r.stamp();
+                    if (v2 && !since.isEmpty()) {
+                        held = true;
+                    }
                     if (gen != pollGen) {
                         return;
                     }
@@ -937,6 +1009,8 @@ final class TextsTab extends Tab {
                     since = now;
                     backoff = 2000;
                     failures = 0;
+                    pollFailures = 0;
+                    kick.heard(pollKicks);
                     // a list or conversation still behind an earlier change (its fetch failed) is asked again too
                     TextThread o = open;
                     if (changed || !problem.isEmpty() || listDue.due() || (o != null && o.behind())) {
@@ -960,6 +1034,10 @@ final class TextsTab extends Tab {
                     return;
                 } catch (IOException | RuntimeException e) { // round 51 review R5: an odd answer must not end the only source of news
                     failures++;
+                    held = false; // a link that failed proves itself with the short wait again
+                    if (gen == pollGen) {
+                        pollFailures = failures; // review R7: an old poll that is ending does not mark the new one as failing
+                    }
                     final String why = explain(e instanceof IOException ? (IOException) e : new IOException("The phone's answer could not be read.", e));
                     if (failures >= 2) { // one miss is a hiccup (a phone that was busy for a moment): ask again quietly first
                         post(() -> {
@@ -969,7 +1047,12 @@ final class TextsTab extends Tab {
                         });
                     }
                     try {
-                        Thread.sleep(backoff);
+                        long wait = kick.waitAfterFailure(pollKicks, backoff);
+                        synchronized (pollPause) {
+                            if (gen == pollGen && kick.mayWait(pollKicks)) {
+                                pollPause.wait(wait); // round 55 (T4): ended early when the tablet joins a Wi-Fi network (WifiBack)
+                            }
+                        }
                     } catch (InterruptedException ie) {
                         return;
                     }
@@ -1316,7 +1399,19 @@ final class TextsTab extends Tab {
 
     /** Round 56: the real Google Messages of the phone, on this tablet (the Run app), for what the Texts view cannot do. */
     private void openMessagesApp() {
-        AppStream.open(act, "com.google.android.apps.messaging", "Messages");
+        AppStream.open(act, "com.google.android.apps.messaging", "Messages", this::pauseForApp, this::resumeAfterApp);
+    }
+
+    private void pauseForApp() {
+        appCovers = true;
+        endPoll();
+    }
+
+    private void resumeAfterApp() {
+        appCovers = false;
+        if (shown && !locked) {
+            loadState(); // what changed while the app was shown (read there, answered there) comes in at once, and the questions go on
+        }
     }
 
     private void retryNow() {

@@ -24,6 +24,21 @@ final class PollPace {
     static final long BT_FRESH_FOR_MS = 60_000L;
     static final long BT_SLOW_MS = 60_000L;
     static final long BT_STOP_AFTER_MS = 5 * 60_000L;
+    /**
+     * Round 58 (audit T6): over the hotspot too, nobody at the screen for {@link #WIFI_FRESH_FOR_MS} means a slower pace: at most every
+     * {@link #WIFI_IDLE_MS} until the next touch. Each question wakes the phone and reads its radios; a Home tab left on a stand asked 720 times
+     * an hour and kept the phone out of deep idle. Any touch on the screen counts (MainActivity.onUserInteraction), so a user looking and
+     * tapping sees the chosen pace.
+     */
+    static final long WIFI_FRESH_FOR_MS = 3 * 60_000L;
+    static final long WIFI_IDLE_MS = 20_000L;
+    /**
+     * Battery audit 2026-12-21 (B-10): a third step. Nobody touched the screen for {@link #WIFI_DEEP_FOR_MS} (a tablet left on a stand): once a
+     * minute is enough to see a change of the hotspot. A touch (MainActivity.onUserInteraction -> HomeTab) asks at once and the chosen pace
+     * is back, so nobody who is looking and tapping sees any of this; a press's FollowUp (3 s) is not touched by it either.
+     */
+    static final long WIFI_DEEP_FOR_MS = 15 * 60_000L;
+    static final long WIFI_DEEP_MS = 60_000L;
 
     /**
      * The wait before the next question, in ms, or {@link #STOP}.
@@ -54,6 +69,14 @@ final class PollPace {
         }
         if (misses >= 10) {
             return Math.max(baseMs, 60_000L);
+        }
+        if (sinceActionMs >= WIFI_DEEP_FOR_MS && misses == 0) {
+            // battery audit 2026-12-21 (B-10): nobody at the screen for a quarter of an hour. Only while every question was answered: with a
+            // miss on the list the phone may be back at any moment and a touch does not ask at once (round 59 review R4), so the faster steps stay.
+            return Math.max(baseMs, WIFI_DEEP_MS);
+        }
+        if (sinceActionMs >= WIFI_FRESH_FOR_MS) {
+            return Math.max(baseMs, misses >= 6 ? 30_000L : WIFI_IDLE_MS); // round 58 (T6): nobody at the screen
         }
         if (misses >= 6) {
             return Math.max(baseMs, 30_000L);

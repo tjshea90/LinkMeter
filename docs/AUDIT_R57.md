@@ -3,7 +3,7 @@
 Tj's ask (2026-12-20): "Now do a fresh audit for linkmeter battery and speed improvements for all features and look for bugs or
 battery leaks". Then: "save the audit findings ... in a format that I can upload to another claude session" / "It needs to save asap".
 
-**Status: audit and fixes done; pre-release review done (`docs/PRERELEASE_REVIEW_v0.2.327.md`), its findings fixed; release next.** (Was: PARTIAL.) Base: `main` = release v0.2.326 (commit `fd19e8c`). Work branch: `claude/audit-r57`. Line numbers are those of
+**Status: audit and fixes done; pre-release review done (`docs/PRERELEASE_REVIEW_v0.2.331.md`), its findings fixed; release next.** (Was: PARTIAL.) Base: `main` = release v0.2.326 (commit `fd19e8c`). Work branch: `claude/audit-r57`. Line numbers are those of
 `fd19e8c`. Nothing below is fixed yet. "Candidate" = seen in the code by an auditor but NOT yet re-checked by the session that fixes
 (Tj's rule: never assume a finding is correct; read it in the code before fixing).
 
@@ -44,7 +44,7 @@ Already done in earlier rounds (do not repeat): `docs/POWER_REVIEW_R55_PHONE.md`
   Fix: catch RuntimeException.
 - **S3 (Low, candidate)** `Screen.java:1975-1983` (`pumpBuiltIn` reader): a new `byte[]` and `Pic` per picture: garbage about equal
   to the bitrate per second on the phone. Fix: reuse a buffer if the consumer allows it.
-- **S4 + S5 (Medium) FIXED after the review** (see `docs/PRERELEASE_REVIEW_v0.2.327.md`, end): every finished or stopped Shizuku process is now removed from the library's `CACHE` (`Priv.release`) and its pipes closed; `rawCapture` leaked one file descriptor per picture. Earlier note:: Shizuku's own `ShizukuRemoteProcess` adds every process it makes to a static `CACHE` set in its constructor and removes it ONLY in its binder-death handler (javap: no other method touches `CACHE`; `destroy()` and `waitFor()` do not). So every shell command LinkMeter runs (`Priv.run`/`Priv.spawn`) keeps one small object and one binder proxy (and a holder in the Shizuku server) until the Shizuku server restarts. A library behaviour, not LinkMeter's code. How many commands a day LinkMeter runs decides whether it matters (round 55 already cut the frequent ones). Not changed: a reflection hack into the library is riskier than the leak; worth measuring with the Probe first.
+- **S4 + S5 (Medium) FIXED after the review** (see `docs/PRERELEASE_REVIEW_v0.2.331.md`, end): every finished or stopped Shizuku process is now removed from the library's `CACHE` (`Priv.release`) and its pipes closed; `rawCapture` leaked one file descriptor per picture. Earlier note:: Shizuku's own `ShizukuRemoteProcess` adds every process it makes to a static `CACHE` set in its constructor and removes it ONLY in its binder-death handler (javap: no other method touches `CACHE`; `destroy()` and `waitFor()` do not). So every shell command LinkMeter runs (`Priv.run`/`Priv.spawn`) keeps one small object and one binder proxy (and a holder in the Shizuku server) until the Shizuku server restarts. A library behaviour, not LinkMeter's code. How many commands a day LinkMeter runs decides whether it matters (round 55 already cut the frequent ones). Not changed: a reflection hack into the library is riskier than the leak; worth measuring with the Probe first.
 - Checked and sound (auditor's notes): StreamGuard/GuardRules, VideoBeat, BuiltInVideo, ScreenEncoder, AppDark, PanelPower, AppSession,
   MirrorRate, RemoteProfile, AudioHelper, PhoneSound, PhoneClip, ShellClip, VideoQueue, no streams over Bluetooth.
 

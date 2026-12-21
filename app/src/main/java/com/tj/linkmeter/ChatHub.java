@@ -147,6 +147,11 @@ final class ChatHub implements SmsApi.Chats {
     void sleep() {
         ChatListener l = live;
         live = null;
+        try {
+            log.unloadLater(); // round 58 (audit P2): written, and the parsed log let go while Texts sleeps (on the save thread: review R10)
+        } catch (RuntimeException ignored) {
+            // the file stays as it was
+        }
         looked = false;
         rebindAt = -1_000_000;
         synchronized (buttons) {

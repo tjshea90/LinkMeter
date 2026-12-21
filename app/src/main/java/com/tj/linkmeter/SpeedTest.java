@@ -152,6 +152,10 @@ final class SpeedTest {
         } catch (IOException e) {
             error = String.valueOf(e.getMessage());
             phase = ERROR;
+        } catch (RuntimeException e) {
+            // round 58 (audit P5): an odd failure of the HTTP stack is a failed test, not the end of the whole phone app
+            error = describe(e);
+            phase = ERROR;
         }
         live = 0;
     }
@@ -342,7 +346,7 @@ final class SpeedTest {
                     } else {
                         pumpUp(net, end);
                     }
-                } catch (IOException e) {
+                } catch (IOException | RuntimeException e) { // round 58 (P5): RuntimeException too, as a failed transfer
                     synchronized (fail) {
                         if (fail[0] == null) {
                             fail[0] = describe(e);

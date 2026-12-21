@@ -310,6 +310,12 @@ public class SenderService extends Service {
         stopPart("the open streams", () -> StreamGuard.releaseAll("the phone's service was stopped")); // an open video / sound / touch line must not run on, nor keep its screen lock renewed
         stopPart("Calls", CallService::sleep); // Calls' receivers and the headset's Bluetooth listeners go with the service (a later start brings them back)
         stopPart("Texts", SmsService::sleep); // Texts' database and contact observers and their thread too (the next request brings them back)
+        stopPart("the chats' listener", () -> { // round 58 (audit P6): the notification listener lets go with the service too
+            ChatHub h = ChatHub.peek();
+            if (h != null) {
+                h.sleep();
+            }
+        });
         stopPart("the Bluetooth door", BtServer::stop);
         stopPart("the Fast Wi-Fi relay", FastRelay::stop); // its port and its wake lock go with the service
         stopPart("Fast Wi-Fi's own network", () -> FastDirect.pause(app)); // and its Wi-Fi Direct network (the mode stays on: the next start makes it again)

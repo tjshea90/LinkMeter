@@ -67,4 +67,33 @@ final class ScreenPace {
         }
         return resting ? RESTING_POLL_MS : PICTURE_RETRY_MS;
     }
+
+    /** Run app (AppStream): how long after the tablet's screen went elsewhere (another app, Home, the screen off) its picture and sound pause. */
+    static final long RUN_AWAY_MS = 30_000;
+    /** {@link #runScreenStep}: nothing to do. */
+    static final int RUN_NOTHING = 0;
+    /** {@link #runScreenStep}: the pause is due {@link #RUN_AWAY_MS} from now. */
+    static final int RUN_PAUSE_LATER = 1;
+    /** {@link #runScreenStep}: a pause that is due is called off (the user is back). */
+    static final int RUN_STAY = 2;
+
+    /**
+     * Round 55 (T6): Run app and the tablet's screen going off or on. Run app pauses (picture, sound, touch line; the phone it woke goes back to
+     * sleep) half a minute after its window loses the focus; the screen going off is now a reason of its own, so the pause comes whether or
+     * not Android also takes the focus away (with no lock screen it may not, and the sound and the touch line went on all night). The screen
+     * coming on within the half minute calls the pause off only when the window still has the focus (otherwise the focus coming back does).
+     *
+     * @param screenOn the event: the screen came on (true) or went off (false)
+     * @param focused  Run app's window has the focus now
+     * @param paused   Run app is already paused (nothing to do)
+     */
+    static int runScreenStep(boolean screenOn, boolean focused, boolean paused) {
+        if (paused) {
+            return RUN_NOTHING;
+        }
+        if (!screenOn) {
+            return RUN_PAUSE_LATER;
+        }
+        return focused ? RUN_STAY : RUN_NOTHING;
+    }
 }

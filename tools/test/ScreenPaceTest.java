@@ -71,6 +71,28 @@ public final class ScreenPaceTest {
         eq(40L, ScreenPace.pictureWaitMs(true, false, true, 0, 30), "as fast as they come: at least 40 ms between two, resting or not (the phone's screen is on)");
         yes(ScreenPace.pictureWaitMs(false, true, false, 0, 0) >= ScreenPace.pollMs(false), "a phone that is off is never asked for pictures faster than the tab asks about its screen");
         yes(ScreenPace.pictureWaitMs(false, true, true, 0, 0) >= ScreenPace.pollMs(true), "...also at rest");
+        runApp();
+    }
+
+    /** Run app and the tablet's screen (round 55, T6), worked out the other way round. */
+    private static void runApp() {
+        eq(30000L, ScreenPace.RUN_AWAY_MS, "Run app pauses half a minute after the tablet's screen went elsewhere, as before");
+        boolean[] tf = {false, true};
+        for (boolean on : tf) {
+            for (boolean focused : tf) {
+                for (boolean paused : tf) {
+                    int want = paused ? ScreenPace.RUN_NOTHING : !on ? ScreenPace.RUN_PAUSE_LATER : focused ? ScreenPace.RUN_STAY : ScreenPace.RUN_NOTHING;
+                    eq(want, ScreenPace.runScreenStep(on, focused, paused), "runScreenStep screenOn=" + on + " focused=" + focused + " paused=" + paused);
+                }
+            }
+        }
+        eq(ScreenPace.RUN_PAUSE_LATER, ScreenPace.runScreenStep(false, true, false),
+                "the screen goes off while Run app still has the focus (no lock screen): the pause comes anyway, half a minute later");
+        eq(ScreenPace.RUN_STAY, ScreenPace.runScreenStep(true, true, false), "the screen back within the half minute with the focus: it goes on");
+        eq(ScreenPace.RUN_NOTHING, ScreenPace.runScreenStep(true, false, false), "the screen back on the lock screen: the focus coming back calls it off");
+        eq(ScreenPace.RUN_NOTHING, ScreenPace.runScreenStep(false, false, true), "already paused: nothing");
+        yes(ScreenPace.RUN_NOTHING != ScreenPace.RUN_PAUSE_LATER && ScreenPace.RUN_PAUSE_LATER != ScreenPace.RUN_STAY
+                && ScreenPace.RUN_NOTHING != ScreenPace.RUN_STAY, "three different steps");
     }
 
     public static void main(String[] args) {
