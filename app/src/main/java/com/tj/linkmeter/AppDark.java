@@ -269,8 +269,14 @@ final class AppDark {
             try {
                 p.getOutputStream().write("on\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
                 p.getOutputStream().flush();
-            } catch (IOException ignored) {
-                // it is gone already, which switched the panel on
+            } catch (IOException | RuntimeException ignored) {
+                // it is gone already, which switched the panel on. RuntimeException too (round 57 review R2): once Shizuku's server died,
+                // getOutputStream() throws, and that skipped the stop below and the "switch on once more" fallback
+            }
+            try {
+                p.getOutputStream().close(); // round 57 (S5): the write end of its input pipe is a file descriptor of this app
+            } catch (IOException | RuntimeException ignored) {
+                // gone already
             }
             long end = android.os.SystemClock.elapsedRealtime() + 6000;
             while (Priv.alive(p) && android.os.SystemClock.elapsedRealtime() < end) {

@@ -334,6 +334,9 @@ public class ActivityVpn extends VpnService {
     }
 
     private void tearDown() {
+        if (engine != null && android.os.SystemClock.elapsedRealtime() - engineUpAt >= 60_000L) {
+            quickRetryMs = 2000L; // review R6: an engine that ran a minute or more ends a run of quick stops, however it ends
+        }
         ActivityStack e = engine;
         engine = null;
         AndroidTun t = tun;

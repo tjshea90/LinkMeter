@@ -49,6 +49,13 @@ final class Reach {
     }
 
     /** The tablet's own Bluetooth is switched off, and this request may not switch it on. Nothing was sent. */
+    /** Round 57 review R5: this tablet closed its own Bluetooth connection while asking (the app left the screen): not a failure of the link. */
+    static final class ClosedHere extends IOException {
+        ClosedHere(String why) {
+            super(why);
+        }
+    }
+
     static final class BluetoothOff extends IOException {
         BluetoothOff() {
             super("Bluetooth is off on this tablet");
@@ -236,6 +243,11 @@ final class Reach {
         } catch (BluetoothOff e) {
             res.btOff = true; // nothing was sent, and nothing was switched on
             noteBt(false);
+            res.error = e.getMessage();
+            return false;
+        } catch (ClosedHere e) {
+            res.asked = true; // review R5: closed on this tablet on purpose: not counted against the link
+            res.btTried = true;
             res.error = e.getMessage();
             return false;
         } catch (IOException e) {

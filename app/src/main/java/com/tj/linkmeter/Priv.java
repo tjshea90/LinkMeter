@@ -152,11 +152,9 @@ final class Priv {
         Result res = new Result();
         if (t.isAlive()) {
             res.timedOut = true;
-            try {
-                p.destroy();
-            } catch (RuntimeException ignored) {
-                // already gone
-            }
+            destroy(p); // round 57: also lets Shizuku's list forget it
+        } else {
+            release(p); // round 57 (S4): the command is over (its output was read to the end and closed)
         }
         String out;
         synchronized (bo) {
@@ -175,7 +173,6 @@ final class Priv {
         return res;
     }
 
-    /** Starts a long-running shell command and returns it. The caller must destroy the process. */
     /**
      * Round 57: stops a process without ever throwing. Shizuku's process turns a dead binder into a RuntimeException in destroy(), and once
      * the Shizuku server has died its death handler clears the process's binder, so every later destroy() throws (a NullPointerException).
@@ -190,6 +187,48 @@ final class Priv {
             p.destroy();
         } catch (RuntimeException ignored) {
             // gone already: nothing is left to stop
+        }
+        try {
+            p.getInputStream().close(); // round 57 (S5): its read end of the pipe (a file descriptor of this app) goes with it
+        } catch (IOException | RuntimeException ignored) {
+            // closed already, or Shizuku is gone (and with it the pipe)
+        }
+        release(p);
+    }
+
+    /** Round 57 (S4): Shizuku's own list of every process it ever made (a library field, kept from R8 by proguard-rules.pro). */
+    private static volatile java.util.Set<?> shizukuCache;
+    private static volatile boolean shizukuCacheLooked;
+
+    /**
+     * Round 57 (S4, S5): lets Shizuku's library forget a process that is over. Its ShizukuRemoteProcess puts every process in a static
+     * set when it is made and takes it out only when the Shizuku server dies (read in the library's source and with javap), so every
+     * command the phone ever ran kept its object, its binder proxy (and the Shizuku server's side of it) and, where nothing closed it, the
+     * read end of its output pipe, for as long as Shizuku ran: one per picture in the Screen tab's pictures mode (about 3,000 an hour),
+     * plus every status command, all day. Only for a process that has ended or was stopped. If the field cannot be found (another Shizuku
+     * version) nothing happens, as before.
+     */
+    static void release(Process p) {
+        if (p == null) {
+            return;
+        }
+        try {
+            java.util.Set<?> set = shizukuCache;
+            if (set == null && !shizukuCacheLooked) {
+                shizukuCacheLooked = true;
+                java.lang.reflect.Field f = Class.forName("rikka.shizuku.ShizukuRemoteProcess").getDeclaredField("CACHE");
+                f.setAccessible(true);
+                Object v = f.get(null);
+                if (v instanceof java.util.Set) {
+                    set = (java.util.Set<?>) v;
+                    shizukuCache = set;
+                }
+            }
+            if (set != null) {
+                set.remove(p);
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            // not this library version: the process stays in its list, as before round 57
         }
     }
 
@@ -212,6 +251,7 @@ final class Priv {
         }
     }
 
+    /** Starts a long-running shell command and returns it. The caller must destroy the process. */
     static Process spawn(String shellCmd) throws IOException {
         if (state() != READY) {
             throw new IOException(stateText(state()));

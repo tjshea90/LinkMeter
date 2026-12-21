@@ -885,7 +885,7 @@ final class MiniPhoneView extends LinearLayout {
 
     /** The card breathes while the phone rings: an amber rim, and the green button swells. */
     private void animate(boolean ringing) {
-        if (!ringing || !isAttachedToWindow() || !seen) {
+        if (!ringing || !isAttachedToWindow() || !seen || !lit) {
             if (pulse != null) {
                 pulse.cancel();
                 pulse = null;
@@ -924,7 +924,21 @@ final class MiniPhoneView extends LinearLayout {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        seen = isShown(); // review R3: see BatteryIconView
         animate(Calls.RINGING.equals(model.call));
+    }
+
+    /** Review R3: the overlay window gets no visibility change when the tablet's screen goes off; the screen state comes here. */
+    private boolean lit = true;
+
+    @Override
+    public void onScreenStateChanged(int screenState) {
+        super.onScreenStateChanged(screenState);
+        boolean on = screenState == SCREEN_STATE_ON;
+        if (lit != on) {
+            lit = on;
+            animate(Calls.RINGING.equals(model.call));
+        }
     }
 
     /** Round 57: the ringing animation (endless) runs only while the card can be seen (see BatteryIconView.onVisibilityAggregated). */

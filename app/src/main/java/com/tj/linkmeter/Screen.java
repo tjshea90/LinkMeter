@@ -689,6 +689,7 @@ final class Screen {
             // treat as not running
         }
         if (injector != null) {
+            closeInjectorIn();
             Priv.destroy(injector);
             injector = null;
         }
@@ -743,6 +744,19 @@ final class Screen {
         return false;
     }
 
+    /** Round 57 (S5): the write end of the touch helper's input pipe is a file descriptor of this app: closed with the helper. */
+    private static synchronized void closeInjectorIn() {
+        java.io.OutputStream o = injectorIn;
+        injectorIn = null;
+        if (o != null) {
+            try {
+                o.close();
+            } catch (IOException | RuntimeException ignored) {
+                // gone already
+            }
+        }
+    }
+
     /** The display the helper was last told to send events to. */
     private static int injectorDisplay;
 
@@ -776,9 +790,9 @@ final class Screen {
         if (--ctlUsers <= 0) {
             ctlUsers = 0;
             if (injector != null) {
+                closeInjectorIn();
                 Priv.destroy(injector);
                 injector = null;
-                injectorIn = null;
             }
             PhoneClip.helperChanged(); // the copied text it read goes with it
         }

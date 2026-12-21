@@ -281,9 +281,10 @@ final class BuiltInVideo {
 
     void close() {
         try {
-            proc.destroy();
-        } catch (RuntimeException ignored) {
+            cmd.close(); // round 57 (S5): the write end of the helper's input pipe is a file descriptor of this app
+        } catch (IOException | RuntimeException ignored) {
             // already gone
         }
+        Priv.destroy(proc); // never throws; also closes its output pipe and lets Shizuku's list forget it
     }
 }

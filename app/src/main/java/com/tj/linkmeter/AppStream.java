@@ -178,6 +178,7 @@ final class AppStream {
     static void pick(final MainActivity act, Runnable onOpen, Runnable onClose) {
         onOpenHook = onOpen;
         onCloseHook = onClose;
+        hookOwner = act;
         closeOwed = false;
         pick(act);
     }
@@ -191,11 +192,18 @@ final class AppStream {
      * the headset keep the process). The two hooks are the Screen tab's own methods, so they held that whole screen, every tab and its last
      * pictures until the next Run app pick: a second copy of the app's screen on a 128 MB heap once it is opened again. They go with it.
      */
-    static void activityGone() {
+    static void activityGone(MainActivity gone) {
+        if (hookOwner != gone) {
+            return; // review R1: another copy of the screen (opened from a notification) owns the hooks: they stay
+        }
+        hookOwner = null;
         onOpenHook = null;
         onCloseHook = null;
         closeOwed = false;
     }
+
+    /** The screen whose Screen tab the hooks belong to (main thread only). */
+    private static MainActivity hookOwner;
 
     /**
      * Round 56 (Tj: "share the google messages app itself when I go to the texts tab"): shows ONE app of the phone at once, with no list:
@@ -206,6 +214,7 @@ final class AppStream {
     static void open(final MainActivity act, final String pkg, final String label) {
         onOpenHook = null;
         onCloseHook = null;
+        hookOwner = null;
         closeOwed = false;
         final int gen = PICK_GEN.incrementAndGet();
         Call.runOverHotspot(act, "GET", "/screen/state", 4000, (okState, textState, jsonState) -> {

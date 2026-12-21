@@ -232,3 +232,33 @@ device.
   null. There is no other endless animation in the app (SpeedView's glide stops by itself).
 - **N1 itself**, apart from R1's case: the hooks were the only static path from AppStream to MainActivity.
 - No X-Caps or protocol change, and no new third-party code.
+
+---
+
+## What was done about each finding (the writing session, round 57; each point read again in the code first)
+
+The file name says v0.2.327 because it was named before the run number was known; it guards the release of round 57 (the first
+numbered release after v0.2.326).
+
+- **R1 (Medium) FIXED**: `AppStream.hookOwner` is set by `pick(act, …)`, cleared by `open()`; `activityGone(MainActivity gone)` clears
+  the hooks and `closeOwed` only when `gone` owns them; `MainActivity.onDestroy` passes `this`. Checked: two copies of the screen
+  opened from a notification no longer clear each other's hooks; the destroyed one's hooks still go. Notification intents not changed
+  (that needs Tj's OK, as the reviewer said).
+- **R2 (Low) FIXED**: `AppDark.panelOnLocked` catches RuntimeException around the "on" write; the output stream is also closed (S5).
+- **R3 (Low) FIXED**: `BatteryIconView` and `MiniPhoneView` also follow `onScreenStateChanged` (animate only when seen AND the screen
+  is on) and set `seen` from `isShown()` at attach.
+- **R4 (Low) FIXED**: `BtLink.callLocked`: a call that succeeds after a close on purpose closes its connection at once instead of
+  keeping it 30 s.
+- **R5 (Low) FIXED**: new `Reach.ClosedHere` (an IOException); `Reach.bluetooth` catches it without `noteBt(false)`; the message keeps
+  "the phone may or may not have done it" for anything but a GET.
+- **R6 (Low) FIXED**: `ActivityVpn.tearDown` resets the quick-stop wait when the engine lived a minute or more, however it ended.
+- **R7 (Low) FIXED**: `Priv.spawn` and `BtLink.closeSoon` have their own docs back.
+- **S4 (outside the diff) ACTED ON, with S5 found while checking it**: read in Shizuku-API's source
+  (`rikka/shizuku/ShizukuRemoteProcess.java`: `CACHE.add(this)` in the constructor, `CACHE.remove` only in the binder-death handler).
+  S5: `Screen.rawCapture` (every picture of pictures mode, about one per 1.2 s) never closed the process's output stream, so with the
+  process kept in `CACHE` its pipe's file descriptor stayed open in the phone app until Shizuku restarted (about 3,000 an hour); the
+  long-running helpers (touch helper stdin, built-in video `cmd`, panel hold stdin, screenrecord and audio stdout) left theirs too.
+  Fix: `Priv.destroy` also closes the process's output stream and calls new `Priv.release`, which removes an ENDED or stopped process
+  from Shizuku's `CACHE` (reflection on the library's own field, kept from R8 by `-keep class rikka.shizuku.** { *; }`; a missing
+  field does nothing); `Priv.run` releases a finished command; the input pipes are closed (`closeInjectorIn`, `BuiltInVideo.close`,
+  `AppDark.panelOnLocked`). NOT MEASURED on the phone: Tj can compare "Proxy Binders" / open files before and after a long pictures run.

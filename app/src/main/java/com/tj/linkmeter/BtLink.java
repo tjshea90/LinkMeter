@@ -165,16 +165,16 @@ final class BtLink {
     }
 
     /**
-     * Closes the connection without making the caller wait: closing a Bluetooth socket can block, and the callers are on the
-     * screen's thread (the app left the screen, the link was switched off, a new secret was made).
-     */
-    /**
      * Round 57: how many times the connection was closed on purpose (the app left the screen, the link switched off). A question whose
      * connection was closed that way under it is not asked again on a fresh connection: that reopened the phone's Bluetooth link right
      * after the app had left, and kept it for half a minute, for an answer nobody would read. Guarded by LOCK.
      */
     private static int closes;
 
+    /**
+     * Closes the connection without making the caller wait: closing a Bluetooth socket can block, and the callers are on the
+     * screen's thread (the app left the screen, the link was switched off, a new secret was made).
+     */
     static void closeSoon() {
         new Thread(BtLink::close, "linkmeter-bt-close").start();
     }
@@ -337,10 +337,23 @@ final class BtLink {
             ScheduledFuture<?> guard = timer().schedule(() -> closeQuietly(fs), readMs + 3000L, TimeUnit.MILLISECONDS);
             try {
                 Client.Resp r = lc.call(method, target);
+                boolean closeNow;
                 synchronized (LOCK) {
                     lastUsed = SystemClock.elapsedRealtime();
-                    // do not hold the phone's radio in a connection nobody uses
-                    idleClose = timer().schedule(BtLink::close, REUSE_MS + 5000, TimeUnit.MILLISECONDS);
+                    // review R4: closed on purpose while this call was opening its connection or asking: that connection is not kept
+                    closeNow = closes != closesAtStart;
+                    if (closeNow) {
+                        if (sock == s) {
+                            sock = null;
+                            client = null;
+                        }
+                    } else {
+                        // do not hold the phone's radio in a connection nobody uses
+                        idleClose = timer().schedule(BtLink::close, REUSE_MS + 5000, TimeUnit.MILLISECONDS);
+                    }
+                }
+                if (closeNow) {
+                    closeQuietly(s);
                 }
                 Boolean proof = LinkState.proves(r.code);
                 if (proof != null) {
@@ -363,7 +376,9 @@ final class BtLink {
                 closeQuietly(s);
                 if (closedOnPurpose) {
                     // not a failure of the link (nothing is counted against it): this tablet closed it, so nothing is asked again
-                    throw new IOException("the Bluetooth connection was closed on this tablet while asking");
+                    throw new Reach.ClosedHere("GET".equals(method) ? "the Bluetooth connection was closed on this tablet while asking"
+                            : "the Bluetooth connection was closed on this tablet while asking (the phone may or may not have done it: "
+                                    + "look at the status)");
                 }
                 if (!fresh && attempt == 0 && "GET".equals(method)) {
                     continue; // an old connection that had died: a question can safely be asked again

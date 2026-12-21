@@ -122,7 +122,7 @@ final class BatteryIconView extends View {
             beat = null;
         }
         pulse = 1f;
-        if (BatteryRules.band(level) == BatteryRules.Band.CRITICAL && isAttachedToWindow() && seen) {
+        if (BatteryRules.band(level) == BatteryRules.Band.CRITICAL && isAttachedToWindow() && seen && lit) {
             beat = ValueAnimator.ofFloat(1f, 0.45f);
             beat.setDuration(700);
             beat.setRepeatMode(ValueAnimator.REVERSE);
@@ -138,7 +138,21 @@ final class BatteryIconView extends View {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        seen = isShown(); // review R3: Android tells the visibility at attach only to a view that is shown
         updateBeat();
+    }
+
+    /** Review R3: the floating phone's window gets no visibility change when the tablet's screen goes off; the screen state comes here. */
+    private boolean lit = true;
+
+    @Override
+    public void onScreenStateChanged(int screenState) {
+        super.onScreenStateChanged(screenState);
+        boolean on = screenState == SCREEN_STATE_ON;
+        if (lit != on) {
+            lit = on;
+            updateBeat();
+        }
     }
 
     /**
