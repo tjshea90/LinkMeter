@@ -1,0 +1,82 @@
+# LinkMeter round 57: fresh audit for battery, speed and bugs (PARTIAL, in progress)
+
+Tj's ask (2026-12-20): "Now do a fresh audit for linkmeter battery and speed improvements for all features and look for bugs or
+battery leaks". Then: "save the audit findings ... in a format that I can upload to another claude session" / "It needs to save asap".
+
+**Status: PARTIAL.** Base: `main` = release v0.2.326 (commit `fd19e8c`). Work branch: `claude/audit-r57`. Line numbers are those of
+`fd19e8c`. Nothing below is fixed yet. "Candidate" = seen in the code by an auditor but NOT yet re-checked by the session that fixes
+(Tj's rule: never assume a finding is correct; read it in the code before fixing).
+
+How this file is meant to be used by a fresh session with no other context: read CLAUDE.md and HANDOFF.md of the repo, check out
+branch `claude/audit-r57`, then for each finding below: open the file at the line, confirm or rule it out, fix confirmed ones (with a
+test in `tools/test/` where the logic can be made pure), type-check (see "How to check" at the end), run `tools/test.sh`, save with
+`NO_RELEASE=1 tools/checkpoint.sh "..."`, and update the finding's line here (Verified: yes/no, Fixed: commit). Before the release a
+separate fresh reviewer reads the full diff (CLAUDE.md rule) and its findings go to `docs/PRERELEASE_REVIEW_v0.2.N.md`.
+
+Keep (Tj's decisions, never change): the hotspot stays on after TikLive closes and goes off only on the Launcher's pocket-return
+gesture or when Tj turns it off; Android's Battery saver is switched off while the hotspot is on (HotspotSaverOff / SystemSaver).
+
+Already done in earlier rounds (do not repeat): `docs/POWER_REVIEW_R55_PHONE.md`, `docs/POWER_REVIEW_R55_TABLET.md`,
+`docs/TEXTS_CHATS_R56.md` and the `docs/PRERELEASE_REVIEW_v0.2.3*.md` files.
+
+## Areas
+
+| Area | Files | State |
+| :- | :- | :- |
+| phone-core | SenderService, BtServer, Status, Eco, Guard, HotspotSaverOff, Radios, Boot, FastRelay*, Priv, Actions, DeepSleep, Calls, Sms*/Chat* (round-56 chats), PhoneClip, TikLiveWake, Updater, FsApi | TO AUDIT |
+| phone-screen | Screen, ScreenEncoder, ShellMain, ShellClip, AudioHelper, MirrorRate, AppDark, AppSession, StreamGuard, PanelPower, ActivityStack, RemoteProfile | PARTLY AUDITED (candidates below) |
+| tablet-ui | MainActivity and all tabs, views, floating phone, MiniTexts, Translation | TO AUDIT |
+| tablet-net | Client, Call, Reach, Net, BtLink, FastVpn, TunStack, ActivityVpn, HeadsetMicService, AppStream, VideoStream, ClipShare, CallWatch, WifiBack, TikLive/Pocket jobs, Cfg | MOSTLY AUDITED (candidates below) |
+
+## Findings so far (candidates, NOT yet verified by the fixing session)
+
+### phone-screen
+
+- **S1 (Medium, candidate)** `Screen.java:691-694` (`injectorReady`) and `:778-782` (`ctlClose`) call `injector.destroy()` with no
+  catch. Shizuku's `ShizukuRemoteProcess.destroy()` wraps `RemoteException` in `RuntimeException`, and its death recipient sets its
+  `remote` to null (seen with javap in the Shizuku 13.1.5 api jar), so after the Shizuku server dies `destroy()` throws (NPE) every time.
+  A touch line open when Shizuku dies leaves `injector` non-null, so every later `ctlOpen` throws and the touch helper never starts again
+  until the phone app's process restarts. Fix: catch RuntimeException around every `destroy()` and always null the field.
+- **S2 (Medium, candidate, said deterministic)** `Screen.java:1800-1809`: the sound stream's watch thread calls `p.destroy()` after its
+  read loop with no catch; if Shizuku died during the sound stream the RuntimeException is uncaught on a daemon thread, `CrashNote`
+  passes it on and the phone process dies (the service restarts; the tablet loses the link). Run app sound is on by default
+  (`ScreenPrefs.appSound`). Same for the video watch thread `Screen.java:1360-1363` (narrower window). Same class as round 55's R1.
+  Fix: catch RuntimeException.
+- **S3 (Low, candidate)** `Screen.java:1975-1983` (`pumpBuiltIn` reader): a new `byte[]` and `Pic` per picture: garbage about equal
+  to the bitrate per second on the phone. Fix: reuse a buffer if the consumer allows it.
+- Unsure: Shizuku's static `CACHE` in `ShizukuRemoteProcess` keeps every remote process until the Shizuku server dies.
+- Checked and sound (auditor's notes): StreamGuard/GuardRules, VideoBeat, BuiltInVideo, ScreenEncoder, AppDark, PanelPower, AppSession,
+  MirrorRate, RemoteProfile, AudioHelper, PhoneSound, PhoneClip, ShellClip, VideoQueue, no streams over Bluetooth.
+
+### tablet-net
+
+- **N1 (Low, candidate)** `AppStream.java:161-162` static `onOpenHook`/`onCloseHook` (set `:179-180`, cleared only by `open()`
+  `:196-197`) capture `ScreenTab::pauseForApp`/`resumeAfterApp` (`ScreenTab.java:300`), which reach `MainActivity` and every tab and the
+  last pictures. Back from Home finishes `MainActivity` (`MainActivity.onBackPressed :196-202`) while the Fast VPN, floating phone,
+  headset or file sharing keep the process alive: the old activity stays in memory until the next Run app pick (128 MB heap). Fix:
+  clear the hooks when the run ends / in the tab's destroy.
+- **N2 (Low, candidate)** `FastVpn.attempt` (`FastVpn.java:340-383`): the pause gate is read before the probe (up to 6 s,
+  `:484-495`), not after; gate events queue on the same HandlerThread (`:424, :437-441`). Screen off / lock during the probe: the VPN
+  is set up and then torn down at once (Tj's rule: the VPN never shows on the lock screen). Fix: check `pauseNow` again after the probe.
+- **N3 (Low/Unsure)** `ActivityVpn.java:417-424`: when its engine stops itself it retries every 2 s with no back-off (`up()` success
+  resets `retryMs`, `:279`), also with the screen off. A persistent engine fault would set the VPN up every 2 s all night. FastVpn's
+  same path backs off (`waitAgain`, 30 s doubling, `FastVpn.java:812-818`). Fix: same back-off.
+- **N4 (Low)** `BtLink`: `closeSoon` from `MainActivity.onPause` (`:145`) while a GET runs on a reused connection gives an IOException,
+  the retry (`BtLink.java:350-352`) opens a FRESH RFCOMM link after the app has left, kept 30 s (`idleClose :331`).
+- **N5 (Unsure)** `HeadsetMicService.java:127-129`: call mode (SCO) dropped after CONNECTED -> `again(3000)` with no back-off or cap;
+  tries reset on CONNECTED (`:124`). A headset that keeps dropping SCO -> a 3 s loop while the screen is on. Device-dependent.
+- Checked and sound (auditor's notes): VideoWifi low-latency lock, AppStream surface/auto-pause, statsTick, CallWatch long poll and
+  back-off, Cfg writes (SharedPreferences skips unchanged writes), Client/Call/Net/Reach/SocketPool timeouts, TunStack, VideoStream,
+  ClipShare, WifiBack, TikLive and Pocket jobs.
+
+### phone-core, tablet-ui
+
+Not audited yet.
+
+## How to check (no Android SDK in the cloud sandbox)
+
+Gradle cannot reach Google's Maven here. Type-check the whole app with javac against Robolectric's `android-all-14-robolectric-10818077`
+jar and the `classes.jar` of the Shizuku 13.1.5 aars (api, provider, shared, aidl) from Maven Central (Google mirror:
+https://maven-central.storage-download.googleapis.com/maven2/...), plus a stub `R` (`drawable.ic_launcher`, `drawable.ic_fast`):
+`javac -proc:none -encoding UTF-8 -cp <jars> -d out $(find app/src/main/java -name '*.java') R.java` (exit 0 at `fd19e8c`).
+`tools/test.sh` passes at `fd19e8c`. CI (GitHub Actions) is the real build.
