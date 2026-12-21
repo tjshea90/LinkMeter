@@ -122,7 +122,7 @@ final class BatteryIconView extends View {
             beat = null;
         }
         pulse = 1f;
-        if (BatteryRules.band(level) == BatteryRules.Band.CRITICAL && isAttachedToWindow()) {
+        if (BatteryRules.band(level) == BatteryRules.Band.CRITICAL && isAttachedToWindow() && seen) {
             beat = ValueAnimator.ofFloat(1f, 0.45f);
             beat.setDuration(700);
             beat.setRepeatMode(ValueAnimator.REVERSE);
@@ -139,6 +139,23 @@ final class BatteryIconView extends View {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         updateBeat();
+    }
+
+    /**
+     * Round 57: can this icon be seen (its window shown, it and its parents visible)? The beat of a nearly empty battery is an endless
+     * animation: it went on at the screen's frame rate behind another app (the tab's view stays attached while the app is in the
+     * background) and behind a hidden panel. It stops while the icon cannot be seen and starts again when it can.
+     */
+    private boolean seen = true;
+
+    @Override
+    public void onVisibilityAggregated(boolean isVisible) {
+        super.onVisibilityAggregated(isVisible);
+        if (seen != isVisible) {
+            seen = isVisible;
+            updateBeat();
+            invalidate();
+        }
     }
 
     @Override

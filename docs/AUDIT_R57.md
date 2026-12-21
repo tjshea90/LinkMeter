@@ -23,9 +23,9 @@ Already done in earlier rounds (do not repeat): `docs/POWER_REVIEW_R55_PHONE.md`
 
 | Area | Files | State |
 | :- | :- | :- |
-| phone-core | SenderService, BtServer, Status, Eco, Guard, HotspotSaverOff, Radios, Boot, FastRelay*, Priv, Actions, DeepSleep, Calls, Sms*/Chat* (round-56 chats), PhoneClip, TikLiveWake, Updater, FsApi | TO AUDIT |
+| phone-core | SenderService, BtServer, Status, Eco, Guard, HotspotSaverOff, Radios, Boot, FastRelay*, Priv, Actions, DeepSleep, Calls, Sms*/Chat* (round-56 chats), PhoneClip, TikLiveWake, Updater, FsApi | IN PROGRESS (round-56 Texts sleep re-read: sound) |
 | phone-screen | Screen, ScreenEncoder, ShellMain, ShellClip, AudioHelper, MirrorRate, AppDark, AppSession, StreamGuard, PanelPower, ActivityStack, RemoteProfile | PARTLY AUDITED (candidates below) |
-| tablet-ui | MainActivity and all tabs, views, floating phone, MiniTexts, Translation | TO AUDIT |
+| tablet-ui | MainActivity and all tabs, views, floating phone, MiniTexts, Translation | AUDITED (sweeps), U1 fixed |
 | tablet-net | Client, Call, Reach, Net, BtLink, FastVpn, TunStack, ActivityVpn, HeadsetMicService, AppStream, VideoStream, ClipShare, CallWatch, WifiBack, TikLive/Pocket jobs, Cfg | MOSTLY AUDITED (candidates below) |
 
 ## Findings so far (candidates, NOT yet verified by the fixing session)
@@ -69,9 +69,27 @@ Already done in earlier rounds (do not repeat): `docs/POWER_REVIEW_R55_PHONE.md`
   back-off, Cfg writes (SharedPreferences skips unchanged writes), Client/Call/Net/Reach/SocketPool timeouts, TunStack, VideoStream,
   ClipShare, WifiBack, TikLive and Pocket jobs.
 
-### phone-core, tablet-ui
+### tablet-ui (audited by the fixing session itself)
 
-Not audited yet.
+- **U1 (Low-Medium) VERIFIED + FIXED** `BatteryIconView.java:119-136` (`updateBeat`) and `MiniPhoneView.java:887-921` (`animate`):
+  endless `ValueAnimator`s (the beat of a battery at 10 % or less; the ringing card's pulse and halo) were stopped only when the view
+  left its window. A tab's views stay attached while the app is in the background (`MainActivity.showTab` swaps views only between tabs),
+  and the floating phone's window stays while the tablet's screen is off, so the animation went on at the frame rate behind another app
+  (and on Android 10's synthetic vsync while the screen was off and the CPU awake). The Calls tab shows the headset's battery with it,
+  the floating phone the phone's. Android's own `ProgressBar` stops its endless animation in `onVisibilityAggregated` for this reason.
+  Fix: both views override `onVisibilityAggregated` and run their endless animation only while they can be seen.
+- Checked and sound: every repeating `postDelayed` of the tabs (Home poll, Speed run, Phone/Control install refresh, Texts tick,
+  Screen tab `statePoll`/`stillTick`/`tryVideoAgain`, floating phone tick) is removed in `onHide` or stops itself when hidden; tabs build
+  their views on show and drop them on leave (`MainActivity.showTab`); the Texts badge watch stops with `watchWhileHidden(false)` and asks
+  a protocol-4 phone once a minute with `bg=1`; the remaining `onDraw` allocation (`BatteryIconView` gradient) is cached by colour and size.
+
+### phone-core (audited by the fixing session itself)
+
+- Round 56 Texts sleep re-read: `SmsService.serve` counts every `/sms/*` request except `bg=1` looks and `/sms/part`; `idleLook` puts
+  the observers, their thread and the notification listener to sleep 90 s after the last one ended; `ChatListener.onListenerConnected`
+  lets go at once when Texts is asleep (Android rebinds allowed listeners on its own); Calls only reads contact names (`nameFor`, no
+  observers). No lock-order problem between `idleLook` (TextsIdle -> SmsService.class / ChatHub.buttons) and the listener's callbacks.
+- See S4 above (Shizuku `CACHE`), which is phone-wide.
 
 ## How to check (no Android SDK in the cloud sandbox)
 

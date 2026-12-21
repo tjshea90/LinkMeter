@@ -885,7 +885,7 @@ final class MiniPhoneView extends LinearLayout {
 
     /** The card breathes while the phone rings: an amber rim, and the green button swells. */
     private void animate(boolean ringing) {
-        if (!ringing || !isAttachedToWindow()) {
+        if (!ringing || !isAttachedToWindow() || !seen) {
             if (pulse != null) {
                 pulse.cancel();
                 pulse = null;
@@ -925,6 +925,18 @@ final class MiniPhoneView extends LinearLayout {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         animate(Calls.RINGING.equals(model.call));
+    }
+
+    /** Round 57: the ringing animation (endless) runs only while the card can be seen (see BatteryIconView.onVisibilityAggregated). */
+    private boolean seen = true;
+
+    @Override
+    public void onVisibilityAggregated(boolean isVisible) {
+        super.onVisibilityAggregated(isVisible);
+        if (seen != isVisible) {
+            seen = isVisible;
+            animate(Calls.RINGING.equals(model.call));
+        }
     }
 
     @Override
