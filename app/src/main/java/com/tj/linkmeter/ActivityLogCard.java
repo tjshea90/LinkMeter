@@ -186,10 +186,9 @@ final class ActivityLogCard {
     }
 
     /** The user's own "yes, do this" for the browser-reading round ({@link ActivityTitleAccess}), separate from
-     * Android's own "is the service switched on" (never flips that for them: the same rule {@link FloatingPhoneAccess}
-     * follows). Turning this off only ever touches this flag — Android's Accessibility service, if the user left it
-     * switched on, keeps running (idle: nothing is read without this flag) until they switch it off there too, which
-     * this says plainly rather than leaving them to guess why nothing changed in Settings. */
+     * Android's own "is the service switched on". LinkMeter never switches Android's service ON (the same rule {@link FloatingPhoneAccess}
+     * follows). Since round 58 (audit T8) turning this off also switches Android's service OFF ({@code disableSelf}): while it stayed listed,
+     * every Compose app on the tablet paid screen-reader costs for a service that read nothing. */
     private void onTitlesToggle(boolean want) {
         Cfg.setActivityTitlesWanted(act, want);
         if (want) {
@@ -197,8 +196,10 @@ final class ActivityLogCard {
                 promptForTitlesAccess();
             }
         } else {
-            Toast.makeText(act, "Turned off here. To also stop Android's Accessibility service itself, switch off "
-                    + "\"LinkMeter Activity Log (page titles and URLs)\" in Accessibility settings.", Toast.LENGTH_LONG).show();
+            boolean was = ActivityTitleAccess.connected();
+            ActivityTitleAccess.titlesOff(); // round 58 (audit T8): Android's service goes off too, so other apps stop paying for it
+            Toast.makeText(act, was ? "Turned off, and LinkMeter's Accessibility service for page titles was switched off too."
+                    : "Turned off.", Toast.LENGTH_LONG).show();
         }
         paint();
     }

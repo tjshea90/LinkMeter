@@ -150,9 +150,17 @@ public final class WifiBackRulesTest {
 
     /** Runs one Home through the day, second by second; joins are the moments the tablet joins a Wi-Fi network. */
     private static Home run(boolean news, boolean btLink, World w, long[] joins, long until) {
+        return run(news, btLink, w, joins, until, 0);
+    }
+
+    /** @param touchEvery round 58 (T6): somebody touches the screen this often (0: never), which keeps the hotspot pace at the chosen one */
+    private static Home run(boolean news, boolean btLink, World w, long[] joins, long until, long touchEvery) {
         Home h = new Home(news, btLink, 0);
         int j = 0;
         for (long t = 0; t <= until; t += SEC) {
+            if (touchEvery > 0 && t % touchEvery == 0) {
+                h.lastAction = t;
+            }
             while (j < joins.length && t >= joins[j] + WifiBackRules.SETTLE_MS) {
                 h.wifiBack(t, w);
                 j++;
@@ -231,8 +239,12 @@ public final class WifiBackRulesTest {
                 return hotspot(now);
             }
         };
-        Home oldD = run(false, true, flaky, joins, 8 * 60 * MIN + 30 * MIN);
-        Home newD = run(true, true, flaky, joins, 8 * 60 * MIN + 30 * MIN);
+        // round 58 (T6): somebody at the screen (a touch a minute), so both runs ask at the chosen 5 s pace and every outage is seen by both;
+        // untouched, the 20 s idle pace makes it a matter of phase whether a look falls inside a 20 s outage (checked below, bounded).
+        Home oldD = run(false, true, flaky, joins, 8 * 60 * MIN + 30 * MIN, MIN);
+        Home newD = run(true, true, flaky, joins, 8 * 60 * MIN + 30 * MIN, MIN);
+        Home idleD = run(true, true, flaky, joins, 8 * 60 * MIN + 30 * MIN);
+        yes(idleD.btCalls <= 2 * joins.length, "round 58 (T6): untouched, at most two Bluetooth looks per hotspot outage: " + idleD.btCalls);
         yes(newD.btCalls <= oldD.btCalls, "a day of hotspot restarts: the news adds no Bluetooth call (it can save some: back on the hotspot "
                 + "sooner); " + newD.btCalls + " vs " + oldD.btCalls);
         // per join: the look over the hotspot, the usual look it starts, and the usual looks of the seconds that the old chain still spent

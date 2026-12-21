@@ -347,7 +347,17 @@ public final class HeadsetMicService extends Service {
     private Boolean recording() {
         try {
             List<AudioRecordingConfiguration> l = am.getActiveRecordingConfigurations();
-            return l != null && !l.isEmpty();
+            if (l == null) {
+                return false;
+            }
+            for (AudioRecordingConfiguration r : l) {
+                // round 58 (audit T3): a recorder Android has silenced (an app left it open in the background) hears nothing: it does not keep
+                // the headset's call mode up all night
+                if (Build.VERSION.SDK_INT < 29 || !r.isClientSilenced()) {
+                    return true;
+                }
+            }
+            return false;
         } catch (RuntimeException e) {
             return null;
         }

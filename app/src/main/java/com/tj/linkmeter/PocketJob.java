@@ -171,6 +171,13 @@ final class PocketJob {
                 save(app);
             }
         } finally {
+            if (!FloatingPhone.appInFront()) {
+                try {
+                    BtLink.close(); // round 58 (audit T7): the link this job opened ends with it; its 30 s idle close counts only awake time
+                } catch (RuntimeException ignored) {
+                    // already closed
+                }
+            }
             try {
                 if (wl != null && wl.isHeld()) {
                     wl.release();

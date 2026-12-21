@@ -421,6 +421,12 @@ final class HomeTab extends Tab {
         }
     }
 
+    /** Round 58 (audit T6): any touch on this screen counts as somebody at the screen (the hotspot pace slows only without touches). */
+    @Override
+    void onUserInteraction() {
+        touched();
+    }
+
     /** The user did something on this screen: the status is worth asking for again (see {@link PollPace}). */
     private void touched() {
         lastAction = SystemClock.elapsedRealtime();
