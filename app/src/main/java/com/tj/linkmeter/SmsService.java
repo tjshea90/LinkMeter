@@ -18,6 +18,13 @@ final class SmsService {
     private static final TextsIdle IDLE = new TextsIdle();
     private static Handler idleHandler;
     private static final Runnable LOOK = SmsService::idleLook;
+    /**
+     * Round 58 (audit P1): the look is ALSO a non-waking alarm. A Handler delay counts only the time the phone is awake, so after the tablet
+     * left, a phone that suspends kept the observers and the chats' listener (every notification of every app) for "90 s of awake time",
+     * which can be hours. A non-waking ELAPSED_REALTIME alarm wakes nothing: it goes off at the phone's first moment awake after the 90 s.
+     */
+    private static Context alarmCtx;
+    private static final android.app.AlarmManager.OnAlarmListener LOOK_ALARM = SmsService::idleLook;
 
     /** The one reader of the phone's texts and contacts: Texts and Calls both use it (one set of observers, one list of contact names). */
     static synchronized SmsBackend backend(Context c) {
@@ -68,6 +75,9 @@ final class SmsService {
             SmsStore.QUIET.set(Boolean.TRUE);
         }
         try {
+            if (counted && alarmCtx == null) {
+                alarmCtx = c.getApplicationContext();
+            }
             SmsHttp.serve(api(c), r, out);
         } finally {
             if (quiet) {
@@ -92,6 +102,37 @@ final class SmsService {
         }
         idleHandler.removeCallbacks(LOOK);
         idleHandler.postDelayed(LOOK, TextsIdle.IDLE_MS);
+        lookAlarm(TextsIdle.IDLE_MS);
+    }
+
+    private static synchronized void cancelLooks() {
+        if (idleHandler != null) {
+            idleHandler.removeCallbacks(LOOK);
+        }
+        Context c = alarmCtx;
+        if (c != null) {
+            try {
+                c.getSystemService(android.app.AlarmManager.class).cancel(LOOK_ALARM);
+            } catch (RuntimeException ignored) {
+                // nothing set
+            }
+        }
+    }
+
+    /** Round 58 (P1): the same look as a non-waking alarm (the Handler stays: it is the one that runs on a phone that does not sleep). */
+    private static void lookAlarm(long inMs) {
+        Context c = alarmCtx;
+        if (c == null) {
+            return;
+        }
+        try {
+            android.app.AlarmManager am = c.getSystemService(android.app.AlarmManager.class);
+            am.cancel(LOOK_ALARM);
+            am.set(android.app.AlarmManager.ELAPSED_REALTIME, android.os.SystemClock.elapsedRealtime() + inMs, "linkmeter:texts-idle", LOOK_ALARM,
+                    idleHandler);
+        } catch (RuntimeException ignored) {
+            // the Handler's look still comes
+        }
     }
 
     /** One look: still in use (look again later), or idle (the observers, their thread and the chats' listener go to sleep). */
@@ -100,6 +141,7 @@ final class SmsService {
         synchronized (IDLE) {
             next = IDLE.look(android.os.SystemClock.elapsedRealtime());
             if (next < 0) {
+                cancelLooks(); // round 58 (P1): the Handler's or the alarm's look, whichever did not run this one
                 sleep(); // the observers of the texts and contacts and their thread
                 ChatHub h = ChatHub.peek();
                 if (h != null) {
@@ -111,6 +153,7 @@ final class SmsService {
             synchronized (SmsService.class) {
                 idleHandler.removeCallbacks(LOOK);
                 idleHandler.postDelayed(LOOK, next); // still in use: look again then (a newer request's end may move it)
+                lookAlarm(next);
             }
         }
     }

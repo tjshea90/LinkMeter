@@ -186,6 +186,8 @@ public final class ChatsTest {
         a.take(note(conv, "Dana", "5551234567", "+15551234567", line("Dana", "hé 😀 \"quoted\"\nline", T0 - 5, false)));
         a.addMine(conv, "reply", T0);
         a.remove(Collections.singletonList("c999"), Collections.<String>emptyList());
+        check(!f.exists() || a.all().size() == 2, "round 58 (P2): changes are kept in memory until the delayed save");
+        a.flush(); // round 58 (P2): the delayed save, now
         ChatLog b = new ChatLog(f, clock);
         check(b.all().size() == 2, "the file is read back");
         check(b.all().get(0).text.equals("hé 😀 \"quoted\"\nline"), "words survive the file");
@@ -197,7 +199,12 @@ public final class ChatsTest {
         ChatLog.Entry m = b.addMine(conv, "next", T0 + 1);
         check(m.n == highest + 1, "numbering goes on after the file: " + m.n);
         check(highest >= (T0 / 1000 - 1_700_000_000L) * 1000 && ChatLog.isChatId("c" + highest), "review R8: a new file numbers from the clock, not from 1, and the id is still valid: " + highest);
+        b.flush();
         check(!new File(f.getPath() + ".tmp").exists(), "no temp file is left");
+        // round 58 (P2): unload writes and lets go; the next use reads the file back, the version never goes back
+        long v = b.version();
+        b.unload();
+        check(b.all().size() == 3 && b.version() >= v, "round 58 (P2): after unload the log is read back from the file and the version does not go back");
         Files.write(f.toPath(), "{not json".getBytes(StandardCharsets.UTF_8));
         clock.now = T0 + 5000;
         ChatLog c = new ChatLog(f, clock);

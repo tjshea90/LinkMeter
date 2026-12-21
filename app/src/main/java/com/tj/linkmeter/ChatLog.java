@@ -129,6 +129,26 @@ final class ChatLog {
     private long next = 1;
     private long version = 1;
     private boolean loaded;
+    /**
+     * Round 58 (audit P2): changes are written once, {@link #SAVE_DELAY_MS} after the first of them, not at every change. The whole log (up to
+     * 3000 messages, about 1 MB of JSON, with fsync) was written several times per Texts visit and once per incoming chat, under this lock.
+     * Losing the last second and a half to a crash only loses lines the next notifications bring back; ids stay unique (numbering starts
+     * from the clock: review R8).
+     */
+    static final long SAVE_DELAY_MS = 1500;
+    private boolean dirty;
+    private static final java.util.concurrent.ScheduledThreadPoolExecutor SAVER = saver();
+
+    private static java.util.concurrent.ScheduledThreadPoolExecutor saver() {
+        java.util.concurrent.ScheduledThreadPoolExecutor e = new java.util.concurrent.ScheduledThreadPoolExecutor(1, r -> {
+            Thread t = new Thread(r, "linkmeter-chatlog-save");
+            t.setDaemon(true);
+            return t;
+        });
+        e.setKeepAliveTime(10, java.util.concurrent.TimeUnit.SECONDS);
+        e.allowCoreThreadTimeOut(true);
+        return e;
+    }
 
     /** file null: kept in memory only (tests). */
     ChatLog(File file, LongSupplier clock) {
@@ -181,7 +201,39 @@ final class ChatLog {
 
     private void changed() {
         version++;
+        if (file == null || dirty) {
+            return;
+        }
+        dirty = true;
+        try {
+            SAVER.schedule(this::flush, SAVE_DELAY_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (RuntimeException e) {
+            flush(); // no thread to be had: write now, as before
+        }
+    }
+
+    /** Round 58 (P2): writes the changes not written yet (the delayed save, the sleep of Texts, tests). */
+    synchronized void flush() {
+        if (!dirty) {
+            return;
+        }
+        dirty = false;
         save();
+    }
+
+    /**
+     * Round 58 (P2): Texts went to sleep on the phone: the changes are written and the parsed log (several MB of heap when full) is let go; the
+     * next use reads the file again. The version counter stays, so the tablet's "since" stamp never sees an old value again.
+     */
+    synchronized void unload() {
+        flush();
+        if (file == null) {
+            return; // nothing to read it back from (tests)
+        }
+        convs.clear();
+        msgs.clear();
+        gone.clear();
+        loaded = false;
     }
 
     /** Two lines of one conversation are the same message: same side, same words, and the same time (or, for mine, within 2 minutes). */
