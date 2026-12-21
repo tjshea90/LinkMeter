@@ -21,6 +21,8 @@ final class ActivityLog {
 
     private final ActivityRecordFile file;
     private final Sealer sealer;
+    /** Moved by every trim and wipe (round 60, F8): an offset taken before one of those no longer points at a record boundary. */
+    private long epoch;
 
     ActivityLog(ActivityRecordFile file, Sealer sealer) {
         this.file = file;
@@ -40,12 +42,53 @@ final class ActivityLog {
      * under a different key than the one given here) is skipped rather than failing the whole read: one bad row is never a
      * reason to lose the rest of the log. */
     synchronized List<ActivityEntry> readAll() throws IOException {
+        return open(file.readAll());
+    }
+
+    /** What {@link #readFrom} found: the rows newer than the asked time (oldest first), the file offset after the last record
+     * it looked at, and the epoch the read was made in. */
+    static final class Page {
+        final List<ActivityEntry> rows = new ArrayList<>();
+        long end;
+        long epoch;
+    }
+
+    /** The rows newer than {@code since}, at most {@code max}, read from {@code offset} when {@code epochSeen} is still this
+     * log's epoch (nothing was trimmed or wiped since that offset was handed out) and the offset is still inside the file, from
+     * the first row otherwise. Decrypting stops at the {@code max}-th row ({@link Page#end} is then just after it), so a page
+     * costs about one decrypt per row it looked at. Rows that fail to open are skipped as in {@link #readAll}. Round 60, F8:
+     * the peer's /activity/log reads only what is new. */
+    synchronized Page readFrom(long epochSeen, long offset, long since, int max) throws IOException {
+        long from = epochSeen == epoch && offset >= 0 && offset <= file.sizeBytes() ? offset : 0;
+        ActivityRecordFile.Chunk c = file.readFrom(from);
+        Page p = new Page();
+        p.epoch = epoch;
+        p.end = c.end;
+        for (int i = 0; i < c.records.size(); i++) {
+            try {
+                ActivityEntry e = ActivityEntry.decode(sealer.open(c.records.get(i), AAD));
+                if (e.whenMs > since) {
+                    p.rows.add(e);
+                    if (p.rows.size() >= max) {
+                        p.end = c.endOf(i);
+                        break;
+                    }
+                }
+            } catch (IOException skip) {
+                // one damaged or foreign-keyed row: skip it, keep reading the rest
+            }
+        }
+        return p;
+    }
+
+    /** Opens already-read records (the viewer's own incremental read, round 60 F9); bad rows are skipped as in {@link #readAll}. */
+    List<ActivityEntry> open(List<byte[]> sealedRows) {
         List<ActivityEntry> out = new ArrayList<>();
-        for (byte[] sealed : file.readAll()) {
+        for (byte[] sealed : sealedRows) {
             try {
                 out.add(ActivityEntry.decode(sealer.open(sealed, AAD)));
             } catch (IOException skip) {
-                // one damaged or foreign-keyed row: skip it, keep reading the rest
+                // one damaged or foreign-keyed row: skip it
             }
         }
         return out;
@@ -53,6 +96,7 @@ final class ActivityLog {
 
     synchronized void wipe() {
         file.wipe();
+        epoch++;
     }
 
     /** Drops the oldest rows (by their sealed, on-disk size, so no decoding is needed just to trim) until the file is back at
@@ -70,6 +114,7 @@ final class ActivityLog {
         }
         if (dropUpTo > 0) {
             file.replaceAll(raw.subList(dropUpTo, raw.size()));
+            epoch++;
         }
     }
 }

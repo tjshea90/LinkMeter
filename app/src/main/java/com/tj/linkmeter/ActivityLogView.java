@@ -79,6 +79,11 @@ final class ActivityLogView {
     /** Size and modification time of the log file when it was last read in full; -1 = not read yet. Read before the file is read. */
     private volatile long seenLen = -1;
     private volatile long seenMod = -1;
+    /** Where the last applied read of this device's log ended, and that last record's length and first bytes (round 60, F9):
+     * the next read starts there if the file was only appended to. -1: read the whole file. Set on the UI thread only. */
+    private volatile long seenEnd = -1;
+    private volatile int seenLastLen = -1;
+    private volatile byte[] seenLastHead;
     private boolean other;
 
     private final List<ActivityEntry> thisRows = new ArrayList<>();
@@ -123,6 +128,9 @@ final class ActivityLogView {
         localWorker = Pools.single(r -> new Thread(r, "activity-log-view-local"));
         seenLen = -1;
         seenMod = -1;
+        seenEnd = -1;
+        seenLastLen = -1;
+        seenLastHead = null;
         startLoops();
     }
 
@@ -210,27 +218,48 @@ final class ActivityLogView {
         }
         localWorker.execute(() -> {
             List<ActivityEntry> rows = null;
+            boolean append = false;
+            ActivityRecordFile.Chunk chunk = null;
+            final long baseEnd = seenEnd;
             File f = ActivityVpn.file(act);
             long len = f.length();
             long mod = f.lastModified();
             // unchanged since the last full read (an appended or rewritten log changes its size or its time): nothing to decrypt
             if (len != seenLen || mod != seenMod) {
                 try {
-                    rows = new ActivityLog(new ActivityRecordFile(f), new AesGcmSealer(localKey)).readAll();
+                    ActivityRecordFile rf = new ActivityRecordFile(f);
+                    ActivityLog log = new ActivityLog(rf, new AesGcmSealer(localKey));
+                    // round 60, F9: a log that was only appended to since the last read is read from where that read ended
+                    // (one decrypt per new row), not from its first row again every 3 s while the VPN writes
+                    int plan = ActivityLocalRead.plan(len, baseEnd, baseEnd >= 0 && rf.endsWith(baseEnd, seenLastLen, seenLastHead));
+                    append = plan == ActivityLocalRead.APPEND;
+                    chunk = rf.readFrom(append ? baseEnd : 0);
+                    rows = log.open(chunk.records);
                 } catch (IOException e) {
                     rows = null; // seen* stay as they were: the next look reads again
                 }
             }
-            List<ActivityEntry> got = rows;
+            final List<ActivityEntry> got = rows;
+            final boolean add = append;
+            final ActivityRecordFile.Chunk read = chunk;
             act.ui.post(() -> {
                 if (!open || paused || g != gen) {
                     return;
                 }
-                if (got != null) {
+                if (got != null && (!add || seenEnd == baseEnd)) {
                     seenLen = len; // only now that the rows are shown: a read of a stopped run (see gen) leaves the next look to read again
                     seenMod = mod;
-                    thisRows.clear();
+                    if (!add) {
+                        thisRows.clear();
+                    }
                     thisRows.addAll(got);
+                    if (read.lastLen >= 0) { // the read found records: the next look may start after the last of them
+                        seenEnd = read.end;
+                        seenLastLen = read.lastLen;
+                        seenLastHead = read.lastHead;
+                    } else if (!add) {
+                        seenEnd = -1; // an empty file: read it whole next time
+                    }
                     if (!other) {
                         repaint();
                     }
@@ -250,7 +279,7 @@ final class ActivityLogView {
             String host = Net.peerHost(act);
             if (host.isEmpty()) {
                 applyRemoteNote(g, FileBrowser.noPeer(act));
-                sleepQuiet(5000);
+                sleepQuiet(ActivityPoll.sleepAfter(true, false, false, REMOTE_WAIT_S));
                 continue;
             }
             try {
@@ -260,9 +289,14 @@ final class ActivityLogView {
                     since = Math.max(since, e.whenMs);
                 }
                 applyRemote(g, a);
+                // a locked/off peer answers at once with no rows: rest as long as a held ask would have taken (round 60, F1)
+                long nap = ActivityPoll.sleepAfter(false, false, a.locked, REMOTE_WAIT_S);
+                if (nap > 0) {
+                    sleepQuiet(nap);
+                }
             } catch (IOException e) {
                 applyRemoteNote(g, TextsTab.explain(e));
-                sleepQuiet(5000);
+                sleepQuiet(ActivityPoll.sleepAfter(false, true, false, REMOTE_WAIT_S));
             }
         }
     }

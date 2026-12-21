@@ -338,6 +338,9 @@ java -cp "$out" com.tj.linkmeter.BrowserPageInfoTest || fail=1
 echo "== Activity Log append-only file (ActivityRecordFile: records come back in the order they were appended, a half-written tail from a crash is excluded from reading and dropped by the next append, that drop happens once per object even on a brand new object's very first append, a bogus huge length stops reading cleanly, replaceAll holds exactly what it is given, wipe really removes the file)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/ActivityRecordFile.java tools/test/ActivityRecordFileTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.ActivityRecordFileTest || fail=1
+echo "== Activity Log viewer's rest between asks (ActivityPoll, round 60 F1: a locked/off peer is asked again only after the held-ask time, never at once)"
+javac -proc:none -d "$out" $FM/ActivityPoll.java tools/test/ActivityPollTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.ActivityPollTest || fail=1
 echo "== Activity Log storage (ActivityLog: rows round-trip through sealing, a row sealed under a different key is skipped on read without losing the rest, the file trims back under its size cap once it grows past it, keeping the newest rows and dropping the oldest)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/Sealer.java $FM/AesGcmSealer.java $FM/ActivityCrypto.java $FM/ActivityEntry.java $FM/ActivityRecordFile.java $FM/ActivityLog.java tools/test/ActivityLogTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.ActivityLogTest || fail=1
@@ -348,6 +351,9 @@ echo "== Activity Log sync routes (ActivityApi: a device with no key resident an
 javac -proc:none -encoding UTF-8 -cp "$out" -d "$out" $FM/ChangeGate.java $FM/Sealer.java $FM/AesGcmSealer.java $FM/ActivityCrypto.java $FM/ActivityEntry.java $FM/ActivityRecordFile.java \
   $FM/ActivityLog.java $FM/ActivityJson.java $FM/ActivityApi.java $FM/RemoteActivity.java tools/test/ActivityApiTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.ActivityApiTest || fail=1
+echo "== Activity Log read from where the last read ended (round 60 F7/F8/F9: every answer equals the old read-everything answer over random appends, out-of-order times, trims, wipes and two askers; a catch-up opens each row about once; a held ask with nothing new reads nothing twice; the viewer's own read sees a rewrite or a wipe)"
+javac -proc:none -encoding UTF-8 -cp "$out" -d "$out" $FM/ActivityLocalRead.java tools/test/ActivityCursorTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.ActivityCursorTest || fail=1
 echo "== Pocket return for the Launcher app (PocketRules: the phone's six steps in a fixed order, a phone that cannot be reached ends the run at once, one failing step never stops the next, the tablet's Wi-Fi is released only for an accepted sleep order and before any waiting, 'done' only when the status showed hotspot off + airplane on + screen off, the wait is bounded; LauncherIdentity: only com.tj.launcher with its pinned certificate may ask; every combination against simulated phones)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/PocketRules.java $FM/SystemSaver.java $FM/SaverPlan.java $FM/LauncherIdentity.java tools/test/PocketRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.PocketRulesTest || fail=1

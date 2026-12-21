@@ -42,12 +42,38 @@ final class ActivityRecordFile {
     /** Every complete record in the file, oldest first. Stops (without throwing) at the first incomplete or malformed length it
      * finds, which can only be an unfinished write at the very end. */
     synchronized List<byte[]> readAll() throws IOException {
-        List<byte[]> out = new ArrayList<>();
-        if (!file.isFile()) {
-            return out;
+        return readFrom(0).records;
+    }
+
+    /** What one {@link #readFrom} found: the complete records from the offset on, the file offset just after each one, the
+     * offset after the last complete one, and that last record's length and first 12 bytes (a sealed row starts with its
+     * random IV, so these tell whether the same record is still at the same place later: see {@link #endsWith}). */
+    static final class Chunk {
+        final List<byte[]> records = new ArrayList<>();
+        long[] ends = new long[16];
+        long end;
+        int lastLen = -1;
+        byte[] lastHead;
+
+        long endOf(int i) {
+            return ends[i];
         }
-        try (InputStream in = new BufferedInputStream(new FileInputStream(file), 8192)) { // records are small: one read per 8 KB, not two per record
+    }
+
+    /** The complete records from {@code offset} on (round 60, F8/F9: only what was appended since an earlier read is read and
+     * decrypted, not the whole file again). {@code offset} must be 0 or an end offset an earlier read of this same file gave
+     * ({@link Chunk#end}); the callers make sure of that (ActivityLog's epoch, the viewer's {@link #endsWith}). */
+    synchronized Chunk readFrom(long offset) throws IOException {
+        Chunk c = new Chunk();
+        c.end = Math.max(0, offset);
+        if (!file.isFile() || file.length() <= c.end) {
+            return c;
+        }
+        try (FileInputStream fin = new FileInputStream(file)) {
+            fin.getChannel().position(c.end);
+            InputStream in = new BufferedInputStream(fin, 8192); // records are small: one read per 8 KB, not two per record
             byte[] lenBuf = new byte[4];
+            long pos = c.end;
             while (true) {
                 int got = readFully(in, lenBuf, 4);
                 if (got < 4) {
@@ -61,10 +87,40 @@ final class ActivityRecordFile {
                 if (readFully(in, data, len) < len) {
                     break; // the length was written but the body never finished
                 }
-                out.add(data);
+                pos += 4L + len;
+                if (c.records.size() == c.ends.length) {
+                    c.ends = java.util.Arrays.copyOf(c.ends, c.ends.length * 2);
+                }
+                c.ends[c.records.size()] = pos;
+                c.records.add(data);
+                c.lastLen = len;
+                c.lastHead = java.util.Arrays.copyOf(data, Math.min(HEAD, len));
             }
+            c.end = pos;
         }
-        return out;
+        return c;
+    }
+
+    static final int HEAD = 12;
+
+    /** True if the record that ended at {@code end} in an earlier read ({@code lastLen} bytes, starting with {@code head}) is
+     * still there: the file was only appended to since, not trimmed, wiped or rewritten (a rewrite would have to put the same
+     * length AND the same 12 random IV bytes at the same place). */
+    synchronized boolean endsWith(long end, int lastLen, byte[] head) {
+        if (lastLen < 0 || head == null || end < 4L + lastLen || !file.isFile() || file.length() < end) {
+            return false;
+        }
+        try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
+            raf.seek(end - lastLen - 4);
+            if (raf.readInt() != lastLen) {
+                return false;
+            }
+            byte[] got = new byte[head.length];
+            raf.readFully(got);
+            return java.util.Arrays.equals(got, head);
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     /** Appends one record. The FIRST call (per object) drops a half-written tail first, if there is one (see {@link #readAll});
