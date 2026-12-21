@@ -219,7 +219,7 @@ final class CallWatch {
         launch();
     }
 
-    /** One of those who wanted to hear has gone; the last one stops the listening (the request that is held ends by itself within half a minute). */
+    /** One of those who wanted to hear has gone; the last one stops the listening (the request that is held ends by itself within a minute). */
     synchronized void stop() {
         if (holds > 0) {
             holds--;
@@ -241,7 +241,7 @@ final class CallWatch {
 
     /**
      * The app came back to the front, the screen came on, or the user opened a screen after a pause: look at the phone NOW. A request that is
-     * still open is not trusted (a connection that died while the tablet slept holds a loop for half a minute, and the call that ended meanwhile
+     * still open is not trusted (a connection that died while the tablet slept holds a loop for up to a minute and a half, and the call that ended meanwhile
      * would stay on the screen); it is dropped, and a new look is made that does not wait for news. Once per 1.5 seconds at most, and only when
      * somebody wants to hear.
      */
@@ -292,6 +292,7 @@ final class CallWatch {
 
     private void loop(int my) {
         int failures = 0;
+        boolean held = false; // round 59 review R2: this loop has had a held request answered
         WifiBackRules.Kick kick = new WifiBackRules.Kick(); // review R4
         while (running && my == gen) {
             if (parked) {
@@ -306,7 +307,11 @@ final class CallWatch {
             }
             try {
                 RemoteCalls rc = remote();
-                Calls.Now n = rc.now(stamp, RemoteCalls.WAIT_S);
+                final String asked = stamp;
+                Calls.Now n = rc.now(asked, RemoteCalls.waitS(held));
+                if (!asked.isEmpty()) {
+                    held = true;
+                }
                 if (my != gen) {
                     return;
                 }
@@ -338,6 +343,7 @@ final class CallWatch {
                     return;
                 }
                 stamp = "";
+                held = false;
                 String host = Net.peerHost(act);
                 tell(host.isEmpty() && testLink == null ? NO_PEER : UNREACHED, TextsTab.explain(e));
                 failures++;

@@ -129,7 +129,8 @@ final class ActivityLogView {
     private void startLoops() {
         final int g = ++gen;
         pollLocal(g);
-        new Thread(() -> pollRemote(g), "activity-log-view-remote").start();
+        final long since = otherSince; // the rows applied so far (UI thread); the worker then advances its own copy (round 59 review R1)
+        new Thread(() -> pollRemote(g, since), "activity-log-view-remote").start();
     }
 
     /** The app went out of sight (or the screen went off): both loops stop; whatever they were doing ends without a trace (see {@link #gen}). */
@@ -241,7 +242,10 @@ final class ActivityLogView {
 
     // ------------------------------------------------------------------------------------------- the other device
 
-    private void pollRemote(final int g) {
+    private void pollRemote(final int g, long since) {
+        // `since` is this run's own: the next ask must not wait for the UI thread to apply the last answer, or the same rows come
+        // back and show twice (round 59 review R1). `otherSince` is moved only by the applied answers, so a run that was stopped
+        // before its answer was applied leaves the next run to ask from the same point again.
         while (open && g == gen) {
             String host = Net.peerHost(act);
             if (host.isEmpty()) {
@@ -251,7 +255,10 @@ final class ActivityLogView {
             }
             try {
                 RemoteActivity ra = new RemoteActivity(new PeerLink(host, Net.peerToken(act), 8000));
-                RemoteActivity.Answer a = ra.rows(otherSince, REMOTE_WAIT_S);
+                RemoteActivity.Answer a = ra.rows(since, REMOTE_WAIT_S);
+                for (ActivityEntry e : a.rows) {
+                    since = Math.max(since, e.whenMs);
+                }
                 applyRemote(g, a);
             } catch (IOException e) {
                 applyRemoteNote(g, TextsTab.explain(e));

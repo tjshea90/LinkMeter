@@ -122,7 +122,7 @@ public class MainActivity extends Activity {
         if (callWatch != null) {
             callWatch.refresh(); // back from another app (a call, the lock screen): what was heard before may be old, look now
             if (callBanner != null) {
-                callBanner.refresh(); // the strip was left as it was; it follows the watch again at once
+                callBanner.resume(); // the strip was left as it was; it follows the watch again at once (and its call time counts again)
             }
         }
         FloatingPhone.sync(this); // the floating phone follows its setting and Android's permission (tablet only)

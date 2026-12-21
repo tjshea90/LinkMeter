@@ -70,8 +70,10 @@ final class PollPace {
         if (misses >= 10) {
             return Math.max(baseMs, 60_000L);
         }
-        if (sinceActionMs >= WIFI_DEEP_FOR_MS) {
-            return Math.max(baseMs, WIFI_DEEP_MS); // battery audit 2026-12-21 (B-10): nobody at the screen for a quarter of an hour
+        if (sinceActionMs >= WIFI_DEEP_FOR_MS && misses == 0) {
+            // battery audit 2026-12-21 (B-10): nobody at the screen for a quarter of an hour. Only while every question was answered: with a
+            // miss on the list the phone may be back at any moment and a touch does not ask at once (round 59 review R4), so the faster steps stay.
+            return Math.max(baseMs, WIFI_DEEP_MS);
         }
         if (sinceActionMs >= WIFI_FRESH_FOR_MS) {
             return Math.max(baseMs, misses >= 6 ? 30_000L : WIFI_IDLE_MS); // round 58 (T6): nobody at the screen

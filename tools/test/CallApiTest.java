@@ -331,6 +331,13 @@ public final class CallApiTest {
             RemoteCalls rc = s.calls();
             Fake f = s.fake;
 
+            // ---- round 59 (battery audit B-04 + review R2): the held request is long once a loop is running, short at first, and never longer than what the phone allows
+            check(RemoteCalls.WAIT_S <= CallApi.MAX_WAIT_S, "the tablet's long wait fits the phone's cap: " + RemoteCalls.WAIT_S + " vs " + CallApi.MAX_WAIT_S);
+            eq(55, RemoteCalls.WAIT_S, "long wait");
+            eq(RemoteCalls.FIRST_WAIT_S, RemoteCalls.waitS(false), "a loop's first held request is short");
+            eq(RemoteCalls.WAIT_S, RemoteCalls.waitS(true), "later held requests are long");
+            check(RemoteCalls.FIRST_WAIT_S <= 25, "the first wait fits an older phone's cap of 25 s: " + RemoteCalls.FIRST_WAIT_S);
+
             // ---- the state answers even while the switch is off; nothing else does
             f.on = false;
             Calls.State st = rc.state();

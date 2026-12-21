@@ -1242,9 +1242,10 @@ final class ScreenTab extends Tab {
         stillBusy = true;
         stillsFetched++;
         final String host = Net.phoneHost(act);
-        // Battery audit 2026-12-21 (B-01): the still follows the preset the user chose (Saver 432, Fast 540, Balanced 720, Sharp 1080);
-        // it used to be raised to 720 whatever they chose. (A still that covers a damaged picture, showStillNow, keeps its 720 floor.)
-        final int w = Math.max(320, Math.min(1080, prefs.vidWidth()));
+        // Battery audit 2026-12-21 (B-01): the still follows the preset the user chose (Fast 540, Balanced 720, Sharp 1080); it used to be raised
+        // to 720 whatever they chose. Never narrower than 540 (round 59 review R5: Saver's 432 would make the "sharp" still no wider than the video).
+        // (A still that covers a damaged picture, showStillNow, keeps its 720 floor.)
+        final int w = Math.max(540, Math.min(1080, prefs.vidWidth()));
         new Thread(() -> {
             final Frame f = fetchFrame(host, w, 75);
             act.ui.post(() -> {

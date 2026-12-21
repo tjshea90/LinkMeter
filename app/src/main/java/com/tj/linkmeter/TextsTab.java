@@ -47,6 +47,12 @@ final class TextsTab extends Tab {
     /** How long one request for news may wait at the phone. */
     /** Seconds a stamp request is held at the phone. Battery audit 2026-12-21 (B-04): 55, was 20 (news answers it at once; a phone of an older version holds 25 s at most). */
     static final int POLL_WAIT_S = 55;
+    /** Round 59 review R2: the first held request of a poll waits 20 s (see {@link RemoteCalls#FIRST_WAIT_S}), the later ones {@link #POLL_WAIT_S}. */
+    static final int FIRST_POLL_WAIT_S = 20;
+
+    static int pollWaitS(boolean heldBefore) {
+        return heldBefore ? POLL_WAIT_S : FIRST_POLL_WAIT_S;
+    }
     private static final int WIDE_DP = 720;
     private static final int LIST_DP = 340;
 
@@ -602,6 +608,7 @@ final class TextsTab extends Tab {
         boolean v2Phone = false;
         boolean quietPhone = false;
         boolean checked = false;
+        boolean held = false; // round 59 review R2
         long backoff = WATCH_RETRY_MS;
         WifiBackRules.Kick kick = new WifiBackRules.Kick(); // review R4
         while (gen == watchGen) {
@@ -623,7 +630,10 @@ final class TextsTab extends Tab {
                 }
                 // round 56 review R4 (Tj: nothing of Texts may run while the Texts tab is not in use): a phone of protocol 4 is asked once
                 // a minute, as a background look that wakes nothing there, instead of a request held open on it all the time
-                String now = quietPhone ? r.quietStamp() : v2Phone && !since.isEmpty() ? r.stamp(since, POLL_WAIT_S) : r.stamp();
+                String now = quietPhone ? r.quietStamp() : v2Phone && !since.isEmpty() ? r.stamp(since, pollWaitS(held)) : r.stamp();
+                if (!quietPhone && v2Phone && !since.isEmpty()) {
+                    held = true;
+                }
                 if (gen != watchGen) {
                     return;
                 }
@@ -660,6 +670,7 @@ final class TextsTab extends Tab {
                 return;
             } catch (IOException | RuntimeException e) { // round 51 review R5: an odd answer must not end the watch for good
                 watchFailures++;
+                held = false;
                 long wait = kick.waitAfterFailure(watchKicks, backoff); // review R4: after the Wi-Fi news, two short waits
                 try {
                     synchronized (watchPause) {
@@ -980,12 +991,16 @@ final class TextsTab extends Tab {
             String since = "";
             long backoff = 2000;
             int failures = 0;
+            boolean held = false; // round 59 review R2: this poll has had a held request answered
             WifiBackRules.Kick kick = new WifiBackRules.Kick(); // round 55: as the badge watch (review R4)
             kick.heard(pollKicks); // review R7: nudges from before this poll began are spent
             while (gen == pollGen) {
                 try {
                     RemoteSms r = remote();
-                    String now = v2 && !since.isEmpty() ? r.stamp(since, POLL_WAIT_S) : r.stamp();
+                    String now = v2 && !since.isEmpty() ? r.stamp(since, pollWaitS(held)) : r.stamp();
+                    if (v2 && !since.isEmpty()) {
+                        held = true;
+                    }
                     if (gen != pollGen) {
                         return;
                     }
@@ -1019,6 +1034,7 @@ final class TextsTab extends Tab {
                     return;
                 } catch (IOException | RuntimeException e) { // round 51 review R5: an odd answer must not end the only source of news
                     failures++;
+                    held = false; // a link that failed proves itself with the short wait again
                     if (gen == pollGen) {
                         pollFailures = failures; // review R7: an old poll that is ending does not mark the new one as failing
                     }

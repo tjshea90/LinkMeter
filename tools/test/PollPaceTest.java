@@ -57,6 +57,9 @@ public final class PollPaceTest {
             check(wifi(base, 15 * MIN - 1, 0) == Math.max(base, PollPace.WIFI_IDLE_MS), "hotspot: just under a quarter of an hour: still 20 s");
             check(wifi(base, 60 * MIN, 0) == Math.max(base, PollPace.WIFI_DEEP_MS), "hotspot: battery audit 2026-12-21 (B-10): an hour without a touch: once a minute (or the slower chosen pace)");
             check(wifi(base, 15 * MIN, 0) == Math.max(base, PollPace.WIFI_DEEP_MS), "hotspot: a quarter of an hour: once a minute");
+            check(wifi(base, 60 * MIN, 1) == Math.max(base, PollPace.WIFI_IDLE_MS) && wifi(base, 60 * MIN, 5) == Math.max(base, PollPace.WIFI_IDLE_MS),
+                    "hotspot: round 59 review R4: with a miss on the list the minute step is not used (a touch does not ask at once then): 20 s");
+            check(wifi(base, 60 * MIN, 6) == Math.max(base, 30_000L) && wifi(base, 60 * MIN, 9) == Math.max(base, 30_000L), "hotspot: 6 to 9 misses after an hour: 30 s");
             // Bluetooth comes into use on a screen nobody has touched for a long time (it was on the hotspot until now)
             check(PollPace.next(base, true, 60 * MIN, 0, 0, false) == 15000, "an hour on the hotspot, then the first question over Bluetooth: 15 s, not a stop");
             check(PollPace.next(base, true, 5 * MIN, 0, 1, false) == 30000, "the same when that first Bluetooth call failed: 30 s, not a stop");
@@ -106,7 +109,8 @@ public final class PollPaceTest {
         check(PollPace.next(5000, false, 3 * MIN, 0, 0, false) == 20000, "T6: three minutes without a touch: every 20 s");
         check(PollPace.next(60000, false, 60 * MIN, 0, 0, false) == 60000, "T6: a slower chosen pace stays");
         check(PollPace.next(5000, false, 60 * MIN, 0, 0, true) == FollowUp.EVERY_MS, "T6: following a switch keeps its quick pace");
-        check(PollPace.next(5000, false, 60 * MIN, 0, 7, false) == 60000, "B-10: after a quarter of an hour the wait is a minute whatever the misses");
+        check(PollPace.next(5000, false, 60 * MIN, 0, 7, false) == 30000, "B-10 + round 59 review R4: with misses on the list the minute step is not used (a touch does not ask at once then): 30 s");
+        check(PollPace.next(5000, false, 60 * MIN, 0, 0, false) == 60000, "B-10: after a quarter of an hour with every question answered: a minute");
         check(PollPace.next(5000, false, 10 * MIN, 0, 7, false) == 30000, "T6: misses still lengthen the wait");
         check(PollPace.next(5000, false, 60 * MIN, 0, 10, false) == 60000, "T6: and many misses: once a minute");
         // The two clocks: what counts is the shorter of "since the last press" and "since Bluetooth came into use". Either
@@ -122,7 +126,7 @@ public final class PollPaceTest {
                                 "Bluetooth: only the shorter of the two times counts (" + since + ", " + onBt + ")");
                         check((got == PollPace.STOP) == (since >= 5 * MIN && onBt >= 5 * MIN),
                                 "Bluetooth stops exactly when BOTH times have reached five minutes (" + since + ", " + onBt + "): " + got);
-                        long wantWifi = since >= PollPace.WIFI_DEEP_FOR_MS && misses < 10 ? Math.max(base, PollPace.WIFI_DEEP_MS)
+                        long wantWifi = since >= PollPace.WIFI_DEEP_FOR_MS && misses == 0 ? Math.max(base, PollPace.WIFI_DEEP_MS)
                                 : since >= PollPace.WIFI_FRESH_FOR_MS ? Math.max(base, PollPace.WIFI_IDLE_MS) : wifi(base, 0, misses);
                         check(PollPace.next(base, false, since, onBt, misses, false) == wantWifi,
                                 "hotspot: the Bluetooth time never matters; round 58 (T6): three minutes without a touch slow it to 20 s ("

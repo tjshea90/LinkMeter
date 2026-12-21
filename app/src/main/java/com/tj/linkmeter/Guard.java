@@ -130,6 +130,11 @@ final class Guard {
     private static void letGoOfWake() {
         if (LOOK_THREADS.get() == 0 && WAKE_HELD.compareAndSet(true, false)) {
             Awake.workDone(WAKE_ACTION);
+            // round 59 review R8: a look thread that began between the count and the release must not run without the lease: take it again
+            Context c = appCtx;
+            if (c != null && LOOK_THREADS.get() != 0 && WAKE_HELD.compareAndSet(false, true)) {
+                Awake.work(c, WAKE_ACTION, 120_000L);
+            }
         }
     }
 
@@ -158,15 +163,20 @@ final class Guard {
         // a radio that was switched off for a moment and never came back, airplane mode that was meant to end: finish that first
         if (Actions.timersDue(app) && RECOVERING.compareAndSet(false, true)) {
             LOOK_THREADS.incrementAndGet();
-            new Thread(() -> {
-                try {
-                    Actions.recoverTimers(app);
-                } finally {
-                    RECOVERING.set(false);
-                    LOOK_THREADS.decrementAndGet();
-                    letGoOfWake();
-                }
-            }, "linkmeter-recover").start();
+            try {
+                new Thread(() -> {
+                    try {
+                        Actions.recoverTimers(app);
+                    } finally {
+                        RECOVERING.set(false);
+                        LOOK_THREADS.decrementAndGet();
+                        letGoOfWake();
+                    }
+                }, "linkmeter-recover").start();
+            } catch (Throwable t) { // round 59 review R8: no thread to be had: nothing will count this one down, so do it here
+                RECOVERING.set(false);
+                LOOK_THREADS.decrementAndGet();
+            }
         }
         GuardPolicy.Decision d = POLICY.step(SystemClock.elapsedRealtime(), Saved.pendingRadio(app), dataState(app));
         if (d.act == GuardPolicy.Act.STOP) {
@@ -176,24 +186,28 @@ final class Guard {
         }
         if (d.act == GuardPolicy.Act.RESTORE) {
             LOOK_THREADS.incrementAndGet();
-            new Thread(() -> {
-                try {
-                    String report = Actions.restoreRadio(app);
-                    // without Shizuku (for example after a restart of the phone) nothing can be undone from here: hand over the manual steps
-                    boolean helpless = !Priv.ready();
-                    long now = SystemClock.elapsedRealtime();
-                    if (lastNoticeAt == 0 || now - lastNoticeAt > NOTICE_EVERY_MS) { // not one notification every five minutes
-                        lastNoticeAt = now;
-                        Notice.post(app, helpless ? "Mobile data is down and LinkMeter cannot fix it" : "LinkMeter undid a network change",
-                                (helpless ? "LinkMeter needs Shizuku to undo its changes, and Shizuku is not running.\n"
-                                        : "Mobile data stopped working while something LinkMeter had changed was still in place, so it was put back.\n")
-                                        + report + (helpless ? "\n\n" + Actions.MANUAL : ""));
+            try {
+                new Thread(() -> {
+                    try {
+                        String report = Actions.restoreRadio(app);
+                        // without Shizuku (for example after a restart of the phone) nothing can be undone from here: hand over the manual steps
+                        boolean helpless = !Priv.ready();
+                        long now = SystemClock.elapsedRealtime();
+                        if (lastNoticeAt == 0 || now - lastNoticeAt > NOTICE_EVERY_MS) { // not one notification every five minutes
+                            lastNoticeAt = now;
+                            Notice.post(app, helpless ? "Mobile data is down and LinkMeter cannot fix it" : "LinkMeter undid a network change",
+                                    (helpless ? "LinkMeter needs Shizuku to undo its changes, and Shizuku is not running.\n"
+                                            : "Mobile data stopped working while something LinkMeter had changed was still in place, so it was put back.\n")
+                                            + report + (helpless ? "\n\n" + Actions.MANUAL : ""));
+                        }
+                    } finally {
+                        LOOK_THREADS.decrementAndGet();
+                        letGoOfWake();
                     }
-                } finally {
-                    LOOK_THREADS.decrementAndGet();
-                    letGoOfWake();
-                }
-            }, "linkmeter-guard").start();
+                }, "linkmeter-guard").start();
+            } catch (Throwable t) { // round 59 review R8: as above
+                LOOK_THREADS.decrementAndGet();
+            }
         }
         letGoOfWake(); // the look started no thread (or they are all done): the wake's CPU lease ends now, not after its 120 s cap
         H.postDelayed(TICK, d.nextMs);
