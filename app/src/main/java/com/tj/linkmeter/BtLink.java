@@ -172,6 +172,16 @@ final class BtLink {
         new Thread(BtLink::close, "linkmeter-bt-close").start();
     }
 
+    /**
+     * Round 58 review R4: closes the connection once no request is on it (waits for one in flight to end, then closes). For a background
+     * job that is done with the link; never on the screen's thread.
+     */
+    static void closeWhenFree() {
+        synchronized (BtLink.class) {
+            close();
+        }
+    }
+
     /** Closes the connection now. Not for the screen's thread: see {@link #closeSoon}. */
     static void close() {
         BluetoothSocket s;

@@ -167,7 +167,9 @@ final class HomeTab extends Tab {
                 // opened: after an hour on the hotspot, one question that had to go over Bluetooth would otherwise be the last.
                 btSince = now;
             }
-            long wait = s.justPaired ? 300L : PollPace.next(Cfg.intervalMs(act), s.btTried, now - lastAction,
+            // round 58 review R5: over Bluetooth only presses count (as before: a scroll must not keep a Standby phone asked every 15 s);
+            // over the hotspot any touch does (the idle pace, PollPace.WIFI_FRESH_FOR_MS)
+            long wait = s.justPaired ? 300L : PollPace.next(Cfg.intervalMs(act), s.btTried, now - (s.btTried ? lastAction : Math.max(lastAction, lastTouch)),
                     s.btTried ? now - btSince : 0, misses, following);
             chainStopped = wait == PollPace.STOP;
             lastOverHotspot = s.phone != null && Reach.WIFI.equals(s.via);
@@ -357,6 +359,7 @@ final class HomeTab extends Tab {
         bg = new Handler(worker.getLooper());
         chainStopped = false;
         lastOverHotspot = false;
+        lastTouch = SystemClock.elapsedRealtime();
         bg.post(pollTask);
         WifiBack.add(act, wifiBack); // round 55 (T4): the hotspot coming back is seen at once, not at the next look (up to a minute, or never)
         if (fast != null) {
@@ -421,10 +424,23 @@ final class HomeTab extends Tab {
         }
     }
 
+    /** Round 58 (audit T6): the last touch anywhere on this screen (counts for the hotspot pace only: review R5). */
+    private volatile long lastTouch;
+
     /** Round 58 (audit T6): any touch on this screen counts as somebody at the screen (the hotspot pace slows only without touches). */
     @Override
     void onUserInteraction() {
-        touched();
+        long now = SystemClock.elapsedRealtime();
+        boolean wasIdle = now - Math.max(lastAction, lastTouch) >= PollPace.WIFI_FRESH_FOR_MS;
+        lastTouch = now;
+        Handler h = bg;
+        if (wasIdle && polling && h != null && lastOverHotspot && !chainStopped) {
+            // review R5: back from an idle spell: the status is asked now, not after the rest of a 20 s wait
+            synchronized (chain) {
+                h.removeCallbacks(pollTask);
+                h.post(pollTask);
+            }
+        }
     }
 
     /** The user did something on this screen: the status is worth asking for again (see {@link PollPace}). */

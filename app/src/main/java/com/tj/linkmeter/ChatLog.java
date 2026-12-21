@@ -137,6 +137,8 @@ final class ChatLog {
      */
     static final long SAVE_DELAY_MS = 1500;
     private boolean dirty;
+    /** A delayed save is on its way (review R3: a failed save leaves {@link #dirty} set, and the next change schedules another, as before). */
+    private boolean scheduled;
     private static final java.util.concurrent.ScheduledThreadPoolExecutor SAVER = saver();
 
     private static java.util.concurrent.ScheduledThreadPoolExecutor saver() {
@@ -195,16 +197,19 @@ final class ChatLog {
     }
 
     synchronized long version() {
-        load();
-        return version;
+        return version; // round 58 review R1: no load() here (the counter lives in memory): the badge look must not read the whole log back
     }
 
     private void changed() {
         version++;
-        if (file == null || dirty) {
+        if (file == null) {
             return;
         }
         dirty = true;
+        if (scheduled) {
+            return;
+        }
+        scheduled = true;
         try {
             SAVER.schedule(this::flush, SAVE_DELAY_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
         } catch (RuntimeException e) {
@@ -214,11 +219,20 @@ final class ChatLog {
 
     /** Round 58 (P2): writes the changes not written yet (the delayed save, the sleep of Texts, tests). */
     synchronized void flush() {
+        scheduled = false;
         if (!dirty) {
             return;
         }
-        dirty = false;
-        save();
+        dirty = !save(); // round 58 review R3: a failed write stays to be written (and the log stays in memory)
+    }
+
+    /** Round 58 review R10: {@link #unload} on the save thread, so the caller (the phone's main thread) never waits for a write. */
+    void unloadLater() {
+        try {
+            SAVER.execute(this::unload);
+        } catch (RuntimeException e) {
+            unload();
+        }
     }
 
     /**
@@ -227,8 +241,8 @@ final class ChatLog {
      */
     synchronized void unload() {
         flush();
-        if (file == null) {
-            return; // nothing to read it back from (tests)
+        if (file == null || dirty) {
+            return; // nothing to read it back from (tests), or the write failed (review R3: nothing unwritten is let go)
         }
         convs.clear();
         msgs.clear();
@@ -650,10 +664,14 @@ final class ChatLog {
         return Math.max(1, s * 1000);
     }
 
-    private void save() {
+    /** For tests (round 58 review R8): how many times the log was written. */
+    int saves;
+
+    private boolean save() {
         if (file == null) {
-            return;
+            return true;
         }
+        saves++;
         List<Object> cs = new ArrayList<>();
         for (Conv c : convs.values()) {
             cs.add(Json.obj("id", c.id, "t", c.title, "g", c.group, "k", c.addrKey, "num", c.number, "seen", c.seen));
@@ -666,7 +684,7 @@ final class ChatLog {
         byte[] bytes = Json.write(Json.obj("next", next, "convs", cs, "msgs", ms, "gone", new ArrayList<>(gone))).getBytes(StandardCharsets.UTF_8);
         File dir = file.getParentFile();
         if (dir != null && !dir.isDirectory() && !dir.mkdirs()) {
-            return;
+            return false;
         }
         File tmp = new File(file.getPath() + ".tmp");
         try (FileOutputStream out = new FileOutputStream(tmp)) {
@@ -674,11 +692,13 @@ final class ChatLog {
             out.getFD().sync();
         } catch (IOException e) {
             tmp.delete();
-            return;
+            return false;
         }
         if (!tmp.renameTo(file)) {
             tmp.delete();
+            return false;
         }
+        return true;
     }
 
     /** For tests: the conversations by id. */

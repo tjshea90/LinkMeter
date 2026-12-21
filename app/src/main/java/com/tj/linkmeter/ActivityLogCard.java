@@ -256,6 +256,7 @@ final class ActivityLogCard {
                 return;
             }
             Cfg.clearActivityPassword(act); // also switches the master switch off
+            ActivityTitleAccess.titlesOff(); // round 58 review R7: and Android's titles service goes off with it
             ActivityVpn.stop(act);
             //noinspection ResultOfMethodCallIgnored
             ActivityVpn.file(act).delete();

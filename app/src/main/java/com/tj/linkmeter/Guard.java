@@ -56,6 +56,8 @@ final class Guard {
                 android.content.BroadcastReceiver r = new android.content.BroadcastReceiver() {
                     @Override
                     public void onReceive(Context ctx, android.content.Intent i) {
+                        // round 58 review R2: the phone stays awake for the recovery the look starts (a Shizuku call and the radio's waits)
+                        Awake.work(ctx, WAKE_ACTION, 120_000L);
                         H.removeCallbacks(TICK);
                         H.post(TICK); // one look now (it ends the airplane mode that is due, and goes on watching as usual)
                     }

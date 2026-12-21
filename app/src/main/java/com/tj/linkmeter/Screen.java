@@ -2376,7 +2376,6 @@ final class Screen {
         }
     }
 
-    /** The screen as raw pixels straight from screencap: no PNG, no file, no decode. */
     /** Round 58 (audit C2): the time a raw screenshot may take before its process is ended (the PNG way already had the same limit). */
     private static final long RAW_CAPTURE_MS = 8000;
     private static final java.util.concurrent.ScheduledThreadPoolExecutor CAPTURE_DOG = captureDog();
@@ -2393,6 +2392,7 @@ final class Screen {
         return e;
     }
 
+    /** The screen as raw pixels straight from screencap: no PNG, no file, no decode. */
     private static Bitmap rawCapture() throws IOException {
         final Process p = Priv.spawn("exec screencap 2>/dev/null");
         // round 58 (C2): a screencap that stalls is ended, so its read fails instead of holding FRAME_LOCK (and every picture request behind it)

@@ -244,7 +244,12 @@ public final class WifiBackRulesTest {
         Home oldD = run(false, true, flaky, joins, 8 * 60 * MIN + 30 * MIN, MIN);
         Home newD = run(true, true, flaky, joins, 8 * 60 * MIN + 30 * MIN, MIN);
         Home idleD = run(true, true, flaky, joins, 8 * 60 * MIN + 30 * MIN);
+        Home idleOldD = run(false, true, flaky, joins, 8 * 60 * MIN + 30 * MIN);
         yes(idleD.btCalls <= 2 * joins.length, "round 58 (T6): untouched, at most two Bluetooth looks per hotspot outage: " + idleD.btCalls);
+        // review R8: untouched, the news may add at most one Bluetooth look per outage over no news (the phase of a 20 s pace against a 20 s
+        // outage decides whether a look lands inside it); more would be a real regression
+        yes(idleD.btCalls <= idleOldD.btCalls + joins.length, "round 58 (T6): untouched, the news adds at most one Bluetooth look per outage: "
+                + idleD.btCalls + " vs " + idleOldD.btCalls);
         yes(newD.btCalls <= oldD.btCalls, "a day of hotspot restarts: the news adds no Bluetooth call (it can save some: back on the hotspot "
                 + "sooner); " + newD.btCalls + " vs " + oldD.btCalls);
         // per join: the look over the hotspot, the usual look it starts, and the usual looks of the seconds that the old chain still spent

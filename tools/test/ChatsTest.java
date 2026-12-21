@@ -186,8 +186,10 @@ public final class ChatsTest {
         a.take(note(conv, "Dana", "5551234567", "+15551234567", line("Dana", "hé 😀 \"quoted\"\nline", T0 - 5, false)));
         a.addMine(conv, "reply", T0);
         a.remove(Collections.singletonList("c999"), Collections.<String>emptyList());
-        check(!f.exists() || a.all().size() == 2, "round 58 (P2): changes are kept in memory until the delayed save");
+        int before = a.saves;
         a.flush(); // round 58 (P2): the delayed save, now
+        check(a.saves - before <= 1 && a.saves <= 1, "round 58 (P2, review R8): three changes are written once, not three times: " + a.saves);
+        check(f.isFile(), "round 58 (P2): flush writes the file");
         ChatLog b = new ChatLog(f, clock);
         check(b.all().size() == 2, "the file is read back");
         check(b.all().get(0).text.equals("hé 😀 \"quoted\"\nline"), "words survive the file");

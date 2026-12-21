@@ -690,7 +690,7 @@ final class ScreenTab extends Tab {
     /** An app shown full screen on the tablet takes over: no video of the phone's own screen meanwhile. */
     private void pauseForApp() {
         appShown = true;
-        act.ui.removeCallbacks(statePoll); // round 57 review R9: no state questions while the Run app covers this tab (it has its own)
+        act.ui.removeCallbacks(statePoll); // round 58 (round 57 review R9): no state questions while the Run app covers this tab (it has its own)
         stopStreams();
         CtlChannel c = ctl;
         ctl = null;

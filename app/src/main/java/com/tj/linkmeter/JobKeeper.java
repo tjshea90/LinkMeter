@@ -23,6 +23,8 @@ public final class JobKeeper extends Service {
     private static final Object LOCK = new Object();
     private static int holds;
     private static JobKeeper live;
+    /** Review R6: the newest start of this service; {@link #release} stops only that one, so a job that started meanwhile keeps it. */
+    private volatile int lastStart;
 
     /** A job starts: the process is held up until {@link #release} has been called as often. Any thread. */
     static void hold(Context c) {
@@ -58,7 +60,9 @@ public final class JobKeeper extends Service {
             s = live;
         }
         if (s != null) {
-            s.stopSelf(); // a service not created yet stops itself in onStartCommand, after its startForeground (Android requires that call)
+            // a service not created yet stops itself in onStartCommand, after its startForeground (Android requires that call); review R6: a
+            // start asked for since (a new job) makes this id old, so the service stays for it
+            s.stopSelfResult(s.lastStart);
         }
     }
 
@@ -81,13 +85,14 @@ public final class JobKeeper extends Service {
         } catch (RuntimeException e) {
             // Android said no: the job goes on without it
         }
+        lastStart = startId;
         boolean stop;
         synchronized (LOCK) {
             live = this;
             stop = holds <= 0;
         }
         if (stop) {
-            stopSelf(); // every job ended before this service came up
+            stopSelfResult(startId); // every job ended before this service came up
         }
         return START_NOT_STICKY;
     }

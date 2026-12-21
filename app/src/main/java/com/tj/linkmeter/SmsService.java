@@ -21,7 +21,8 @@ final class SmsService {
     /**
      * Round 58 (audit P1): the look is ALSO a non-waking alarm. A Handler delay counts only the time the phone is awake, so after the tablet
      * left, a phone that suspends kept the observers and the chats' listener (every notification of every app) for "90 s of awake time",
-     * which can be hours. A non-waking ELAPSED_REALTIME alarm wakes nothing: it goes off at the phone's first moment awake after the 90 s.
+     * which can be hours. A non-waking ELAPSED_REALTIME alarm wakes nothing: it goes off when the phone is next awake after the 90 s and
+     * Android delivers it (in Doze, at a maintenance window). Setting it again replaces the earlier one (the same listener).
      */
     private static Context alarmCtx;
     private static final android.app.AlarmManager.OnAlarmListener LOOK_ALARM = SmsService::idleLook;
@@ -127,7 +128,6 @@ final class SmsService {
         }
         try {
             android.app.AlarmManager am = c.getSystemService(android.app.AlarmManager.class);
-            am.cancel(LOOK_ALARM);
             am.set(android.app.AlarmManager.ELAPSED_REALTIME, android.os.SystemClock.elapsedRealtime() + inMs, "linkmeter:texts-idle", LOOK_ALARM,
                     idleHandler);
         } catch (RuntimeException ignored) {
