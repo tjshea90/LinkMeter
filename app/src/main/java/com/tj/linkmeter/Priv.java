@@ -177,6 +177,23 @@ final class Priv {
 
     /** Starts a long-running shell command and returns it. The caller must destroy the process. */
     /**
+     * Round 57: stops a process without ever throwing. Shizuku's process turns a dead binder into a RuntimeException in destroy(), and once
+     * the Shizuku server has died its death handler clears the process's binder, so every later destroy() throws (a NullPointerException).
+     * A destroy() that threw on a watcher thread ended the whole phone app, and one that threw while a field was being cleared left the
+     * field set for good (the touch helper then never started again until the app restarted).
+     */
+    static void destroy(Process p) {
+        if (p == null) {
+            return;
+        }
+        try {
+            p.destroy();
+        } catch (RuntimeException ignored) {
+            // gone already: nothing is left to stop
+        }
+    }
+
+    /**
      * Is this process still running? Process.isAlive() asks exitValue() and reads "has not exited" as a IllegalThreadStateException;
      * a Shizuku process carries that answer over Binder, which turns it into a plain IllegalArgumentException ("process hasn't exited"):
      * that means RUNNING here, not a failure. Any other error (the binder is dead) means it is gone.

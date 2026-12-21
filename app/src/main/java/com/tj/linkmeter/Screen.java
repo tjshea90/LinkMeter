@@ -689,7 +689,7 @@ final class Screen {
             // treat as not running
         }
         if (injector != null) {
-            injector.destroy();
+            Priv.destroy(injector);
             injector = null;
         }
         try {
@@ -736,7 +736,7 @@ final class Screen {
                 return true;
             }
             injectorErr = first[0] == null ? "no answer in 10 seconds" : first[0];
-            p.destroy();
+            Priv.destroy(p);
         } catch (IOException | InterruptedException e) {
             injectorErr = String.valueOf(e.getMessage());
         }
@@ -776,7 +776,7 @@ final class Screen {
         if (--ctlUsers <= 0) {
             ctlUsers = 0;
             if (injector != null) {
-                injector.destroy();
+                Priv.destroy(injector);
                 injector = null;
                 injectorIn = null;
             }
@@ -1359,7 +1359,7 @@ final class Screen {
             gone.set(true);
             Process q = cur.get();
             if (q != null) {
-                q.destroy();
+                Priv.destroy(q); // round 57: never throws (a dead Shizuku binder would have ended the app here)
             }
         }, "linkmeter-video-watch");
         watch.setDaemon(true);
@@ -1451,7 +1451,7 @@ final class Screen {
                     });
                 } finally {
                     cur.set(null);
-                    p.destroy();
+                    Priv.destroy(p);
                     if (rd != null) {
                         rd.interrupt(); // a reader waiting on a full queue must not outlive this run
                     }
@@ -1706,7 +1706,7 @@ final class Screen {
             gone.set(true);
             Process p = cur.get();
             if (p != null) {
-                p.destroy();
+                Priv.destroy(p);
             }
             try {
                 sock.close(); // its writes fail and its watcher's read ends at once
@@ -1805,7 +1805,7 @@ final class Screen {
                 } catch (IOException ignored) {
                     // closed
                 }
-                p.destroy();
+                Priv.destroy(p); // round 57: never throws (a dead Shizuku binder would have ended the app here)
             }, "linkmeter-audio-watch");
             watch.setDaemon(true);
             watch.start();
@@ -1816,7 +1816,7 @@ final class Screen {
                 out.flush(); // a sound packet waits for nobody
             }
         } finally {
-            p.destroy();
+            Priv.destroy(p);
         }
     }
 
@@ -2404,7 +2404,7 @@ final class Screen {
             full.copyPixelsFromBuffer(ByteBuffer.wrap(raw, 0, (int) size));
             return full;
         } finally {
-            p.destroy();
+            Priv.destroy(p);
         }
     }
 

@@ -156,7 +156,7 @@ final class BuiltInVideo {
             // A display of its own shows nothing until an app is opened on it, so the caller opens the app first and then waits
             // (awaitFirst); the phone's own screen has something to show at once.
             if (waitFirst && !b.awaitFirst(6000, why, gone)) {
-                p.destroy();
+                Priv.destroy(p);
                 return null;
             }
             return b;
@@ -207,7 +207,7 @@ final class BuiltInVideo {
     private static void fail(Process p, StringBuilder why, String text) {
         why.append(text);
         if (p != null) {
-            p.destroy();
+            Priv.destroy(p);
         }
     }
 

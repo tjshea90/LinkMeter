@@ -253,7 +253,7 @@ final class AppDark {
                 holder = p;
                 return "panel off (" + out.substring(2).trim() + ")";
             }
-            p.destroy();
+            Priv.destroy(p);
             prefs(c).edit().putBoolean("panelOff", false).commit();
             return "panel off failed: " + (out.isEmpty() ? "no answer in 25 seconds" : out.replaceFirst("^ERR\\s*", ""));
         } catch (IOException e) {
@@ -281,7 +281,7 @@ final class AppDark {
                     break;
                 }
             }
-            p.destroy();
+            Priv.destroy(p);
         }
         if (!prefs(c).getBoolean("panelOff", false)) {
             return;

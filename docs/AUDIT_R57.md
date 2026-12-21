@@ -32,19 +32,19 @@ Already done in earlier rounds (do not repeat): `docs/POWER_REVIEW_R55_PHONE.md`
 
 ### phone-screen
 
-- **S1 (Medium, candidate)** `Screen.java:691-694` (`injectorReady`) and `:778-782` (`ctlClose`) call `injector.destroy()` with no
+- **S1 (Medium) VERIFIED + FIXED** (javap of the Shizuku 13.1.5 api jar: `destroy()` wraps RemoteException in RuntimeException; the death handler `lambda$new$0` sets `remote` to null, so a later `destroy()` throws NPE). Fix: new `Priv.destroy(Process)` that never throws, used for every Shizuku process in `Screen`, `AppDark`, `BuiltInVideo`. Was: `Screen.java:691-694` (`injectorReady`) and `:778-782` (`ctlClose`) call `injector.destroy()` with no
   catch. Shizuku's `ShizukuRemoteProcess.destroy()` wraps `RemoteException` in `RuntimeException`, and its death recipient sets its
   `remote` to null (seen with javap in the Shizuku 13.1.5 api jar), so after the Shizuku server dies `destroy()` throws (NPE) every time.
   A touch line open when Shizuku dies leaves `injector` non-null, so every later `ctlOpen` throws and the touch helper never starts again
   until the phone app's process restarts. Fix: catch RuntimeException around every `destroy()` and always null the field.
-- **S2 (Medium, candidate, said deterministic)** `Screen.java:1800-1809`: the sound stream's watch thread calls `p.destroy()` after its
+- **S2 (Medium) VERIFIED + FIXED** (same evidence; the watcher threads' `destroy()` had no catch). Fix: `Priv.destroy`. Was: `Screen.java:1800-1809`: the sound stream's watch thread calls `p.destroy()` after its
   read loop with no catch; if Shizuku died during the sound stream the RuntimeException is uncaught on a daemon thread, `CrashNote`
   passes it on and the phone process dies (the service restarts; the tablet loses the link). Run app sound is on by default
   (`ScreenPrefs.appSound`). Same for the video watch thread `Screen.java:1360-1363` (narrower window). Same class as round 55's R1.
   Fix: catch RuntimeException.
 - **S3 (Low, candidate)** `Screen.java:1975-1983` (`pumpBuiltIn` reader): a new `byte[]` and `Pic` per picture: garbage about equal
   to the bitrate per second on the phone. Fix: reuse a buffer if the consumer allows it.
-- Unsure: Shizuku's static `CACHE` in `ShizukuRemoteProcess` keeps every remote process until the Shizuku server dies.
+- **S4 (Unsure, needs a device measurement)**: Shizuku's own `ShizukuRemoteProcess` adds every process it makes to a static `CACHE` set in its constructor and removes it ONLY in its binder-death handler (javap: no other method touches `CACHE`; `destroy()` and `waitFor()` do not). So every shell command LinkMeter runs (`Priv.run`/`Priv.spawn`) keeps one small object and one binder proxy (and a holder in the Shizuku server) until the Shizuku server restarts. A library behaviour, not LinkMeter's code. How many commands a day LinkMeter runs decides whether it matters (round 55 already cut the frequent ones). Not changed: a reflection hack into the library is riskier than the leak; worth measuring with the Probe first.
 - Checked and sound (auditor's notes): StreamGuard/GuardRules, VideoBeat, BuiltInVideo, ScreenEncoder, AppDark, PanelPower, AppSession,
   MirrorRate, RemoteProfile, AudioHelper, PhoneSound, PhoneClip, ShellClip, VideoQueue, no streams over Bluetooth.
 
