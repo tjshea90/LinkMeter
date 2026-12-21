@@ -45,7 +45,8 @@ final class TextsTab extends Tab {
     static RemoteStore.Link testLink;
 
     /** How long one request for news may wait at the phone. */
-    private static final int POLL_WAIT_S = 20;
+    /** Seconds a stamp request is held at the phone. Battery audit 2026-12-21 (B-04): 55, was 20 (news answers it at once; a phone of an older version holds 25 s at most). */
+    static final int POLL_WAIT_S = 55;
     private static final int WIDE_DP = 720;
     private static final int LIST_DP = 340;
 

@@ -32,6 +32,13 @@ final class PollPace {
      */
     static final long WIFI_FRESH_FOR_MS = 3 * 60_000L;
     static final long WIFI_IDLE_MS = 20_000L;
+    /**
+     * Battery audit 2026-12-21 (B-10): a third step. Nobody touched the screen for {@link #WIFI_DEEP_FOR_MS} (a tablet left on a stand): once a
+     * minute is enough to see a change of the hotspot. A touch (MainActivity.onUserInteraction -> HomeTab) asks at once and the chosen pace
+     * is back, so nobody who is looking and tapping sees any of this; a press's FollowUp (3 s) is not touched by it either.
+     */
+    static final long WIFI_DEEP_FOR_MS = 15 * 60_000L;
+    static final long WIFI_DEEP_MS = 60_000L;
 
     /**
      * The wait before the next question, in ms, or {@link #STOP}.
@@ -62,6 +69,9 @@ final class PollPace {
         }
         if (misses >= 10) {
             return Math.max(baseMs, 60_000L);
+        }
+        if (sinceActionMs >= WIFI_DEEP_FOR_MS) {
+            return Math.max(baseMs, WIFI_DEEP_MS); // battery audit 2026-12-21 (B-10): nobody at the screen for a quarter of an hour
         }
         if (sinceActionMs >= WIFI_FRESH_FOR_MS) {
             return Math.max(baseMs, misses >= 6 ? 30_000L : WIFI_IDLE_MS); // round 58 (T6): nobody at the screen

@@ -111,6 +111,11 @@ final class CallBanner extends LinearLayout {
         ui.postDelayed(tick, 1000);
     }
 
+    /** The app went out of sight: the 1 s tick of the call time stops (battery audit 2026-12-21, LM-T3); onResume's {@link #refresh} starts it again. */
+    void pause() {
+        ui.removeCallbacks(tick);
+    }
+
     @Override
     protected void onDetachedFromWindow() {
         ui.removeCallbacks(tick);

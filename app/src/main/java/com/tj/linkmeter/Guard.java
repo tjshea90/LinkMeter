@@ -10,6 +10,7 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.telephony.TelephonyManager;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The phone's safety net for everything LinkMeter changes on its radio: network types, a band lock or a 5G leg request that a version
@@ -27,6 +28,12 @@ final class Guard {
     private static final GuardPolicy POLICY = new GuardPolicy();
     private static final AtomicBoolean RECOVERING = new AtomicBoolean();
     private static final AtomicBoolean CLEANING = new AtomicBoolean();
+    /**
+     * Battery audit 2026-12-21 (B-03): the CPU lease the alarm's wake takes lasts as long as the work its look starts, not the full
+     * 120 s. {@link #WAKE_HELD} is true while that lease is out; {@link #LOOK_THREADS} counts the threads such a look started.
+     */
+    private static final AtomicBoolean WAKE_HELD = new AtomicBoolean();
+    private static final AtomicInteger LOOK_THREADS = new AtomicInteger();
     private static Context appCtx;
     private static boolean running;
     private static long lastNoticeAt;
@@ -57,7 +64,8 @@ final class Guard {
                     @Override
                     public void onReceive(Context ctx, android.content.Intent i) {
                         // round 58 review R2: the phone stays awake for the recovery the look starts (a Shizuku call and the radio's waits)
-                        Awake.work(ctx, WAKE_ACTION, 120_000L);
+                        WAKE_HELD.set(true);
+                        Awake.work(ctx, WAKE_ACTION, 120_000L); // a cap: let go() ends it as soon as the work of the look is done
                         H.removeCallbacks(TICK);
                         H.post(TICK); // one look now (it ends the airplane mode that is due, and goes on watching as usual)
                     }
@@ -118,6 +126,13 @@ final class Guard {
         return d == GuardPolicy.Data.GOOD ? "working" : d == GuardPolicy.Data.BAD ? "not working" : "";
     }
 
+    /** Ends the wake's CPU lease once no thread of the look it started is still running (the 120 s stay only as the cap). */
+    private static void letGoOfWake() {
+        if (LOOK_THREADS.get() == 0 && WAKE_HELD.compareAndSet(true, false)) {
+            Awake.workDone(WAKE_ACTION);
+        }
+    }
+
     private static void start() {
         if (running) {
             return;
@@ -137,38 +152,50 @@ final class Guard {
         final Context app = appCtx;
         if (app == null) {
             running = false;
+            letGoOfWake();
             return;
         }
         // a radio that was switched off for a moment and never came back, airplane mode that was meant to end: finish that first
         if (Actions.timersDue(app) && RECOVERING.compareAndSet(false, true)) {
+            LOOK_THREADS.incrementAndGet();
             new Thread(() -> {
                 try {
                     Actions.recoverTimers(app);
                 } finally {
                     RECOVERING.set(false);
+                    LOOK_THREADS.decrementAndGet();
+                    letGoOfWake();
                 }
             }, "linkmeter-recover").start();
         }
         GuardPolicy.Decision d = POLICY.step(SystemClock.elapsedRealtime(), Saved.pendingRadio(app), dataState(app));
         if (d.act == GuardPolicy.Act.STOP) {
             running = false;
+            letGoOfWake();
             return;
         }
         if (d.act == GuardPolicy.Act.RESTORE) {
+            LOOK_THREADS.incrementAndGet();
             new Thread(() -> {
-                String report = Actions.restoreRadio(app);
-                // without Shizuku (for example after a restart of the phone) nothing can be undone from here: hand over the manual steps
-                boolean helpless = !Priv.ready();
-                long now = SystemClock.elapsedRealtime();
-                if (lastNoticeAt == 0 || now - lastNoticeAt > NOTICE_EVERY_MS) { // not one notification every five minutes
-                    lastNoticeAt = now;
-                    Notice.post(app, helpless ? "Mobile data is down and LinkMeter cannot fix it" : "LinkMeter undid a network change",
-                            (helpless ? "LinkMeter needs Shizuku to undo its changes, and Shizuku is not running.\n"
-                                    : "Mobile data stopped working while something LinkMeter had changed was still in place, so it was put back.\n")
-                                    + report + (helpless ? "\n\n" + Actions.MANUAL : ""));
+                try {
+                    String report = Actions.restoreRadio(app);
+                    // without Shizuku (for example after a restart of the phone) nothing can be undone from here: hand over the manual steps
+                    boolean helpless = !Priv.ready();
+                    long now = SystemClock.elapsedRealtime();
+                    if (lastNoticeAt == 0 || now - lastNoticeAt > NOTICE_EVERY_MS) { // not one notification every five minutes
+                        lastNoticeAt = now;
+                        Notice.post(app, helpless ? "Mobile data is down and LinkMeter cannot fix it" : "LinkMeter undid a network change",
+                                (helpless ? "LinkMeter needs Shizuku to undo its changes, and Shizuku is not running.\n"
+                                        : "Mobile data stopped working while something LinkMeter had changed was still in place, so it was put back.\n")
+                                        + report + (helpless ? "\n\n" + Actions.MANUAL : ""));
+                    }
+                } finally {
+                    LOOK_THREADS.decrementAndGet();
+                    letGoOfWake();
                 }
             }, "linkmeter-guard").start();
         }
+        letGoOfWake(); // the look started no thread (or they are all done): the wake's CPU lease ends now, not after its 120 s cap
         H.postDelayed(TICK, d.nextMs);
     }
 

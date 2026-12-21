@@ -1396,7 +1396,10 @@ final class Screen {
         startDark(c, r, appMode);
         rec.engine = "screenrecord";
         try {
-            r.sock.setSendBufferSize(128 * 1024);
+            // battery audit 2026-12-21 (B-02): sized from the bitrate as the built-in engine's (VideoQueue.sendBuffer: 32 to 128 KB), not a flat
+            // 128 KB that Android doubles: on a link that is too slow, screenrecord then feels the slow link sooner and seconds of old
+            // picture are not encoded, sent and decoded for nothing. What the phone shows and makes (the display, the engine) is unchanged.
+            r.sock.setSendBufferSize(VideoQueue.sendBuffer(br));
         } catch (java.net.SocketException ignored) {
             // the system's own size stays
         }
@@ -1417,7 +1420,8 @@ final class Screen {
                     // a slow tablet slows screenrecord down (a full queue blocks the reader) instead of piling up. 32 reads, not 256 (round 35):
                     // 256 reads of up to 64 KB could hold seconds of video behind a slow link, all shown late; the socket's own buffer is set
                     // as the built-in engine's (pumpBuiltIn) for the same reason
-                    final LinkedBlockingQueue<byte[]> q = new LinkedBlockingQueue<>(32);
+                    // battery audit 2026-12-21 (B-02): 8 reads (up to 512 KB, far more than a keyframe of this video), no longer 32 (up to 2 MB)
+                    final LinkedBlockingQueue<byte[]> q = new LinkedBlockingQueue<>(8);
                     rd = new Thread(() -> {
                         byte[] rb = new byte[64 * 1024];
                         try {
@@ -2002,7 +2006,7 @@ final class Screen {
         try {
             while (!gone.get()) {
                 long now = SystemClock.elapsedRealtime();
-                // audit 2026-12-13 (15): the hold is refreshed on a still screen too (this loop wakes at least every 0.2 s)
+                // audit 2026-12-13 (15): the hold is refreshed on a still screen too (this loop wakes at least every 5 s, the refresh is due every 20 s)
                 if (holdCpu && now - heldAt > 20000) {
                     // an app that runs for the tablet while the phone's own screen is off must not be put to sleep under it
                     heldAt = now;
@@ -2027,8 +2031,19 @@ final class Screen {
                     if (queue.closedAndEmpty()) {
                         return; // the helper ended
                     }
+                    // Battery audit 2026-12-21 (LM-P2): a picture, the end and a drop all wake this at once (VideoQueue notifies), so the wait
+                    // only has to reach the next thing this loop does by itself: the CPU lease refresh (every 20 s) and, while pictures are
+                    // being skipped, the new keyframe ask (VideoQueue.KEY_WAIT_MS). Never 0: VideoQueue.await(0) waits 1 ms.
+                    long waitMs;
+                    if (queue.skipping()) {
+                        waitMs = 1000;
+                    } else if (holdCpu) {
+                        waitMs = Math.max(200, Math.min(5000, heldAt + 20000 - SystemClock.elapsedRealtime()));
+                    } else {
+                        waitMs = 5000;
+                    }
                     try {
-                        queue.await(200);
+                        queue.await(waitMs);
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                         return;

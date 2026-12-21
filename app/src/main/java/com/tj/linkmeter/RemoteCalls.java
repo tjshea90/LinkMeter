@@ -26,8 +26,13 @@ final class RemoteCalls {
         }
     }
 
-    /** The longest a /call/now request may be held at the phone; the tablet waits a little longer than that. */
-    static final int WAIT_S = 20;
+    /**
+     * The longest a /call/now request may be held at the phone; the tablet waits a little longer than that. Battery audit 2026-12-21
+     * (B-04): 55 s, was 20 s. A ring or a call change answers the held request at once (CallApi's gate), so only the time to notice a
+     * silently dead link grows (the read timeout is this + 12 s; Wi-Fi coming back and the screen coming on still ask at once). A phone
+     * of an older version holds for 25 s at most and answers then: that works too.
+     */
+    static final int WAIT_S = 55;
 
     private final RemoteStore.Link link;
 

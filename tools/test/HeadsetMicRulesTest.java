@@ -38,6 +38,15 @@ public final class HeadsetMicRulesTest {
     private static void table() {
         eq(120000L, HeadsetMicRules.REST_AFTER_MS, "two minutes of screen off before anything changes");
         eq(60000L, HeadsetMicRules.RECHECK_MS, "a recording is looked at again every minute");
+        // battery audit 2026-12-21 (B-11a): the wait grows while the same recording goes on, and never when the screen is on or it rested
+        eq(60000L, HeadsetMicRules.nextLookMs(false, false, 0), "first look after a recording: 1 minute");
+        eq(60000L, HeadsetMicRules.nextLookMs(false, false, 4), "fifth: still 1 minute");
+        eq(180000L, HeadsetMicRules.nextLookMs(false, false, 5), "sixth: 3 minutes");
+        eq(180000L, HeadsetMicRules.nextLookMs(false, false, 9), "tenth: 3 minutes");
+        eq(300000L, HeadsetMicRules.nextLookMs(false, false, 10), "after that: 5 minutes");
+        eq(300000L, HeadsetMicRules.nextLookMs(false, false, 5000), "and never longer");
+        eq(-1L, HeadsetMicRules.nextLookMs(true, false, 7), "screen on: no more looks");
+        eq(-1L, HeadsetMicRules.nextLookMs(false, true, 7), "rested: no more looks");
         boolean[] tf = {false, true};
         Boolean[] rec = {null, Boolean.FALSE, Boolean.TRUE};
         for (boolean on : tf) {

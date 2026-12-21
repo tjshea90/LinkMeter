@@ -319,7 +319,7 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
         final boolean callOn = !lastCall.isEmpty();
         final boolean asked = pinned || (view != null && view.expanded()); // the user asked to see the phone, or is using its dial pad
         // While a call is on the phone answers at least every RemoteCalls.WAIT_S seconds (a long request) and every answer looks again, so busyAt is
-        // never much older than that when the call ends; the linger counts from there.
+        // never much older than that when the call ends (55 s since the battery audit of 2026-12-21, still under FloatServiceRules.LINGER_MS = 90 s); the linger counts from there.
         if (callOn || asked || textOpen) {
             busyAt = now;
         }

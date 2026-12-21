@@ -155,6 +155,13 @@ final class ScreenTab extends Tab {
     private volatile int stillShownSeq;
     private int stillSeq = -1;
     private boolean stillBusy;
+    /** Battery audit 2026-12-21 (B-01): sharp stills fetched this visit (Information box), for the "is it worth it" A/B. */
+    private int stillsFetched;
+    /**
+     * Battery audit 2026-12-21 (B-06): true while the still tick is not rearmed because nothing it looks at can change before the next
+     * video picture; {@link #onPacket} (a new picture) wakes it. Was a 400 ms repost for as long as the tab was shown.
+     */
+    private volatile boolean stillParked;
 
     // pictures
     private HandlerThread worker;
@@ -195,6 +202,7 @@ final class ScreenTab extends Tab {
         fellBack = false;
         tuneOff = false;
         resyncs = 0;
+        stillsFetched = 0;
         damageStreak = 0;
         quickResync = false;
         surfaceReady = false;
@@ -604,6 +612,7 @@ final class ScreenTab extends Tab {
         act.ui.removeCallbacks(statePoll);
         act.ui.post(statePoll);
         act.ui.removeCallbacks(stillTick);
+        stillParked = false;
         act.ui.postDelayed(stillTick, 250);
         beginProfile();
         applyMode();
@@ -919,6 +928,15 @@ final class ScreenTab extends Tab {
                         long now = SystemClock.elapsedRealtime();
                         lastPacketAt = now;
                         packetSeq++;
+                        if (stillParked) {
+                            stillParked = false; // a picture came: the still tick looks again (once; not once per picture)
+                            act.ui.post(() -> {
+                                act.ui.removeCallbacks(stillTick);
+                                if (shown) {
+                                    act.ui.post(stillTick);
+                                }
+                            });
+                        }
                         if (stillVisible) {
                             // The screen is moving again. Keep the sharp picture up for a moment so the video has
                             // caught up before it takes over, instead of flashing back to its older, blurrier frame.
@@ -1160,6 +1178,16 @@ final class ScreenTab extends Tab {
             // Round 44 (Gemini E5): in video mode the next look comes when the quiet time can have passed (was every 200 ms)
             long next = 1000;
             if (mode == 0) {
+                if (!stillBusy && (packetSeq == stillSeq || !prefs.stillImage())) {
+                    // Battery audit 2026-12-21 (B-06): this quiet period already has its still (or stills are off): nothing to look at
+                    // until the next picture arrives, so the tick parks (onPacket wakes it). Park first, then look again, so a
+                    // picture that arrives in between is not missed.
+                    stillParked = true;
+                    if (packetSeq == stillSeq || !prefs.stillImage()) {
+                        return;
+                    }
+                    stillParked = false;
+                }
                 long idle = SystemClock.elapsedRealtime() - lastPacketAt;
                 next = packetSeq == stillSeq || stillBusy || idle >= STILL_IDLE_MS ? 400 : Math.max(60, Math.min(400, STILL_IDLE_MS - idle + 10));
             }
@@ -1212,8 +1240,11 @@ final class ScreenTab extends Tab {
         final int seq = packetSeq;
         stillSeq = seq; // one picture per quiet period
         stillBusy = true;
+        stillsFetched++;
         final String host = Net.phoneHost(act);
-        final int w = Math.max(720, Math.min(1080, prefs.vidWidth()));
+        // Battery audit 2026-12-21 (B-01): the still follows the preset the user chose (Saver 432, Fast 540, Balanced 720, Sharp 1080);
+        // it used to be raised to 720 whatever they chose. (A still that covers a damaged picture, showStillNow, keeps its 720 floor.)
+        final int w = Math.max(320, Math.min(1080, prefs.vidWidth()));
         new Thread(() -> {
             final Frame f = fetchFrame(host, w, 75);
             act.ui.post(() -> {
@@ -1932,6 +1963,7 @@ final class ScreenTab extends Tab {
         sb.append("Last Sleep/Wake: ").append(lastPowerText.isEmpty() ? "none yet" : lastPowerText).append('\n');
         sb.append("Last video problem: ").append(lastError.isEmpty() ? "none" : lastError).append('\n');
         sb.append("Video restarts because a picture arrived damaged: ").append(resyncs).append('\n');
+        sb.append("Sharp still pictures fetched from the phone this visit: ").append(stillsFetched).append('\n');
         // round 44 (Mica F12): how often the video started again after it ended, and how often it came back after pictures
         sb.append("Video starts again after it ended: ").append(retryCount).append(", back to video after still pictures: ")
                 .append(returnCount).append('\n');

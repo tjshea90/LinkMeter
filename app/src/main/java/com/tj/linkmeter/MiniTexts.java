@@ -440,7 +440,7 @@ final class MiniTexts {
                     v2 = st.version >= 2;
                     checked = true;
                 }
-                String now = v2 && !since.isEmpty() ? r.stamp(since, 20) : r.stamp();
+                String now = v2 && !since.isEmpty() ? r.stamp(since, TextsTab.POLL_WAIT_S) : r.stamp();
                 if (my != watchGen) {
                     return;
                 }

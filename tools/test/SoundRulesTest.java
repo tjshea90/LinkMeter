@@ -30,6 +30,11 @@ public final class SoundRulesTest {
 
         yes(SoundRules.send(0) && SoundRules.send(12), "sound and the first 12 silent blocks are sent");
         yes(!SoundRules.send(13), "after that silence is not sent");
+        // battery audit 2026-12-21 (LM-P3): the encoder is asked for its output while sound goes in and for a tail after it, then not
+        yes(SoundRules.drain(0) && SoundRules.drain(SoundRules.SILENT_BLOCKS_SENT), "output is collected while sound goes in");
+        yes(SoundRules.drain(SoundRules.SILENT_BLOCKS_SENT + SoundRules.DRAIN_TAIL_BLOCKS), "and through the tail after the last block sent");
+        yes(!SoundRules.drain(SoundRules.SILENT_BLOCKS_SENT + SoundRules.DRAIN_TAIL_BLOCKS + 1), "then not in a long silence");
+        yes(SoundRules.DRAIN_TAIL_BLOCKS * 1024 * 1000 / 48000 >= 400, "the tail is at least 0.4 s, far more than an AAC encoder holds back");
 
         yes(SoundRules.queuedMs(48000, 0, 48000) == 1000, "48000 frames at 48 kHz are a second");
         yes(SoundRules.queuedMs(48000, 48000, 48000) == 0, "all played is nothing queued");

@@ -338,7 +338,7 @@ final class VideoStream {
         try {
             body:
             {
-                st = Client.get(host, "/screen/video?" + query, token, 3000, query.startsWith("app=") || query.startsWith("launch=") ? 45000 : 25000, -1, query.startsWith("app=") ? RCV_BUF : 0); // an app: the phone may first wake, unlock, and start the app; round 43 (Gemini C2): the phone's own screen 25 s, not 15 (an H.265 try that fails, then H.264, on a phone in Battery Saver)
+                st = Client.get(host, "/screen/video?" + query, token, 3000, query.startsWith("app=") || query.startsWith("launch=") ? 45000 : 25000, -1, query.startsWith("app=") || query.startsWith("launch=") ? RCV_BUF : 0); // battery audit 2026-12-21 (B-02): a launch (screenrecord) stream is capped like an app one; an app: the phone may first wake, unlock, and start the app; round 43 (Gemini C2): the phone's own screen 25 s, not 15 (an H.265 try that fails, then H.264, on a phone in Battery Saver)
                 Client.Stream s = st;
                 if (!run) {
                     // stop() came while the request was on its way (it had no stream to close then): no decoder is made for a view that

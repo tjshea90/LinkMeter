@@ -43,6 +43,19 @@ final class HeadsetMicRules {
         return RECHECK_MS;
     }
 
+    /**
+     * Battery audit 2026-12-21 (B-11a): the same look, but the wait grows while the same recording goes on with the screen off. Every look is a
+     * CPU-waking alarm; a recording that lasts all night does not need one every minute. {@code looksSoFar} counts the looks of this dark period
+     * that did not rest (0 at the first): 1 minute for the first five, then 3 minutes for five, then 5 minutes. The call mode is let go of at the
+     * first look after the recording ended, so it stays up at most that much longer than before; the screen coming on ends it all at once.
+     */
+    static long nextLookMs(boolean screenOn, boolean rested, int looksSoFar) {
+        if (screenOn || rested) {
+            return -1;
+        }
+        return looksSoFar < 5 ? RECHECK_MS : looksSoFar < 10 ? 3 * RECHECK_MS : 5 * RECHECK_MS;
+    }
+
     /** May the call mode be asked for now (the first ask, a retry, a headset that just connected)? Only with the switch on, never while resting. */
     static boolean mayAsk(boolean switchOn, boolean resting) {
         return switchOn && !resting;

@@ -116,6 +116,7 @@ public class MainActivity extends Activity {
         super.onResume();
         resumed = true;
         afterShow();
+        ActivityLogView.resumeOpen(); // an Activity Log left open asks again at once
         updateWatches();
         holdWatch(); // hears the phone ring while the app is in front (only for a tablet that uses calls)
         if (callWatch != null) {
@@ -136,6 +137,10 @@ public class MainActivity extends Activity {
         press.unlightNow();
         FloatingPhone.setAppInFront(false);
         releaseWatch();
+        if (callBanner != null) {
+            callBanner.pause(); // battery audit 2026-12-21 (LM-T3): no 1 s repaint of a strip nobody sees; onResume's refresh() starts it again
+        }
+        ActivityLogView.pauseOpen(); // battery audit 2026-12-21 (LM-T1): an open Activity Log stops asking while the app is out of sight
         if (cur != null) {
             cur.onHide();
         }
@@ -260,6 +265,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         AppStream.activityGone(this); // round 57 review R3: a Run app window left open ends with the activity
+        ActivityLogView.closeOpen(); // an Activity Log viewer left open ends with the activity (its polling with it)
         holdLock(false);
         releaseWatch();
         dropWatchListener(); // the watch lives on in the process (the floating phone uses it): it must not keep this screen

@@ -37,7 +37,7 @@ final class SmsApi {
      */
     static final int VERSION = 4;
     /** The longest a /sms/stamp request may wait for news, in seconds. */
-    static final int MAX_WAIT_S = 25;
+    static final int MAX_WAIT_S = 60; // battery audit 2026-12-21 (B-04): the tablet asks for 55 (TextsTab.POLL_WAIT_S); an older tablet asks for 20
     private static final Pattern PROVIDER_ID = Pattern.compile("[sm][0-9]{1,12}");
     private static final Pattern OUTBOX_ID = Pattern.compile("o[0-9]{1,12}");
     private static final Pattern CHAT_ID = Pattern.compile("c[0-9]{1,12}");

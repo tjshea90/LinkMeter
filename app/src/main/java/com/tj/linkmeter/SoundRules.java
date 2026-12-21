@@ -26,6 +26,22 @@ final class SoundRules {
         return silentBlocksInARow <= SILENT_BLOCKS_SENT;
     }
 
+    /**
+     * Blocks (about 21 ms each) after the last one sent in which the encoder is still asked for what it made (AAC holds a few
+     * pictures' worth of sound back): about half a second, far more than any encoder keeps.
+     */
+    static final int DRAIN_TAIL_BLOCKS = 24;
+
+    /**
+     * True when the encoder's output should be collected after this block. Battery audit 2026-12-21 (LM-P3): after a long silence
+     * nothing goes in, so nothing comes out, and asking 47 times a second finds an empty codec; the first sound resets the count
+     * and the very same block is collected, so no packet of the sound waits for it. The first call after the encoder starts counts
+     * as sound (silent = 0), so the stream's first (configuration) packet is collected like any other.
+     */
+    static boolean drain(int silentBlocksInARow) {
+        return silentBlocksInARow <= SILENT_BLOCKS_SENT + DRAIN_TAIL_BLOCKS;
+    }
+
     /** Milliseconds of sound written to the track but not played yet. */
     static long queuedMs(long framesWritten, long framesPlayed, int rate) {
         return Math.max(0, framesWritten - framesPlayed) * 1000 / rate;
