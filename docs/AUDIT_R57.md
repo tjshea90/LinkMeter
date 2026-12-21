@@ -50,20 +50,20 @@ Already done in earlier rounds (do not repeat): `docs/POWER_REVIEW_R55_PHONE.md`
 
 ### tablet-net
 
-- **N1 (Low, candidate)** `AppStream.java:161-162` static `onOpenHook`/`onCloseHook` (set `:179-180`, cleared only by `open()`
+- **N1 (Low) VERIFIED + FIXED**: `AppStream.end()` never clears the hooks; only the next `pick`/`open` does. Fix: `AppStream.activityGone()` (clears both hooks and `closeOwed`), called from `MainActivity.onDestroy`. Was: `AppStream.java:161-162` static `onOpenHook`/`onCloseHook` (set `:179-180`, cleared only by `open()`
   `:196-197`) capture `ScreenTab::pauseForApp`/`resumeAfterApp` (`ScreenTab.java:300`), which reach `MainActivity` and every tab and the
   last pictures. Back from Home finishes `MainActivity` (`MainActivity.onBackPressed :196-202`) while the Fast VPN, floating phone,
   headset or file sharing keep the process alive: the old activity stays in memory until the next Run app pick (128 MB heap). Fix:
   clear the hooks when the run ends / in the tab's destroy.
-- **N2 (Low, candidate)** `FastVpn.attempt` (`FastVpn.java:340-383`): the pause gate is read before the probe (up to 6 s,
+- **N2 (Low) VERIFIED + FIXED**: `FastVpn.attempt` read the gate only before the probe. Fix: `pauseNow` is read again right after the probe; a closed gate goes to `pauseFor` before `up()`. Was: `FastVpn.attempt` (`FastVpn.java:340-383`): the pause gate is read before the probe (up to 6 s,
   `:484-495`), not after; gate events queue on the same HandlerThread (`:424, :437-441`). Screen off / lock during the probe: the VPN
   is set up and then torn down at once (Tj's rule: the VPN never shows on the lock screen). Fix: check `pauseNow` again after the probe.
-- **N3 (Low/Unsure)** `ActivityVpn.java:417-424`: when its engine stops itself it retries every 2 s with no back-off (`up()` success
+- **N3 (Low) VERIFIED + FIXED**: `eventsFor` posted `retry` after a fixed 2 s and `attempt`'s success reset `retryMs`, so nothing slowed the loop. Fix: `engineUpAt` + `quickRetryMs`: an engine that stopped less than a minute after its start is put back after 2, 4, 8 s ... up to 5 minutes; one that ran a minute or more after 2 s as before. Was: `ActivityVpn.java:417-424`: when its engine stops itself it retries every 2 s with no back-off (`up()` success
   resets `retryMs`, `:279`), also with the screen off. A persistent engine fault would set the VPN up every 2 s all night. FastVpn's
   same path backs off (`waitAgain`, 30 s doubling, `FastVpn.java:812-818`). Fix: same back-off.
-- **N4 (Low)** `BtLink`: `closeSoon` from `MainActivity.onPause` (`:145`) while a GET runs on a reused connection gives an IOException,
+- **N4 (Low) VERIFIED + FIXED**: `BtLink.close()` now counts its closes (`closes`, under LOCK); a call whose connection was closed on purpose under it neither asks again on a fresh RFCOMM link nor counts as a link failure (`failed(c)` is not called). Was: `BtLink`: `closeSoon` from `MainActivity.onPause` (`:145`) while a GET runs on a reused connection gives an IOException,
   the retry (`BtLink.java:350-352`) opens a FRESH RFCOMM link after the app has left, kept 30 s (`idleClose :331`).
-- **N5 (Unsure)** `HeadsetMicService.java:127-129`: call mode (SCO) dropped after CONNECTED -> `again(3000)` with no back-off or cap;
+- **N5 (ruled out, kept as is)**: the 3 s re-ask after a headset dropped a call mode that WAS up is what "Keep the headset mic on" is for (the switch's purpose is to keep it up); it only runs while the screen is on (round 55 rest) and the slow `waitForHeadset` back-off covers a headset that never connects. Was: `HeadsetMicService.java:127-129`: call mode (SCO) dropped after CONNECTED -> `again(3000)` with no back-off or cap;
   tries reset on CONNECTED (`:124`). A headset that keeps dropping SCO -> a 3 s loop while the screen is on. Device-dependent.
 - Checked and sound (auditor's notes): VideoWifi low-latency lock, AppStream surface/auto-pause, statsTick, CallWatch long poll and
   back-off, Cfg writes (SharedPreferences skips unchanged writes), Client/Call/Net/Reach/SocketPool timeouts, TunStack, VideoStream,

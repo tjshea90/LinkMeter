@@ -187,6 +187,17 @@ final class AppStream {
     }
 
     /**
+     * Round 57: the tablet's main screen was destroyed (Back from Home finishes it on Android 10 while the Fast Wi-Fi, the floating phone or
+     * the headset keep the process). The two hooks are the Screen tab's own methods, so they held that whole screen, every tab and its last
+     * pictures until the next Run app pick: a second copy of the app's screen on a 128 MB heap once it is opened again. They go with it.
+     */
+    static void activityGone() {
+        onOpenHook = null;
+        onCloseHook = null;
+        closeOwed = false;
+    }
+
+    /**
      * Round 56 (Tj: "share the google messages app itself when I go to the texts tab"): shows ONE app of the phone at once, with no list:
      * the Texts tab's "Messages app" button, for what the light Texts view cannot do (pictures in chats, a chat whose notification is gone,
      * the messaging app's settings). The same wake, unlock and sleep afterwards as an app picked from the list; nothing of the Screen tab

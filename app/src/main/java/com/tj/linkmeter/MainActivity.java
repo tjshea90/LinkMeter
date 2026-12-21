@@ -262,6 +262,7 @@ public class MainActivity extends Activity {
         holdLock(false);
         releaseWatch();
         dropWatchListener(); // the watch lives on in the process (the floating phone uses it): it must not keep this screen
+        AppStream.activityGone(); // round 57: the Run app hooks (the Screen tab's methods) must not keep this screen either
         super.onDestroy();
     }
 

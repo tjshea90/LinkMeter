@@ -370,6 +370,13 @@ public class FastVpn extends VpnService {
         if (!wanted) {
             return; // the service was destroyed during the probe (up to 6 s): no VPN for a service that is gone
         }
+        String late = pauseNow(this);
+        if (late != null) {
+            // round 57: the screen went off, locked or quiet during the probe (up to 6 s; its event waits behind this call on the same
+            // thread): the gate is read again, so the VPN is not set up for a moment on a locked screen and taken down at once
+            pauseFor(late);
+            return;
+        }
         if (trouble != null) {
             waitAgain(trouble);
             return;

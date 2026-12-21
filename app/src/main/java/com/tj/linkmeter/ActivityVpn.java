@@ -310,6 +310,7 @@ public class ActivityVpn extends VpnService {
         }
         log = new ActivityLog(new ActivityRecordFile(file(this)), new AesGcmSealer(logKey));
         runningLog = log;
+        engineUpAt = android.os.SystemClock.elapsedRealtime();
         ActivityStack e = new ActivityStack(tun, link, eventsFor(++engineGen), sink);
         engine = e;
         e.start();
@@ -412,6 +413,9 @@ public class ActivityVpn extends VpnService {
 
     /** Which engine is the current one (service thread only): a late "stopped" of an earlier engine must not take down its successor. */
     private int engineGen;
+    /** Round 57: when the current engine was started, and the wait before putting back an engine that stopped soon after its start. */
+    private long engineUpAt;
+    private long quickRetryMs = 2000L;
 
     private ActivityStack.Events eventsFor(final int g) {
         return () -> h.post(() -> {
@@ -419,7 +423,19 @@ public class ActivityVpn extends VpnService {
             if (g == engineGen && pfd != null) {
                 tearDown();
                 down(State.WAITING, "The Activity Log's engine stopped; putting it back.");
-                h.postDelayed(retry, 2000L);
+                // round 57: an engine that keeps stopping soon after its start (a fault that does not go away) was put back every 2 s
+                // for as long as it lasted, also all night with the screen off (this VPN has no screen gate): it waits longer each time
+                // now (2 s, 4 s, ... up to 5 minutes); an engine that ran for a minute or more is put back after 2 s, as before
+                long lived = android.os.SystemClock.elapsedRealtime() - engineUpAt;
+                long wait;
+                if (lived >= 60_000L) {
+                    quickRetryMs = 2000L;
+                    wait = 2000L;
+                } else {
+                    wait = quickRetryMs;
+                    quickRetryMs = Math.min(5 * 60_000L, quickRetryMs * 2);
+                }
+                h.postDelayed(retry, wait);
             }
         });
     }

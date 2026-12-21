@@ -168,6 +168,13 @@ final class BtLink {
      * Closes the connection without making the caller wait: closing a Bluetooth socket can block, and the callers are on the
      * screen's thread (the app left the screen, the link was switched off, a new secret was made).
      */
+    /**
+     * Round 57: how many times the connection was closed on purpose (the app left the screen, the link switched off). A question whose
+     * connection was closed that way under it is not asked again on a fresh connection: that reopened the phone's Bluetooth link right
+     * after the app had left, and kept it for half a minute, for an answer nobody would read. Guarded by LOCK.
+     */
+    private static int closes;
+
     static void closeSoon() {
         new Thread(BtLink::close, "linkmeter-bt-close").start();
     }
@@ -176,6 +183,7 @@ final class BtLink {
     static void close() {
         BluetoothSocket s;
         synchronized (LOCK) {
+            closes++;
             s = sock;
             sock = null;
             client = null;
@@ -286,6 +294,10 @@ final class BtLink {
         if (!BtAddr.valid(mac)) {
             throw new IOException("the phone's Bluetooth address is not known yet (Settings > Bluetooth link > Set up)");
         }
+        int closesAtStart;
+        synchronized (LOCK) {
+            closesAtStart = closes;
+        }
         for (int attempt = 0; ; attempt++) {
             BluetoothSocket s;
             LinkClient lc;
@@ -340,13 +352,19 @@ final class BtLink {
                 }
                 return r;
             } catch (IOException | RuntimeException e) {
+                boolean closedOnPurpose;
                 synchronized (LOCK) {
                     if (sock == s) {
                         sock = null;
                         client = null;
                     }
+                    closedOnPurpose = closes != closesAtStart;
                 }
                 closeQuietly(s);
+                if (closedOnPurpose) {
+                    // not a failure of the link (nothing is counted against it): this tablet closed it, so nothing is asked again
+                    throw new IOException("the Bluetooth connection was closed on this tablet while asking");
+                }
                 if (!fresh && attempt == 0 && "GET".equals(method)) {
                     continue; // an old connection that had died: a question can safely be asked again
                 }
