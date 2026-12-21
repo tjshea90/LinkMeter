@@ -203,9 +203,10 @@ final class Priv {
     /**
      * Round 57 (S4, S5): lets Shizuku's library forget a process that is over. Its ShizukuRemoteProcess puts every process in a static
      * set when it is made and takes it out only when the Shizuku server dies (read in the library's source and with javap), so every
-     * command the phone ever ran kept its object, its binder proxy (and the Shizuku server's side of it) and, where nothing closed it, the
+     * command the phone ever ran kept its object, its binder proxy and, where nothing closed it, the
      * read end of its output pipe, for as long as Shizuku ran: one per picture in the Screen tab's pictures mode (about 3,000 an hour),
-     * plus every status command, all day. Only for a process that has ended or was stopped. If the field cannot be found (another Shizuku
+     * plus every status command, all day. (The Shizuku server keeps a small record of its own per process until
+     * LinkMeter's phone app or Shizuku restarts; that half is Shizuku's and is not changed here.) Only for a process that has ended or was stopped. If the field cannot be found (another Shizuku
      * version) nothing happens, as before.
      */
     static void release(Process p) {

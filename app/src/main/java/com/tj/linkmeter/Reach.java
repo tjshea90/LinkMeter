@@ -48,7 +48,6 @@ final class Reach {
         Client.Resp call(String method, String target, int readMs, boolean pressed) throws IOException;
     }
 
-    /** The tablet's own Bluetooth is switched off, and this request may not switch it on. Nothing was sent. */
     /** Round 57 review R5: this tablet closed its own Bluetooth connection while asking (the app left the screen): not a failure of the link. */
     static final class ClosedHere extends IOException {
         ClosedHere(String why) {
@@ -56,6 +55,7 @@ final class Reach {
         }
     }
 
+    /** The tablet's own Bluetooth is switched off, and this request may not switch it on. Nothing was sent. */
     static final class BluetoothOff extends IOException {
         BluetoothOff() {
             super("Bluetooth is off on this tablet");
