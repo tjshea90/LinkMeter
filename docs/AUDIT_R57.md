@@ -3,7 +3,7 @@
 Tj's ask (2026-12-20): "Now do a fresh audit for linkmeter battery and speed improvements for all features and look for bugs or
 battery leaks". Then: "save the audit findings ... in a format that I can upload to another claude session" / "It needs to save asap".
 
-**Status: audit and fixes done; pre-release review done (`docs/PRERELEASE_REVIEW_v0.2.331.md`), its findings fixed; release next.** (Was: PARTIAL.) Base: `main` = release v0.2.326 (commit `fd19e8c`). Work branch: `claude/audit-r57`. Line numbers are those of
+**Status: DONE. Released as v0.2.331 (CI run 331, merged into main) on 2026-12-21; reviews in `docs/PRERELEASE_REVIEW_v0.2.331.md`.** (Was: PARTIAL.) Base: `main` = release v0.2.326 (commit `fd19e8c`). Work branch: `claude/audit-r57`. Line numbers are those of
 `fd19e8c`. Nothing below is fixed yet. "Candidate" = seen in the code by an auditor but NOT yet re-checked by the session that fixes
 (Tj's rule: never assume a finding is correct; read it in the code before fixing).
 
