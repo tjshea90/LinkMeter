@@ -125,7 +125,14 @@ final class PocketJob {
             endedAt = 0;
             save(app);
         }
-        new Thread(() -> runJob(app), "linkmeter-pocket").start();
+        new Thread(() -> {
+            JobKeeper.hold(app); // round 58 (audit T1): the process is not the low-memory killer's first pick while the job runs
+            try {
+                runJob(app);
+            } finally {
+                JobKeeper.release();
+            }
+        }, "linkmeter-pocket").start();
         return new Snapshot(PocketRules.State.RUNNING, false, "", startedAt, 0, false);
     }
 

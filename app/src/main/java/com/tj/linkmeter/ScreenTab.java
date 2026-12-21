@@ -690,6 +690,7 @@ final class ScreenTab extends Tab {
     /** An app shown full screen on the tablet takes over: no video of the phone's own screen meanwhile. */
     private void pauseForApp() {
         appShown = true;
+        act.ui.removeCallbacks(statePoll); // round 57 review R9: no state questions while the Run app covers this tab (it has its own)
         stopStreams();
         CtlChannel c = ctl;
         ctl = null;
@@ -702,6 +703,9 @@ final class ScreenTab extends Tab {
     private void resumeAfterApp() {
         appShown = false;
         if (shown) {
+            pollGen++; // R9: an answer still on its way from before the app belongs to the old chain
+            act.ui.removeCallbacks(statePoll);
+            act.ui.post(statePoll); // R9: the questions go on (the Run app may have put the phone to sleep meanwhile)
             applyMode();
         }
     }
@@ -723,8 +727,8 @@ final class ScreenTab extends Tab {
     private final Runnable statePoll = new Runnable() {
         @Override
         public void run() {
-            if (!shown) {
-                return;
+            if (!shown || appShown) {
+                return; // R9: while the Run app covers the tab, nothing is asked (resumeAfterApp starts again)
             }
             final int gen = pollGen;
             Call.runOverHotspot(act, "GET", "/screen/state", 4000, (ok, text, json) -> {

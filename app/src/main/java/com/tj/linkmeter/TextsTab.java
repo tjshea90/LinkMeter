@@ -931,6 +931,12 @@ final class TextsTab extends Tab {
     /** Round 55 (T4, {@link WifiBackRules}): the phone's hotspot may be back: a poll waiting after failures asks now. Listened to while shown. */
     /** Round 55 review R4 pattern: nudges so far (see {@link WifiBackRules.Kick}); a nudge is never lost and gives two short waits. */
     private volatile int pollKicks;
+    /**
+     * Round 58 (audit T5): Google Messages shown from the phone covers this tab: its waiting request and list fetches rest (and on the phone
+     * Texts can go to sleep), instead of running under the app for as long as it is read.
+     */
+    private boolean appCovers;
+
     /** Round 57 review R2: the state question (the tab's first look) failed; the tablet joining a Wi-Fi network asks it again. Main thread. */
     private boolean stateFailed;
 
@@ -943,6 +949,9 @@ final class TextsTab extends Tab {
     }
 
     private final WifiBack.Listener pollWifiBack = () -> {
+        if (appCovers) {
+            return; // round 58 (T5): the app over the tab; resumeAfterApp looks again
+        }
         if (stateFailed && shown && !locked) {
             stateFailed = false;
             loadState(); // review R2: no poll runs yet (the first look failed): the hotspot coming back asks again by itself
@@ -958,6 +967,9 @@ final class TextsTab extends Tab {
 
     /** Asks the phone to say when anything changes, for as long as this tab is on screen. */
     private void startPolling() {
+        if (appCovers) {
+            return; // round 58 (T5): an answer that came in while the app covers the tab starts nothing; resumeAfterApp looks again
+        }
         pollFailures = 0;
         final long gen = ++pollGen;
         synchronized (pollPause) {
@@ -1370,7 +1382,19 @@ final class TextsTab extends Tab {
 
     /** Round 56: the real Google Messages of the phone, on this tablet (the Run app), for what the Texts view cannot do. */
     private void openMessagesApp() {
-        AppStream.open(act, "com.google.android.apps.messaging", "Messages");
+        AppStream.open(act, "com.google.android.apps.messaging", "Messages", this::pauseForApp, this::resumeAfterApp);
+    }
+
+    private void pauseForApp() {
+        appCovers = true;
+        endPoll();
+    }
+
+    private void resumeAfterApp() {
+        appCovers = false;
+        if (shown && !locked) {
+            loadState(); // what changed while the app was shown (read there, answered there) comes in at once, and the questions go on
+        }
     }
 
     private void retryNow() {

@@ -193,8 +193,13 @@ final class AppStream {
      * is paused or restarted (the hooks are those of the Screen tab only).
      */
     static void open(final MainActivity act, final String pkg, final String label) {
-        onOpenHook = null;
-        onCloseHook = null;
+        open(act, pkg, label, null, null);
+    }
+
+    /** Round 58 (audit T5): the same, with the caller's own hooks (the Texts tab rests its questions while the app covers it). */
+    static void open(final MainActivity act, final String pkg, final String label, Runnable onOpen, Runnable onClose) {
+        onOpenHook = onOpen;
+        onCloseHook = onClose;
         closeOwed = false;
         final int gen = PICK_GEN.incrementAndGet();
         Call.runOverHotspot(act, "GET", "/screen/state", 4000, (okState, textState, jsonState) -> {
