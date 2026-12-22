@@ -1532,7 +1532,7 @@ final class ScreenTab extends Tab {
             final String fe = err;
             act.ui.post(() -> {
                 ctlTrying = false;
-                if (!shown) {
+                if (!shown || appShown) { // round 64: also a line that was still connecting when a Run app window came over the tab
                     if (fc != null) {
                         fc.close();
                     }

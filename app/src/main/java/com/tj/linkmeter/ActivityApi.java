@@ -89,7 +89,8 @@ final class ActivityApi {
         List<ActivityEntry> got = since(since);
         if (got != null && got.isEmpty() && wait > 0) {
             try {
-                if (gate.await(v, wait * 1000L) != v) {
+                // (or the log was locked or switched off during the wait: the answer must say so, as before round 64)
+                if (gate.await(v, wait * 1000L) != v || backend.log() == null) {
                     got = since(since);
                 }
             } catch (InterruptedException e) {

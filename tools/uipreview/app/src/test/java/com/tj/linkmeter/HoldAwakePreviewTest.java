@@ -94,6 +94,18 @@ public class HoldAwakePreviewTest {
         check(!kept(d.getWindow()), "given up: the tablet may time out");
         msg.performClick();
         check(kept(d.getWindow()), "try again: held again");
+        // gave up again, then the tablet timed out (the pause) and "continue" was tapped: one busy answer must not give up at once
+        run(app, "ended", new Class<?>[] {int.class, String.class, int.class}, get(app, "gen"), "The phone said no.", 403);
+        ((Runnable) get(app, "autoPause")).run();
+        check(msg.getText().toString().contains("Paused to save the batteries") && !kept(d.getWindow()), "paused after giving up: let go");
+        Field ready = AppStream.class.getDeclaredField("surfaceReady");
+        ready.setAccessible(true);
+        ready.set(app, true);
+        msg.performClick();
+        PreviewTest.settle();
+        check(kept(d.getWindow()), "continue: held again");
+        run(app, "ended", new Class<?>[] {int.class, String.class, int.class}, get(app, "gen"), "the phone is busy", 503);
+        check(!msg.getText().toString().contains("Tap here to try again"), "continue counts from nothing: " + msg.getText());
         d.dismiss();
         PreviewTest.settle();
     }

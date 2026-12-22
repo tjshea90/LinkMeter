@@ -149,6 +149,8 @@ final class AppStream {
     private final VideoRetry retry = new VideoRetry();
     private long damagedSince;
     private int damagedCount;
+    /** Round 64: a "Tap here to try again" screen came up and nothing has been started since. */
+    private boolean gaveUp;
     private int gen;
     private VideoStream video;
     /** The touch line (UI thread only, like ctlTrying and ctlFailedAt): set only on the UI thread, so a replaced one is always closed. */
@@ -774,6 +776,15 @@ final class AppStream {
 
     private void startVideo() {
         stopVideo();
+        if (gaveUp) {
+            // round 64 (review R1): a start after a "try again" screen (the tap, or "continue" after the pause that now follows it)
+            // counts from nothing: with the old count one busy answer gave up again at once
+            gaveUp = false;
+            failures = 0;
+            damagedCount = 0;
+            retry.reset();
+        }
+        keepScreenOn(true); // round 64: held while a picture plays or is being tried for; a pause or giving up lets go
         final String host = Net.phoneHost(act);
         if (host.isEmpty()) {
             say("The tablet is not on the phone's hotspot. Waiting for it…");
@@ -845,7 +856,6 @@ final class AppStream {
                         act.ui.post(() -> {
                             if (g == gen) {
                                 gotFrame = true;
-                                keepScreenOn(true); // round 64: a picture again (also one that restarted by itself after a "try again" screen)
                                 CtlChannel hc = ctl;
                                 if (hc != null && !hc.isDead()) {
                                     for (String l : held.drain(android.os.SystemClock.elapsedRealtime())) {
@@ -884,11 +894,11 @@ final class AppStream {
                                 if (++damagedCount > 6) {
                                     stopVideo();
                                     say("The picture keeps arriving damaged (" + why + ").\n\nTap here to try again.");
+                                    gaveUp = true;
                                     keepScreenOn(false); // round 64: nothing retries by itself, so the tablet may time out
                                     msg.setOnClickListener(v -> {
                                         msg.setOnClickListener(null);
                                         damagedCount = 0;
-                                        keepScreenOn(true);
                                         startVideo();
                                     });
                                     return;
@@ -937,12 +947,12 @@ final class AppStream {
             say(why + (engine.isEmpty() ? "" : "\n(video engine: " + engine + ")") + "\n\nTap here to try again.");
             // round 64: given up, so nothing retries by itself: the tablet may time out as usual. Its screen going off then pauses
             // this window half a minute later (screenWatch), which also stops the sound and the touch line and lets the phone sleep
+            gaveUp = true;
             keepScreenOn(false);
             msg.setOnClickListener(v -> {
                 msg.setOnClickListener(null);
                 failures = 0;
                 retry.reset();
-                keepScreenOn(true);
                 startVideo();
             });
             return;

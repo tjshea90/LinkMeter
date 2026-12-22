@@ -296,6 +296,29 @@ public final class ActivityCursorTest {
             check(got.size() == 40 && same(brute(served, since), got), "a rewrite by another object is seen: all 40 new rows (got " + got.size() + ")");
         }
 
+        // ---- the log is locked (or switched off) while an ask is held: the answer says so, with no new row to wake it
+        {
+            ActivityLog log = new ActivityLog(new ActivityRecordFile(new File(dir, "l.bin")), new AesGcmSealer(key));
+            Fake f = new Fake();
+            f.log = log;
+            ActivityApi api = new ActivityApi(f);
+            Thread locker = new Thread(() -> {
+                try {
+                    Thread.sleep(200);
+                } catch (InterruptedException ignored) {
+                    // the check below fails then
+                }
+                f.log = null;
+            });
+            locker.start();
+            Map<String, String> q = new HashMap<>();
+            q.put("wait", "1");
+            FsApi.Reply r = api.handle("/activity/log", q);
+            locker.join();
+            Map<String, Object> m = Json.parseObject(new String(r.body, StandardCharsets.UTF_8));
+            check(Boolean.TRUE.equals(m.get("locked")), "locked during the hold: the answer says locked (" + m + ")");
+        }
+
         // ---- the viewer's own incremental read: readFrom + endsWith
         {
             File fl = new File(dir, "v.bin");
