@@ -507,3 +507,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-22T06:19:55Z WORK IN PROGRESS (not finished, not built): round 64: full tests + gradle pass with all four items; user guide line; next: the one pre-release reviewer
 - 2026-12-22T06:35:53Z WORK IN PROGRESS (not finished, not built): round 64 review done (no High/Medium), R1 and three notes fixed, review file and HANDOFF written; next: release from claude/screenshot-r62
 - 2026-12-22T06:36:03Z Less tablet battery and lighter Activity Log reading: the tablet screen is no longer kept lit under a paused or given-up Run app window, and the Activity Log reads only new rows
+- 2026-12-22T06:40:50Z docs: round 64 closed, v0.2.343 released
