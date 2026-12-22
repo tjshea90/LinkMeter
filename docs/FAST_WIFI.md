@@ -255,7 +255,18 @@ nothing about speed, buffers, timeouts or the protocol changed.
 | a video's pace (2 MB/s) while two dead connections hang about | 100 | 0 |
 | 40 quiet, healthy connections | 0 | 0 |
 
-(Java 8's `PollSelectorProvider`, which is Android's own source, on the sandbox. EMULATOR_RESULTS)
+(Java 8's `PollSelectorProvider`, which is Android's own source, on the sandbox.)
+
+**On real Android** (Google's x86_64 emulators on GitHub's runners, 2026-12-22; the same test as a dex under `app_process`, each state watched for 3 s), the relay thread's percent of one core:
+
+| | v0.2.343 | now |
+| :- | -: | -: |
+| Android 17 (image 37.2, the phone's version) | 68 to 89 in 6 of the 7 states, 73 at a video's pace; 7 of 32 checks fail | 0 in every state; 32 of 32 pass |
+| Android 16 | 58 to 86 in all 7 states, 83 at a video's pace; 8 of 32 fail | 0 in every state; 32 of 32 pass |
+| Android 10 (the tablet's version) | 39 to 98 in 6 of the 7 states, 98 at a video's pace; 7 of 32 fail | 0 in every state, 0.7 at a video's pace; 32 of 32 pass |
+
+(Where one state did not spin, the last bytes had already left the relay's buffer in that run: the state was not reached.) The garbage collector's thread ran along with the spin at 2 to 3 % of the relay's own
+time, as in the user's report (33 s against 29 min, 1.9 %): each empty turn throws away a small object. The relay on the phone used 70 % of a core over the whole 41 minutes.
 A download costs the same as before: 0.5 to 0.7 ms of processor time per MB on the sandbox.
 
 **How it is kept fixed:** `tools/test/androidpoll` puts Android's way of waiting into a computer's Java (17 or newer); `tools/test.sh` runs `FastQuietTest` with it (it fails on the old code), and so do
