@@ -31,6 +31,9 @@ final class FastRelay {
     private static FastRelayCore core;
     private static PowerManager.WakeLock wake;
     private static volatile String problem = "";
+    /** For "LinkMeter's power use": when the running stretch with the wake lock began (0: not held), and the finished stretches added up. */
+    private static long awakeSince;
+    private static long awakeTotal;
     /** The paired tablets' keys and the {@link Cfg#trustedGen} they were worked out for. */
     private static volatile int keysGen = -1;
     private static volatile List<byte[]> keys = Collections.emptyList();
@@ -90,6 +93,23 @@ final class FastRelay {
             start(c);
         } else {
             stop();
+        }
+    }
+
+    /** How long the relay has kept the processor awake since LinkMeter started. */
+    static synchronized long awakeMs() {
+        return awakeTotal + (awakeSince == 0 ? 0 : SystemClock.elapsedRealtime() - awakeSince);
+    }
+
+    /** Bytes the running relay has carried, both ways. */
+    static synchronized long carried() {
+        return core == null ? 0 : core.bytesUp + core.bytesDown;
+    }
+
+    private static void slept() {
+        if (awakeSince != 0) {
+            awakeTotal += SystemClock.elapsedRealtime() - awakeSince;
+            awakeSince = 0;
         }
     }
 
@@ -234,8 +254,14 @@ final class FastRelay {
             }
             if (on) {
                 wake.acquire(15 * 60 * 1000L); // the core says "still busy" every minute; this only ends a lock nobody renews
-            } else if (wake.isHeld()) {
-                wake.release();
+                if (awakeSince == 0) {
+                    awakeSince = SystemClock.elapsedRealtime();
+                }
+            } else {
+                if (wake.isHeld()) {
+                    wake.release();
+                }
+                slept();
             }
         } catch (RuntimeException ignored) {
             // no wake lock: the relay still works, more slowly while the screen is off
@@ -250,5 +276,6 @@ final class FastRelay {
         } catch (RuntimeException ignored) {
             // nothing held
         }
+        slept();
     }
 }

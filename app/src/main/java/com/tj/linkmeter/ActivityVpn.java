@@ -72,6 +72,10 @@ public class ActivityVpn extends VpnService {
 
     enum State { OFF, WAITING, ON, PERMISSION }
 
+    static final String RECONNECT = "com.tj.linkmeter.ACTIVITY_RECONNECT";
+    /** The running VPN leaves LinkMeter's own traffic out; "Block connections without VPN" is on, so it cannot. Written by the service's thread. */
+    static volatile boolean skipping, lockdown;
+
     /** For the card (written by the service's thread). */
     static volatile State state = State.OFF;
     static volatile String detail = "";
@@ -120,6 +124,13 @@ public class ActivityVpn extends VpnService {
         c.startService(new Intent(c, ActivityVpn.class).setAction(STOP));
     }
 
+    /** Sets the running VPN up again with the current settings (never stop then start: STOP switches the log off). Nothing when none is up. */
+    static void reconnect(Context c) {
+        if (engine != null) {
+            c.startService(new Intent(c, ActivityVpn.class).setAction(RECONNECT));
+        }
+    }
+
     /** True when Android lets LinkMeter set up this VPN without asking ({@link VpnService#prepare} gave null). */
     static boolean consent(Context c) {
         try {
@@ -146,6 +157,19 @@ public class ActivityVpn extends VpnService {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String a = intent == null ? START : intent.getAction(); // null: Android started it again after it had stopped it
+        if (RECONNECT.equals(a)) {
+            if (logKey == null) {
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+            h.post(() -> {
+                if (wanted && engine != null) {
+                    tearDown();
+                    attempt();
+                }
+            });
+            return START_STICKY;
+        }
         if (STOP.equals(a)) {
             Cfg.setActivityLogOn(this, false);
             h.post(() -> {
@@ -296,6 +320,16 @@ public class ActivityVpn extends VpnService {
         for (int[] route : FastProto.publicRoutes()) { // all of IPv4 except private/loopback/link-local/multicast
             b.addRoute(Ip4.str(route[0]), route[1]);
         }
+        skipping = false;
+        lockdown = isLockdownEnabled(); // with it on, a left-out app would get no network at all
+        if (Cfg.PHONE.equals(Cfg.mode(this)) && Cfg.activityLogSkipSelf(this) && !lockdown) {
+            try {
+                b.addDisallowedApplication(getPackageName());
+                skipping = true;
+            } catch (PackageManager.NameNotFoundException ignored) {
+                // our own package: cannot happen
+            }
+        }
         b.setConfigureIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE));
         ParcelFileDescriptor fd = b.establish();
         if (fd == null) {
@@ -337,6 +371,8 @@ public class ActivityVpn extends VpnService {
         if (engine != null && android.os.SystemClock.elapsedRealtime() - engineUpAt >= 60_000L) {
             quickRetryMs = 2000L; // review R6: an engine that ran a minute or more ends a run of quick stops, however it ends
         }
+        skipping = false;
+        lockdown = false;
         ActivityStack e = engine;
         engine = null;
         AndroidTun t = tun;

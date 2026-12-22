@@ -409,6 +409,7 @@ final class PhoneTab extends Tab {
         card.addView(tgAndroid.view, Ui.lp(act, 6));
         fAndroid = new Ui.Fact(act, "Android's Battery saver right now");
         card.addView(fAndroid.view, Ui.lp(act, 6));
+        card.addView(Ui.quiet(act, "LinkMeter's power use", v -> powerUse()), Ui.lp(act, 8));
         // only while Android limits LinkMeter in the background
         batteryLimit = new LinearLayout(act);
         batteryLimit.setOrientation(LinearLayout.VERTICAL);
@@ -422,6 +423,38 @@ final class PhoneTab extends Tab {
         batteryLimit.setVisibility(View.GONE);
         card.addView(batteryLimit, Ui.lp(act, 4));
         col.addView(card, Ui.lp(act, 12));
+    }
+
+    /** Where LinkMeter's processor time went, read when asked (nothing runs otherwise). */
+    private void powerUse() {
+        LinearLayout col = new LinearLayout(act);
+        col.setOrientation(LinearLayout.VERTICAL);
+        int pad = Ui.dp(act, 20);
+        col.setPadding(pad, Ui.dp(act, 8), pad, Ui.dp(act, 8));
+        TextView t = Ui.text(act, "Reading\u2026", 13, Ui.FG, false);
+        t.setTextIsSelectable(true);
+        col.addView(t);
+        AlertDialog d = TextsViews.show(new AlertDialog.Builder(act).setTitle("LinkMeter's power use").setView(Ui.scroll(act, col))
+                .setPositiveButton("Copy", null).setNegativeButton("Close", null));
+        Button copy = d.getButton(AlertDialog.BUTTON_POSITIVE);
+        copy.setEnabled(false);
+        copy.setOnClickListener(v -> Ui.copy(act, t.getText().toString())); // a listener set here keeps the dialog open
+        Context app = act.getApplicationContext();
+        new Thread(() -> {
+            String report = null;
+            String why = "";
+            try {
+                report = PowerNow.report(app);
+            } catch (RuntimeException e) {
+                why = String.valueOf(e.getMessage());
+            }
+            final String got = report;
+            final String failed = why;
+            act.ui.post(() -> {
+                t.setText(got != null ? got : "Could not read it: " + failed);
+                copy.setEnabled(got != null);
+            });
+        }, "linkmeter-power-report").start();
     }
 
     private void buildRestart() {

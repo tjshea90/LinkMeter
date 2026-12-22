@@ -39,6 +39,15 @@ final class Api {
     }
 
     static void handle(Context c, Http.Req r, OutputStream out) throws IOException {
+        long cpu = SystemClock.currentThreadTimeMillis();
+        try {
+            dispatch(c, r, out);
+        } finally {
+            PowerReport.request(r.path, SystemClock.currentThreadTimeMillis() - cpu); // "LinkMeter's power use"
+        }
+    }
+
+    private static void dispatch(Context c, Http.Req r, OutputStream out) throws IOException {
         boolean phone = Cfg.PHONE.equals(Cfg.mode(c));
         if ("/pair".equals(r.path)) {
             pair(c, r, out, phone);

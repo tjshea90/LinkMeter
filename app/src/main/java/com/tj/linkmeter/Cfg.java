@@ -591,6 +591,18 @@ final class Cfg {
         sp(c).edit().putBoolean("activityTitlesWanted", want).apply();
     }
 
+    /**
+     * Phone only: leave LinkMeter's own traffic (which is where the tablet's Fast Wi-Fi goes out) out of the phone's Activity Log, so it is
+     * not handled a second time. Off by default, because it changes what is recorded.
+     */
+    static boolean activityLogSkipSelf(Context c) {
+        return sp(c).getBoolean("activityLogSkipSelf", false);
+    }
+
+    static void setActivityLogSkipSelf(Context c, boolean skip) {
+        sp(c).edit().putBoolean("activityLogSkipSelf", skip).apply();
+    }
+
     /** Has this device's Activity Log password been made yet? */
     static boolean activityPasswordSet(Context c) {
         return sp(c).contains("activityWrappedKey");
@@ -634,6 +646,7 @@ final class Cfg {
                 .remove("activityWrappedKey")
                 .putBoolean("activityLogOn", false)
                 .putBoolean("activityTitlesWanted", false)
+                .remove("activityLogSkipSelf")
                 .apply();
     }
 }

@@ -73,7 +73,8 @@ public class SenderService extends Service {
             running = true;
             active = true;
             // Two of these are taken for as long as the tablet's Screen tab is open (video and touch), so there is room.
-            pool = new ThreadPoolExecutor(0, 16, 20, TimeUnit.SECONDS, new SynchronousQueue<Runnable>());
+            pool = new ThreadPoolExecutor(0, 16, 20, TimeUnit.SECONDS, new SynchronousQueue<Runnable>(),
+                    r -> new Thread(r, "lm-serve")); // named so that "LinkMeter's power use" shows them
             Thread t = new Thread(this::serve, "linkmeter-accept");
             t.start();
             if (Cfg.PHONE.equals(Cfg.mode(this))) {

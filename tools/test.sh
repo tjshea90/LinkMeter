@@ -366,6 +366,9 @@ java -cp "$out" com.tj.linkmeter.HeadsetMicRulesTest || fail=1
 echo "== The phone's hotspot coming back is seen at once (WifiBackRules, round 55: only a Wi-Fi network that joined after the listening began is news; Home takes one look over the hotspot only, never Bluetooth, and a stopped Home stays stopped when the phone is not there; the listeners end only a wait after failures; Home's chain simulated through Standby, a missing link, another network and a day of hotspot restarts)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/WifiBackRules.java $FM/PollPace.java $FM/FollowUp.java tools/test/WifiBackRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.WifiBackRulesTest || fail=1
+echo "== LinkMeter's own power report (PowerReport)"
+javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/PowerReport.java tools/test/PowerReportTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.PowerReportTest || fail=1
 echo "== SpsFix (the H.264 header fix, against real x264 streams and ffmpeg)"
 tools/test-spsfix.sh || fail=1
 echo "== AnnexBFramer (cuts the phone's H.264 stream into whole pictures, against real x264 streams and ffprobe)"

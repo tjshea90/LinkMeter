@@ -40,6 +40,9 @@ final class ActivityLogCard {
     final LinearLayout view;
     private final Ui.Toggle toggle;
     private final TextView state;
+    /** Phone role only (null on the tablet): leave the tablet's Fast Wi-Fi out of this phone's log. */
+    private final Ui.Toggle skipToggle;
+    private final TextView skipHint;
     private final Ui.Toggle titlesToggle;
     private final TextView titlesHint;
     private final Button changeBtn;
@@ -61,6 +64,16 @@ final class ActivityLogCard {
         view.addView(toggle.view, Ui.lp(act, 6));
         state = Ui.hint(act, "");
         view.addView(state, Ui.lp(act, 4));
+        if (Cfg.PHONE.equals(Cfg.mode(act))) {
+            skipToggle = new Ui.Toggle(act, "Leave the tablet's Fast Wi-Fi out of this log", "", Cfg.activityLogSkipSelf(act),
+                    (b, want) -> onSkipToggle(want));
+            view.addView(skipToggle.view, Ui.lp(act, 6));
+            skipHint = Ui.hint(act, "");
+            view.addView(skipHint, Ui.lp(act, 4));
+        } else {
+            skipToggle = null;
+            skipHint = null;
+        }
         titlesToggle = new Ui.Toggle(act, "Also capture page titles and full URLs (Chrome, best effort)", "",
                 Cfg.activityTitlesWanted(act), (b, want) -> onTitlesToggle(want));
         view.addView(titlesToggle.view, Ui.lp(act, 6));
@@ -98,6 +111,18 @@ final class ActivityLogCard {
         changeBtn.setVisibility(passwordSet ? View.VISIBLE : View.GONE);
         eraseBtn.setVisibility(passwordSet ? View.VISIBLE : View.GONE);
         resetBtn.setVisibility(passwordSet ? View.VISIBLE : View.GONE);
+
+        if (skipToggle != null) {
+            boolean skip = Cfg.activityLogSkipSelf(act);
+            skipToggle.show(skip, (b, want) -> onSkipToggle(want));
+            skipToggle.view.setVisibility(passwordSet ? View.VISIBLE : View.GONE);
+            skipHint.setVisibility(passwordSet ? View.VISIBLE : View.GONE);
+            skipHint.setText(!skip ? "Off: what the tablet visits over Fast Wi-Fi is recorded here too (under LinkMeter). This phone then "
+                    + "handles all of that traffic twice, which costs battery."
+                    : ActivityVpn.lockdown ? "Not applied: \u201cBlock connections without VPN\u201d is on for LinkMeter, and leaving its "
+                            + "traffic out would cut it off."
+                    : "On: only this phone's own apps are recorded. What the tablet visits over Fast Wi-Fi is not recorded anywhere.");
+        }
 
         boolean titlesWanted = Cfg.activityTitlesWanted(act);
         titlesToggle.show(titlesWanted, (b, want) -> onTitlesToggle(want));
@@ -183,6 +208,28 @@ final class ActivityLogCard {
             }
             paintSoon();
         });
+    }
+
+    /** Changes what the log records, so it needs the log password like the main switch. */
+    private void onSkipToggle(boolean want) {
+        if (!LOCK.needsUnlock(SystemClock.elapsedRealtime())) {
+            applySkip(want);
+            return;
+        }
+        unlock("to change what the log records", key -> {
+            if (key == null) {
+                paint(); // cancelled: the switch goes back
+                return;
+            }
+            LOCK.unlocked(SystemClock.elapsedRealtime(), key);
+            applySkip(want);
+        });
+    }
+
+    private void applySkip(boolean want) {
+        Cfg.setActivityLogSkipSelf(act, want);
+        ActivityVpn.reconnect(act);
+        paintSoon();
     }
 
     /** The user's own "yes, do this" for the browser-reading round ({@link ActivityTitleAccess}), separate from

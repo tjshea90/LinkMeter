@@ -1031,6 +1031,8 @@ final class Actions {
             // right now, its own account of the app's power, whether it is on the Doze allow-list and in which standby bucket, and the background switch
             "dumpsys power 2>&1 | grep -A12 'Wake Locks:' | cut -c1-220 | head -16",
             "dumpsys batterystats --charged " + c.getPackageName() + " 2>&1 | grep -iE 'estimated power|wake ?lock|foreground|cpu|mobile radio|wifi|bluetooth|screen' | cut -c1-200 | head -40",
+            "dumpsys batterystats --charged com.tj.tiklive 2>&1 | grep -iE 'estimated power|wake ?lock|foreground|cpu|wifi' | cut -c1-200 | head -20",
+            "dumpsys cpuinfo 2>&1 | grep -iE 'linkmeter|tiklive|shizuku|app_process|media|TOTAL' | cut -c1-200 | head -20",
             "dumpsys deviceidle whitelist 2>&1 | grep " + c.getPackageName() + " | head -3; am get-standby-bucket " + c.getPackageName() + " 2>&1; "
                     + "cmd appops get " + c.getPackageName() + " RUN_ANY_IN_BACKGROUND 2>&1 | head -3",
             // Shizuku on Android 17: the app's version and age as Android records them, whether the package manager answers a plain list, and which process is the server
@@ -1048,6 +1050,14 @@ final class Actions {
             "dumpsys activity activities 2>&1 | grep -E 'topResumedActivity|ResumedActivity|Display #|mDisplayId|Task display' | cut -c1-260 | head -30",
         };
         StringBuilder sb = new StringBuilder();
+        // first, and without Shizuku: where LinkMeter's own processor time went
+        sb.append("$ LinkMeter's own power use\n");
+        try {
+            sb.append(PowerNow.report(c));
+        } catch (RuntimeException e) {
+            sb.append("(not run: ").append(e.getMessage()).append(')');
+        }
+        sb.append("\n\n");
         // Android 17 and Shizuku: which Shizuku app and server this is (the app's own view first, then what the shell sees)
         sb.append("$ shizuku, as this app sees it\n").append(Priv.facts(c)).append("\n\n");
         // the order the phone really carried out the tablet's Wakes and Sleeps in (Run app's Cancel must end with a Sleep), and any wait or skip
