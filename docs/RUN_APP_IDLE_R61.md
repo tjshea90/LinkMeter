@@ -25,6 +25,10 @@ taken apart), not seen on the phone.
 - The helper that owns the display now holds a lock for exactly THAT display (`DisplayAwake`, the hidden `newWakeLock(level, tag, displayId)`
   Android's own window manager uses). It ends with the helper process, and the helper ends with the video: nothing to let go of, nothing left
   behind when the tablet goes away.
+- FIXED AFTER v0.2.333: the lock was only written to a static field. R8 removes a field that is never read (seen by taking the released APK
+  apart), so nothing held the lock object, and Android lets go of a lock whose object is garbage collected. The app's display could then
+  still fall asleep once, until the look below woke it (about 4 s), and the "in use" signals kept it awake from there. Now the video loop's end
+  reads and releases it (`DisplayAwake.stop`), so it stays held for as long as the video runs.
 - `DisplayAwakeRules` (pure, tested): on a still picture the helper looks every 4 s whether the display is awake (one question to Android, no
   shell command, no new thread; nothing at all while pictures are moving). Found asleep while the phone itself is awake, it is woken, and
   from then on also told "in use" every 4 s, scrcpy's way. The same telling is the whole method if the phone refuses the lock. A phone that

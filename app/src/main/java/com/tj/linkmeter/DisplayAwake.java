@@ -13,24 +13,27 @@ import java.lang.reflect.Method;
  * its video is sent. Why and when: {@link DisplayAwakeRules}.
  *
  * The lock is the kind Android's own window manager takes for an app that asks for its display to stay on, and it names the display. It ends
- * with the helper (Android lets go of a dead process's locks), and the helper ends with the video, so it can never outlive the display.
+ * with the video ({@link #stop}), or with the helper (Android lets go of a dead process's locks), so it can never outlive the display.
  * SCREEN_DIM, not BRIGHT: on a phone that refused the display a group of its own the same lock is about the phone's own screen, and there it
  * must not hold more than StreamGuard's does. Every call is hidden or shell-only, so each is looked up by name and a missing one is
  * survived: the picture never depends on this class.
  */
 final class DisplayAwake {
-    /** Kept here for the life of the process: a lock that is garbage collected lets go. */
-    private static PowerManager.WakeLock lock;
-
+    /**
+     * The lock (null: refused). A lock that nothing refers to is garbage collected, and lets go then. So it must be READ after the video
+     * loop ({@link #stop}): v0.2.333 only wrote it to a field, and R8 removes a field nobody reads, so the released app held it by nothing.
+     */
+    private final PowerManager.WakeLock lock;
     private final int displayId;
     private final DisplayAwakeRules rules;
     /** The lock was taken; else only the signals keep the display awake (said in the Information box). */
     final boolean held;
     private Object power;
 
-    private DisplayAwake(int displayId, boolean held, long now) {
+    private DisplayAwake(int displayId, PowerManager.WakeLock lock, long now) {
         this.displayId = displayId;
-        this.held = held;
+        this.lock = lock;
+        this.held = lock != null;
         this.rules = new DisplayAwakeRules(held, now);
     }
 
@@ -39,7 +42,7 @@ final class DisplayAwake {
         if (Build.VERSION.SDK_INT < 31) {
             return null;
         }
-        boolean held = false;
+        PowerManager.WakeLock lock = null;
         try {
             PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
             try {
@@ -55,11 +58,21 @@ final class DisplayAwake {
             w.setReferenceCounted(false);
             w.acquire();
             lock = w;
-            held = true;
         } catch (Throwable t) {
             System.err.println("no lock for display " + displayId + ": " + t); // the signals then (DisplayAwakeRules)
         }
-        return new DisplayAwake(displayId, held, SystemClock.elapsedRealtime());
+        return new DisplayAwake(displayId, lock, SystemClock.elapsedRealtime());
+    }
+
+    /** The video is over. */
+    void stop() {
+        try {
+            if (lock != null && lock.isHeld()) {
+                lock.release();
+            }
+        } catch (RuntimeException ignored) {
+            // it goes with the process
+        }
     }
 
     /** Called by the video loop every time round (cheap until a look is due). True when the display was asleep and has been woken. */
