@@ -222,8 +222,8 @@ answers nothing about texts, and the tablet wipes what it had saved. Only the pa
   with an app's 11-character code) from every app but the messaging app for three hours. Because the user asked for them on the tablet,
   LinkMeter has Shizuku switch that protection off for LinkMeter alone (the app setting `READ_OTP_SMS`), only while Texts are switched on
   and only on Android 17 and newer. No other app gains anything. LinkMeter could already read every other code text. The setting stays
-  until LinkMeter is uninstalled or Android's "Reset app preferences" is used (the next use of Texts on the tablet sets it again); with
-  LinkMeter's Texts switch off LinkMeter reads no texts at all.
+  until LinkMeter is uninstalled or Android's "Reset app preferences" is used (the first use of Texts on the tablet after LinkMeter on the
+  phone has started again sets it again); with LinkMeter's Texts switch off LinkMeter reads no texts at all. Not tried on the phone yet.
 - **What is NOT encrypted, plainly.** An ordinary text (SMS or MMS) is not end-to-end encrypted by any app: the phone company can read it.
   The link between the phone and the tablet is protected by the phone's own hotspot password and by the pairing secret, and that secret
   is sent in clear in every request (decision 9 in `HANDOFF.md`, open on purpose): whoever is on the phone's hotspot and listens can

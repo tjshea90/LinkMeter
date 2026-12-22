@@ -92,7 +92,8 @@ always.
   to delete it too; most phones only let their own Messages app do that, then the texts stay on the phone and the strip says so (Undo
   brings them back here). On a wide tablet screen the list stays on the left. The menu (the three dots) has unread only, archived,
   mark all read, refresh and Texts settings. A fresh verification code gets a **Copy code** button (in the list and under the text).
-  Android 17 holds some code texts back from apps for three hours; with Shizuku running on the phone LinkMeter gets them at once.
+  Android 17 holds some code texts back from apps for three hours; with Shizuku running on the phone LinkMeter asks Android for them at
+  once (not yet confirmed on the phone; Probe phone then shows `READ_OTP_SMS: allow`).
   **Translate to Spanish (Mexico)** (a conversation's menu, the three dots, > "Translate my texts to Spanish (Mexico)"): write in English
   and press Send; the Spanish as it is spoken in Mexico appears in the box for you to check, and Send again sends it (Undo gives your
   English back, "Send my English" sends it untranslated). Hold a text you received > "Translate to English" shows its English under it.

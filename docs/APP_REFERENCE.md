@@ -322,7 +322,7 @@ is reading, not testing.
   "Shizuku is not running" card, only on Android 17+ and only for a build not numbered above 13.6.0; the Probe starts with a Shizuku block (`Priv.facts`). The older
   note in this bullet (issue #2180 is about ROOT mode) is only what a search snippet said; the issue's text was not readable.
   If a command of ours is changed or removed in Android 17 the Safety check / the Probe on the phone shows which one answers "not found" (`Actions` reports every command's output).
-- **Code texts are kept from apps for three hours (all apps, whatever they target; found 2026-12-22, round 68).** The texts in "web" form (last
+- **Code texts are kept from apps for three hours (all apps, whatever they target; found 2026-12-22, round 68; read in Android's source, NOT SEEN ON THE PHONE: whether Samsung's build holds them back is not known).** The texts in "web" form (last
   line `@example.com #123456`, new in 17) and those ending in an app's 11-character code (since 16 QPR2) are left out of every answer of the
   messages database, and the conversation's line of text is blank (Android's source: TelephonyProvider `ProviderUtil.getOtpWhereFilter`,
   `MmsSmsProvider`). Ordinary code texts are hidden only from apps that target 37: one more reason to stay at 34. An app is exempt when its app
