@@ -26,15 +26,19 @@ import java.util.zip.ZipFile;
  * hands Android the app's own profile (from the APK) and has Android compile the app from it. That runs in Android's own low-priority process.
  *
  * IT NEVER ENDS OR RESTARTS THIS PROCESS. A process that runs keeps the code it started with; the machine code is used from the next start of the
- * process on (Android ends idle apps by itself; a restart of the tablet always does it).
+ * process on. With file sharing, Fast Wi-Fi, the floating phone or the headset mic on, Android keeps the process, so on the tablet that is
+ * usually its next restart.
  *
- * Android 14 and newer refuse this from an app. Android 16 and 17 (the phone) do not need it: they compile from the profile in the APK while they
- * install. No permission, no library; when anything here fails, the app simply runs as it did before.
+ * Android 12 and newer refuse this from an app. Android 16 and 17 (the phone) do not need it: they compile from the profile in the APK while they
+ * install. No permission, no library. A compile that breaks off (it does not start on a nearly full disk) costs a slower start until the next
+ * try or Android's nightly job; nothing else.
  */
 final class SpeedUp {
     private static final String TAG = "SpeedUp";
     /** First the app and its connections, then this. */
     static final long WAIT_MS = 15_000L;
+    /** Android's nightly job does not compile on a nearly full disk either. */
+    private static final long MIN_FREE = 100L << 20;
     private static final AtomicBoolean ONCE = new AtomicBoolean();
 
     private SpeedUp() {}
@@ -86,6 +90,10 @@ final class SpeedUp {
         if (size > 0) { // Android's nightly job was faster
             p.edit().putLong("done", at).commit();
             Log.i(TAG, "already compiled: " + size / 1024 + " KB");
+            return;
+        }
+        if (c.getFilesDir().getUsableSpace() < MIN_FREE) {
+            Log.w(TAG, "not compiled: the disk is nearly full");
             return;
         }
         int tries = p.getLong("tried", -1L) == at ? p.getInt("tries", 0) : 0;

@@ -2,8 +2,9 @@
 // Android turns the app into machine code while it installs instead of interpreting it until it has warmed up.
 //   assets/art-profile/baseline.prof   Android 16 and newer read it by themselves at every install (the phone)
 //   assets/speed/primary.prof          Android 9 to 11: SpeedUp hands it over right after an update (the tablet)
-// Applied from the app module's build file. No library is added to the app. The build fails if the profile does not cover the whole app;
-// the release workflow checks the finished APK once more with: java tools/SpeedProfile.java check APP.apk
+// Applied from the app module's build file. No library is added to the app. The build fails if the profile does not cover the whole app.
+// The finished APK can be checked by hand (the workflow does not do it): java tools/SpeedProfile.java check APP.apk
+// The release step only looks for changes in app/, gradle/ and the build files: after a change to tools/SpeedProfile.java touch this file too.
 
 abstract class SpeedProfileTask extends DefaultTask {
     @InputFiles @PathSensitive(PathSensitivity.RELATIVE)
