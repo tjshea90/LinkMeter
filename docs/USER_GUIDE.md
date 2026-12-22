@@ -200,7 +200,11 @@ always.
   there to read them — the password never crosses the link, so the card says plainly when it can't instead of just looking empty).
   On the tablet, Fast Wi-Fi and Activity Log cannot both watch the network at the same time (Android allows one VPN at a time:
   whichever you switched on more recently keeps it, the other's card says so and offers to come back); on the phone both can run
-  together.
+  together. On the phone only, **Leave the tablet's Fast Wi-Fi out of this log** (off by default, needs the log password): with it on,
+  only the phone's own apps are recorded and the phone no longer handles the tablet's traffic a second time.
+- **Where LinkMeter's processor time goes (phone):** Phone tab > Battery > **LinkMeter's power use** (then **Copy** to send it). The
+  same lines are at the top of **Probe phone** on the tablet. They count since LinkMeter last started, and do not include the helpers
+  Shizuku runs for Screen and Run app.
 
 ### Copy and paste between the phone and the tablet (new in round 50)
 

@@ -497,3 +497,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-22T03:56:46Z docs: round 62 closed, v0.2.337 released and its APK checked
 - 2026-12-22T04:17:08Z WORK IN PROGRESS (not finished, not built): round 63 (AI Hub audit): F1-F5 done, tests pass; next F6, F7, F8 (review, release from claude/screenshot-r62)
 - 2026-12-22T04:22:31Z WORK IN PROGRESS (not finished, not built): round 63: F6 (power report) and F7 (leave Fast Wi-Fi out of the phone's log) built, tests and build pass; next F8 docs, UI look, review, release
+- 2026-12-22T04:23:42Z WORK IN PROGRESS (not finished, not built): round 63: docs for F6/F7; separate pre-release review next, then release from claude/screenshot-r62
