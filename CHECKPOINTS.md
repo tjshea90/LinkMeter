@@ -492,3 +492,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-22T02:41:59Z round 61, corrected: an app left idle in Run app stays visible (the lock on its display is now held for the whole video), and Close app switches the phone's screen and the sharing off; review in docs/PRERELEASE_REVIEW_v0.2.335.md
 - 2026-12-22T02:46:12Z docs: round 61 closed, v0.2.335 released and its APK checked
 - 2026-12-22T03:23:33Z WORK IN PROGRESS (not finished, not built): round 62: main = v0.2.335 merged into the Screenshot button branch (only HANDOFF.md and CHECKPOINTS.md conflicted, both sides kept); next: type-check, tools/test.sh, one fresh-context review, then release
+- 2026-12-22T03:48:41Z WORK IN PROGRESS (not finished, not built): round 62: pre-release review done (docs/PRERELEASE_REVIEW_v0.2.337.md: no High, no Medium, 2 Low), both fixed; next: type-check and tests on the fixes, fetch, release

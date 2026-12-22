@@ -878,7 +878,7 @@ final class Screen {
             return;
         }
         if (!app && !pm.isInteractive()) {
-            Http.err(out, 409, "the phone's screen is off. Press Wake first.");
+            Http.err(out, 409, "the phone's screen is off. Wake it first.");
             return;
         }
         if (!SHOT_BUSY.compareAndSet(false, true)) {

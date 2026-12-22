@@ -10,10 +10,10 @@ import android.media.Image;
 import android.media.ImageReader;
 import android.os.IBinder;
 import android.os.SystemClock;
+import android.system.Os;
 import android.view.Surface;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
@@ -72,7 +72,7 @@ final class ShellShot {
         System.out.flush();
     }
 
-    private static String take(Context ctx, int id, int display, String ext) throws IOException {
+    private static String take(Context ctx, int id, int display, String ext) throws Exception {
         clearOld();
         StringBuilder why = new StringBuilder();
         Bitmap bm = null;
@@ -107,6 +107,7 @@ final class ShellShot {
         File f = new File(ShotRules.path(id, ext));
         boolean done;
         try (FileOutputStream o = new FileOutputStream(f)) {
+            Os.fchmod(o.getFD(), 0600); // Android makes files everybody may read (0666) and the shell has no umask: only the shell user reads this one
             done = bm.compress(ext.equals("png") ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG, JPEG_QUALITY, o);
         }
         bm.recycle();
