@@ -761,7 +761,7 @@ final class ScreenTab extends Tab {
             hud.setText("");
         }
         showNote("Screen sharing is off.\nTap Wake to see the phone again.");
-        setStatus("App closed. Screen sharing is off.");
+        setStatus("Screen sharing is off.");
     }
 
     /** Wake was asked for after Close app: this tab goes on as after its own Sleep button (the picture starts when the phone says it is awake). */
@@ -1721,7 +1721,7 @@ final class ScreenTab extends Tab {
             }
             lastPowerText = json != null && json.has("how") ? what + ": " + json.optString("how")
                     : (ok ? what + ": done" : what + " failed: " + text);
-            if (!ok && attempt == 0 && json == null) {
+            if (!ok && attempt == 0 && json == null && !(sharingOff && wantOn)) { // round 61 (R2): Close app came after this Wake: not again
                 // no answer at all (a network hiccup): once more. An answer from the phone that says no is NOT repeated:
                 // pressing the power key again could undo a Sleep that was only slow.
                 act.ui.postDelayed(() -> sendPower(wantOn, 1), 500);
@@ -1737,10 +1737,13 @@ final class ScreenTab extends Tab {
                 power.forceOff(); // the answer to a press from before the app: its Close app came after it and has the last word
             }
             phoneOn = power.on();
-            if (!shown || sharingOff) {
+            if (!shown) {
                 return;
             }
             paintBars();
+            if (sharingOff) {
+                return;
+            }
             if (change == PhonePower.Change.WENT_OFF) {
                 sleptAt = now;
                 phoneWentOff();

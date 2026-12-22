@@ -51,6 +51,8 @@ taken apart), not seen on the phone.
 - Fast Wi-Fi, texts, calls: the Sleep is the same order the Sleep button has always sent; the hotspot, the Fast Wi-Fi relay, texts and calls run
   in the phone's foreground service with the screen off, as with Sleep. Nothing about them was changed.
 - Also from the Texts tab's "Messages app" (the same window and button). The Texts tab itself goes on as before.
+- The phone's text size, keyboard and animations go back 5 s after the app's video ends, as before; the phone's processor is now kept awake for
+  that moment (`AppSession.end`), since the phone goes to sleep at the same time.
 - `turningOff`: an app picked in the second or two before that Sleep has landed counts as one the phone was woken for (so Cancel puts it back to sleep).
 
 ## Check on the devices (nobody has yet)

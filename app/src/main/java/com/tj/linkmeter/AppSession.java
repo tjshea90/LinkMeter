@@ -177,10 +177,16 @@ final class AppSession {
                 users--;
             }
             if (users == 0) {
+                // Round 61 (R1): Close app puts the phone to sleep at this moment, and the wait below stands still while the processor sleeps: the
+                // text size and the keyboard would only go back once somebody has the phone in the hand. Let go right after the restore.
+                Awake.work(c, HOLD, RESTORE_DELAY_MS + 15000);
                 H.postDelayed(RESTORE, RESTORE_DELAY_MS);
             }
         }
     }
+
+    /** The processor is kept awake for the delayed restore in this name (Awake). */
+    private static final Object HOLD = new Object();
 
     private static final Runnable RESTORE = new Runnable() {
         @Override
@@ -193,7 +199,11 @@ final class AppSession {
             final Context app = appCtx;
             if (app != null) {
                 new Thread(() -> {
-                    restore(app, true);
+                    try {
+                        restore(app, true);
+                    } finally {
+                        Awake.workDone(HOLD);
+                    }
                     retryLater(app); // round 40 (pre-release R2): a restore that failed (Shizuku busy) is tried again
                 }, "linkmeter-appsession-restore").start();
             }
