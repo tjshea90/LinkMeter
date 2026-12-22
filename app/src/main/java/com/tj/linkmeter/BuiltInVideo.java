@@ -52,6 +52,8 @@ final class BuiltInVideo {
      * the phone accepted (0 = all; 3 = the plain public display); -1 = not said / not a display of its own. For the Information box. */
     int formatTry = -1;
     int displayTry = -1;
+    /** Round 61: the lock that keeps the app's own display from falling asleep was refused; the helper keeps telling Android it is in use instead. */
+    boolean awakeRefused;
 
     private BuiltInVideo(Process p, DataInputStream in, int displayId, byte[] first) {
         this.proc = p;
@@ -74,6 +76,9 @@ final class BuiltInVideo {
         }
         if (displayTry > 0) {
             sb.append(", display flags try ").append(displayTry);
+        }
+        if (awakeRefused) {
+            sb.append(", display kept awake without a lock");
         }
         return sb.toString();
     }
@@ -150,6 +155,7 @@ final class BuiltInVideo {
                     b.formatTry = Integer.parseInt(f[4]);
                     b.displayTry = Integer.parseInt(f[5]);
                 }
+                b.awakeRefused = f.length >= 7 && f[6].equals("0");
             } catch (RuntimeException ignored) {
                 // only the display number matters to the stream; the rest is for the Information box
             }
@@ -242,8 +248,8 @@ final class BuiltInVideo {
     private static byte[] readPacket(DataInputStream in) {
         try {
             int len = in.readInt();
-            while (len == 0) {
-                len = in.readInt(); // round 44: the helper's sign of life (ScreenEncoder.ALIVE_MS) is not a picture
+            while (len == 0 || len == ScreenEncoder.WOKEN) {
+                len = in.readInt(); // round 44: the helper's sign of life (ScreenEncoder.ALIVE_MS) is not a picture, nor is its note
             }
             if (len < 0 || len > (4 << 20)) {
                 return null;

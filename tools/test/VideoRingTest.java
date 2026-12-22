@@ -29,6 +29,10 @@ public class VideoRingTest {
         VideoRing.Rec t = new VideoRing.Rec(0);
         t.end = "xé";
         ok("minutes and plain letters", VideoRing.line(t, 185000, "c").equals("c screen, not started, no picture, 3 min 5 s, x "));
+        VideoRing.Rec w = new VideoRing.Rec(0);
+        w.kind = "app Claude";
+        w.woken = 2;
+        ok("round 61: a display found asleep is said", VideoRing.line(w, 5000, "c").equals("c app Claude, not started, no picture, 5.0 s, display woken 2x, ended"));
         for (int i = 0; i < 25; i++) {
             ring.add("v" + i);
         }

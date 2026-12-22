@@ -16,6 +16,8 @@ final class VideoRing {
         long firstMs = -1;
         String end = "";
         boolean oldLate;
+        /** Round 61: how often the app's own display was found asleep and woken (DisplayAwake); written by the one reader thread. */
+        volatile int woken;
 
         Rec(long t0) {
             this.t0 = t0;
@@ -31,7 +33,7 @@ final class VideoRing {
         long ran = Math.max(0, nowElapsed - r.t0);
         String text = clock + " " + r.kind + ", " + r.engine
                 + (r.firstMs >= 0 ? ", first picture " + r.firstMs + " ms" : ", no picture")
-                + ", " + secs(ran) + ", " + (r.end.isEmpty() ? "ended" : r.end) + (r.oldLate ? " (an earlier video was still ending)" : "");
+                + ", " + secs(ran) + (r.woken > 0 ? ", display woken " + r.woken + "x" : "") + ", " + (r.end.isEmpty() ? "ended" : r.end) + (r.oldLate ? " (an earlier video was still ending)" : "");
         text = text.replaceAll("[^\\x20-\\x7e]", " ");
         return text.length() > 240 ? text.substring(0, 240) : text;
     }

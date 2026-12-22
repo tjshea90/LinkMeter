@@ -41,6 +41,9 @@ javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/AppShown.java tool
 java -cp "$out" com.tj.linkmeter.AppShownTest || fail=1
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/VideoRing.java tools/test/VideoRingTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.VideoRingTest || fail=1
+echo "== An idle app stays visible (DisplayAwakeRules, round 61: the app's own display no longer falls asleep one screen timeout after the last touch; the lock alone costs one look every 4 s on a still picture and nothing on a moving one, a refused or useless lock is made good by signals, a phone put to sleep on purpose is left alone; an hour of simulated phones)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/DisplayAwakeRules.java tools/test/DisplayAwakeRulesTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.DisplayAwakeRulesTest || fail=1
 echo "== Phone video packets (PacketCutter: bytes are sent when the pipe goes quiet or a pile builds up, nothing lost, nothing polled)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/PacketCutter.java tools/test/PacketCutterTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.PacketCutterTest || fail=1

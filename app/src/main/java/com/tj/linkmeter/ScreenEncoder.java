@@ -32,8 +32,10 @@ import java.nio.ByteBuffer;
  *   - a display of its own for one app: the app runs on the phone but not on the phone's screen (mode "new").
  *
  * Arguments: stream mirror|new WIDTH HEIGHT KBPS FPS [DPI [avc|hevc [0|1 = variable bitrate]]]. WIDTH and HEIGHT are multiples of 16.
- * Standard output: one text line, "LMSTREAM <displayId> <width> <height> <formatAttempt> <displayTry>", then packets [int32 big-endian length][bytes of
- * Annex-B H.264], the same as the phone sends the tablet. Or one line "ERR <why>" and the process ends.
+ * Standard output: one text line, "LMSTREAM <displayId> <width> <height> <formatAttempt> <displayTry> <1 = the display is kept awake by a lock,
+ * 0 = the lock was refused, -1 = no display of its own>", then packets [int32 big-endian length][bytes of
+ * Annex-B H.264], the same as the phone sends the tablet (a length of 0 is a sign of life, {@link #WOKEN} a note; neither has bytes). Or one
+ * line "ERR <why>" and the process ends.
  * Standard input: lines "k" (a keyframe now), "b <bits per second>" (a new bitrate), and the end of the input ends the stream.
  * This runs in a process where the hidden-API checks do not apply, so reflection works; every hidden call is tried in more than
  * one way and the last failure is reported. NOT TRIED ON A PHONE when written (the sandbox has none): the caller falls back to
@@ -42,6 +44,8 @@ import java.nio.ByteBuffer;
 final class ScreenEncoder {
     /** Round 44: a still screen's sign of life to the phone app (a packet length of 0) after this long with nothing sent. */
     static final long ALIVE_MS = 2000;
+    /** Round 61: a packet length that says "the app's display was asleep and has been woken" (DisplayAwake); no bytes follow it. */
+    static final int WOKEN = -2;
     private ScreenEncoder() {}
 
     // DisplayManager.VIRTUAL_DISPLAY_FLAG_*
@@ -160,12 +164,15 @@ final class ScreenEncoder {
             return "no display could be made (" + how + ")";
         }
         final int displayId = vd.getDisplay().getDisplayId();
+        // Round 61: a display of its own falls asleep by itself, apart from the phone's screen (an app left idle in Run app went black)
+        final DisplayAwake awake = mirror ? null : DisplayAwake.start(ctx, displayId);
 
         final DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 64 * 1024));
         synchronized (OUT_LOCK) {
             // the size the encoder really took (it may have made it smaller, above), which format attempt and which display try worked: the
             // phone app tells the tablet (the picture's real size for touches; the rest in the Information box, so a weaker set-up is seen)
-            System.out.println("LMSTREAM " + displayId + " " + w + " " + h + " " + tried + " " + lastDisplayTry);
+            System.out.println("LMSTREAM " + displayId + " " + w + " " + h + " " + tried + " " + lastDisplayTry + " "
+                    + (awake == null ? -1 : awake.held ? 1 : 0));
             System.out.flush();
         }
 
@@ -217,6 +224,10 @@ final class ScreenEncoder {
                     waitUs = Math.max(50_000L, Math.min(ALIVE_MS * 1000L, (lastOut + ALIVE_MS - android.os.SystemClock.elapsedRealtime()) * 1000L));
                 }
                 int i = codec.dequeueOutputBuffer(info, waitUs);
+                if (awake != null && awake.tick(android.os.SystemClock.elapsedRealtime(), i < 0)) {
+                    out.writeInt(WOKEN);
+                    out.flush();
+                }
                 if (i < 0) {
                     // timeout, or the output format or buffers changed: nothing to send. Round 44 (Mica F1): after the first picture, a
                     // still screen sends a length of 0 every 2 s, so the phone app can tell a still screen from a helper or encoder that

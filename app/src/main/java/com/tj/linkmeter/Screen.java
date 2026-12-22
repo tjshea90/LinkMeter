@@ -1987,6 +1987,10 @@ final class Screen {
                     if (len == 0) { // round 44: a still screen's sign of life from the helper (ScreenEncoder.ALIVE_MS), not a picture
                         continue;
                     }
+                    if (len == ScreenEncoder.WOKEN) { // round 61: the app's display had fallen asleep and was woken; said in the Probe
+                        rec.woken++;
+                        continue;
+                    }
                     if (len < 0 || len > (4 << 20)) {
                         return; // the helper ended (or sent nonsense)
                     }
