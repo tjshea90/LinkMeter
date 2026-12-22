@@ -425,6 +425,10 @@ public final class ShellMain {
                     inj.invoke(im, key(now, KeyEvent.ACTION_UP, code), 0);
                 } else if (p[0].equals("t")) {
                     typeText(im, inj, p[1]);
+                } else if (p[0].equals("s")) {
+                    // round 62, the Screenshot button (ShellShot, docs/SCREENSHOT.md): on a thread of its own, so touches go on. Only the phone
+                    // app writes this line (Screen.CTL lets no "s" from the tablet's touch line through).
+                    ShellShot.start(ctx, p);
                 } else if (p[0].equals("c")) {
                     // round 50, the shared clipboard (ShellClip, docs/CLIPBOARD.md): "c w" watch it, "c g" read it, "c s B64" set it.
                     // Only the phone app writes these (the tablet's touch line can send only "c 1", which the phone app answers itself).

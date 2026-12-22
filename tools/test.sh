@@ -58,6 +58,9 @@ java -cp "$out" com.tj.linkmeter.FetchDueTest || fail=1
 echo "== The shared clipboard (ClipRules, round 50: the helper's lines survive every text, a damaged line is refused, too long is sent without its text, the tablet never sends back what came from the phone, a sensitive copy is never shown)"
 javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/ClipRules.java tools/test/ClipRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.ClipRulesTest || fail=1
+echo "== The Screenshot button (ShotRules, round 62: a picture goes where the phone keeps its own screenshots, in the same kind of file and with Samsung's kind of name; a damaged answer of the helper is refused; an app that does not allow screenshots is never saved as a black picture)"
+javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/ShotRules.java tools/test/ShotRulesTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.ShotRulesTest || fail=1
 
 echo "== Phone sound for apps (SoundRules: silence is not sent, late sound is dropped)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/SoundRules.java tools/test/SoundRulesTest.java || fail=1

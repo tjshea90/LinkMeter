@@ -26,7 +26,9 @@ final class Icons {
         // the Calls screens: the handset, the hang-up, the dial pad, recents, a person, the headset and the arrows of the call list
         HANDSET, HANGUP, KEYPAD, CLOCK, PERSON, HEADSET, ARROW_OUT, ARROW_IN, MIC, MIC_OFF,
         // the Run app's Clipboard button (round 50): a clipboard with its clip and two lines of text
-        CLIPBOARD
+        CLIPBOARD,
+        // the Screenshot button of the Screen tab and Run app (round 62): a phone with a picture's corners on it
+        SCREENSHOT
     }
 
     /** The drawing operations the icons need. Angles are degrees, clockwise from 3 o'clock. */
@@ -270,6 +272,11 @@ final class Icons {
                 p.line(cx - 0.38f * r, cy - 0.12f * r, cx + 0.38f * r, cy - 0.12f * r);
                 p.line(cx - 0.38f * r, cy + 0.26f * r, cx + 0.38f * r, cy + 0.26f * r);
                 p.line(cx - 0.38f * r, cy + 0.6f * r, cx + 0.1f * r, cy + 0.6f * r);
+                break;
+            case SCREENSHOT:
+                p.rrect(cx - 0.62f * r, cy - 0.95f * r, cx + 0.62f * r, cy + 0.95f * r, 0.18f * r);
+                p.poly(pts(cx, cy, r, -0.24f, -0.12f, -0.24f, -0.5f, 0.14f, -0.5f), false, false);
+                p.poly(pts(cx, cy, r, 0.24f, 0.12f, 0.24f, 0.5f, -0.14f, 0.5f), false, false);
                 break;
             case HOUSE:
                 p.poly(pts(cx, cy, r, -0.9f, -0.05f, 0f, -0.82f, 0.9f, -0.05f), false, false);

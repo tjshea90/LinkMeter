@@ -713,6 +713,12 @@ location off.
 - Close app: `AppStream.end` sends `/screen/appclose` and always a Sleep (`PhonePower.sleepAfterApp`), and tells the tab that opened it `closed(done)`. `ScreenTab.sharingOff` (set by `closeSharing`) then keeps
   its video, pictures and state questions off and lets the tablet sleep until Wake / a tap (`openSharing`), another app (`pauseForApp`) or `onShow`.
 
+## The Screenshot button of the Screen tab and Run app (2026-12-22, round 62, NOT RUN ON A DEVICE)
+
+Design, limits and device checks: `docs/SCREENSHOT.md`. `POST /screen/shot[?app=1]` -> `Screen.shot` -> the touch helper's line `s ID DISPLAY jpg|png`
+(`ShellShot`, `IWindowManager.captureDisplay` as the shell user) -> `PhoneShot` saves it in the phone's own Screenshots folder through the media database.
+Decisions and texts: `ShotRules` (tested). Never a LinkMeter display for the phone's own screen; an app that does not allow screenshots is never saved.
+
 ## Run app: PIN, wake, sizing (2026-12-09 fifteenth round, NOT RUN ON A DEVICE)
 
 - PIN: `PhonePin` (phone, SharedPreferences `phonepin`: pin, wrong-try count) is set by `PUT /screen/pinsave` (4 to 16 digits, empty = forget; `GET /screen/pinstate`

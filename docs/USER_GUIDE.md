@@ -214,6 +214,14 @@ always.
   locked phone has nothing to share. Passwords copied from a password manager are not brought over by themselves (use the button).
   Text only. Details: `docs/CLIPBOARD.md`.
 
+### Screenshots of the phone, from the tablet (new in round 62)
+
+- **Screen tab:** press **Screenshot** in the left bar, under the volume keys. **Run app:** swipe in from the right edge and press **Screenshot**.
+- The picture is saved on the PHONE, with the phone's own screenshots: it is in the gallery at once, and in the list when an app (Claude, a
+  message) asks which picture to attach. In Run app it is a picture of the app as you see it on the tablet.
+- The tablet says when it is saved, or why not. An app that does not allow screenshots (a bank) does not allow this one either.
+- Install the newest release on **both** devices. Details: `docs/SCREENSHOT.md`.
+
 ## 3. If something breaks
 
 On the phone, LinkMeter > **Restore everything** puts the network types, the hotspot band and the battery saver back as they were,

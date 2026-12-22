@@ -197,6 +197,9 @@ final class Screen {
                 case "/screen/clip": // round 50: the shared clipboard (GET reads the phone's, POST puts the tablet's text there)
                     clip(c, r, out);
                     break;
+                case "/screen/shot": // round 62: the tablet's Screenshot button (?app=1: the app shown there; else the phone's own screen)
+                    shot(c, r, out, pm);
+                    break;
                 case "/screen/ctl":
                     OPEN.incrementAndGet();
                     StreamGuard.open(r.sock);
@@ -707,6 +710,8 @@ final class Screen {
                             noise.append(line).append(' '); // stray output before the verdict
                         } else if (first[0] != null && PhoneClip.fromHelper(line)) {
                             // round 50: the shared clipboard's own lines (never counted, never logged: they can hold the copied text)
+                        } else if (first[0] != null && PhoneShot.fromHelper(line)) {
+                            // round 62: a screenshot's answer (PhoneShot.ask waits for it)
                         } else if (first[0] != null && line.startsWith("ERR")) {
                             // a touch or key Android refused or that failed (round 35): counted for the Probe, it used to vanish here
                             injectFailures++;
@@ -852,6 +857,117 @@ final class Screen {
             } finally {
                 ctlClose();
             }
+        }
+    }
+
+    /** Round 62: one screenshot at a time (a second press while one is being saved is told so). */
+    private static final java.util.concurrent.atomic.AtomicBoolean SHOT_BUSY = new java.util.concurrent.atomic.AtomicBoolean();
+    /** The helper waits at most 4 s for Android's picture and 1.5 s for a mirror, then writes the file. */
+    private static final long SHOT_WAIT_MS = 12000;
+
+    /**
+     * Round 62, the tablet's Screenshot button (docs/SCREENSHOT.md): a full-size picture of what the tablet shows, saved on the phone where
+     * the phone keeps its own screenshots. ?app=1: the app on a display of its own (Run app); else the phone's own screen (the Screen tab,
+     * and an app of Run app that stays there). The touch helper takes it (ShellShot); for the phone's own screen, screencap is the second way.
+     */
+    private static void shot(Context c, Http.Req r, OutputStream out, PowerManager pm) throws IOException {
+        final boolean app = "1".equals(r.q("app"));
+        final int display = app ? APP_DISPLAY.get() : 0;
+        if (app && display == 0) {
+            Http.err(out, 409, "no app is shown on the tablet right now."); // never the phone's own screen in its place
+            return;
+        }
+        if (!app && !pm.isInteractive()) {
+            Http.err(out, 409, "the phone's screen is off. Press Wake first.");
+            return;
+        }
+        if (!SHOT_BUSY.compareAndSet(false, true)) {
+            Http.err(out, 409, "the phone is still saving the last one.");
+            return;
+        }
+        final long t0 = SystemClock.elapsedRealtime();
+        try {
+            ShotRules.Place place = PhoneShot.place(c);
+            String name = ShotRules.fileName(new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(new java.util.Date()),
+                    app ? appName(c, APP_SHOWN.get()) : "", place.ext);
+            StringBuilder how = new StringBuilder(); // how it was taken, for the Probe
+            String note;
+            try {
+                note = takeShot(c, app, display, place, name, how);
+            } catch (IOException e) {
+                PhoneShot.note((app ? "app" : "screen") + ": NOT saved: " + e.getMessage() + " " + how);
+                Http.err(out, 409, String.valueOf(e.getMessage()));
+                return;
+            }
+            PhoneShot.note((app ? "app" : "screen") + ": saved in " + place.folder + " as " + place.ext + ", " + how + ", "
+                    + (SystemClock.elapsedRealtime() - t0) + " ms");
+            ok(out, "Screenshot saved in the phone's gallery." + note);
+        } finally {
+            SHOT_BUSY.set(false);
+        }
+    }
+
+    /** Takes the picture and saves it; returns what to add to "saved" ("" = nothing). An IOException says why nothing was saved. */
+    private static String takeShot(Context c, boolean app, int display, ShotRules.Place place, String name, StringBuilder how) throws IOException {
+        String why;
+        if (ctlOpen(c)) { // running already while the tablet shows the phone; else started for this one picture
+            ShotRules.Answer a = null;
+            try {
+                a = PhoneShot.ask(Screen::helperLine, display, place.ext, SHOT_WAIT_MS);
+                why = a.why;
+            } catch (IOException e) {
+                why = String.valueOf(e.getMessage());
+            } finally {
+                ctlClose();
+            }
+            if (a != null && a.blocked) {
+                throw new IOException(ShotRules.BLOCKED_TEXT);
+            }
+            if (a != null && a.ok) {
+                final ShotRules.Answer pic = a;
+                how.append(a.w).append('x').append(a.h).append(" by ").append(a.how).append(", ").append(a.black).append("% black");
+                PhoneShot.save(c, place, name, o -> PhoneShot.copy(pic, place.ext, o));
+                return ShotRules.note("window".equals(a.how), a.secure, a.black);
+            }
+        } else {
+            why = "the phone's helper did not start: " + injectorErr;
+        }
+        if (app) {
+            throw new IOException("the phone could not take it: " + why);
+        }
+        // the phone's own screen: the way the Screen tab's pictures are taken
+        how.append("by screencap (the helper: ").append(why).append(")");
+        synchronized (FRAME_LOCK) {
+            try {
+                final Bitmap bm;
+                try {
+                    bm = rawCapture();
+                } catch (IOException | RuntimeException e) {
+                    throw new IOException("the phone could not take it: " + why + "; " + e.getMessage());
+                }
+                int black = ShotRules.blackPercent(ShellShot.samples(bm));
+                if (ShotRules.blocked(false, false, black)) {
+                    throw new IOException(ShotRules.BLOCKED_TEXT);
+                }
+                PhoneShot.save(c, place, name, o -> {
+                    if (!bm.compress("png".equals(place.ext) ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG, 95, o)) {
+                        throw new IOException("the phone could not write the picture");
+                    }
+                });
+                return ShotRules.note(false, false, black);
+            } finally {
+                frameDone();
+            }
+        }
+    }
+
+    /** The name an app shows under its icon, for the file's name; "" when the phone does not say. */
+    private static String appName(Context c, String pkg) {
+        try {
+            android.content.pm.PackageManager pm = c.getPackageManager();
+            return pkg == null || pkg.isEmpty() ? "" : String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)));
+        } catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException e) {
+            return "";
         }
     }
 
@@ -1899,6 +2015,7 @@ final class Screen {
                 + "\nRun app settings: " + (AppSession.status().isEmpty() ? "nothing changed since LinkMeter started" : AppSession.status())
                 + (AppSession.holding(c).isEmpty() ? "" : " (still held: " + AppSession.holding(c) + ")")
                 + "\nScreen tab 60 Hz: " + MirrorRate.status() // round 43
+                + "\nLast screenshot from the tablet: " + (PhoneShot.last().isEmpty() ? "none since LinkMeter started" : PhoneShot.last()) // round 62
                 + "\nLast videos (oldest first):\n" + RING.report(); // round 44 (Mica F12)
         BitrateGovernor g = lastGov;
         if (g == null) {
@@ -2425,22 +2542,29 @@ final class Screen {
         return e;
     }
 
-    /** The screen as raw pixels straight from screencap: no PNG, no file, no decode. */
-    private static Bitmap rawCapture() throws IOException {
-        final Process p = Priv.spawn("exec screencap 2>/dev/null");
-        // round 58 (C2): a screencap that stalls is ended, so its read fails instead of holding FRAME_LOCK (and every picture request behind it)
-        java.util.concurrent.ScheduledFuture<?> dog = null;
+    /**
+     * Ends this process if it is still running after {@link #RAW_CAPTURE_MS}, so whoever reads it is never held for good. Cancel the answer
+     * when the read is over; null when there is no watchdog thread to be had.
+     */
+    static java.util.concurrent.ScheduledFuture<?> endLate(final Process p) {
         try {
-            dog = CAPTURE_DOG.schedule(() -> {
+            return CAPTURE_DOG.schedule(() -> {
                 try {
                     p.destroy();
                 } catch (RuntimeException ignored) {
                     // Shizuku went away: the read fails anyway
                 }
             }, RAW_CAPTURE_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
-        } catch (RuntimeException ignored) {
-            // no watchdog thread to be had: as before
+        } catch (RuntimeException e) {
+            return null;
         }
+    }
+
+    /** The screen as raw pixels straight from screencap: no PNG, no file, no decode. */
+    private static Bitmap rawCapture() throws IOException {
+        final Process p = Priv.spawn("exec screencap 2>/dev/null");
+        // round 58 (C2): a screencap that stalls is ended, so its read fails instead of holding FRAME_LOCK (and every picture request behind it)
+        java.util.concurrent.ScheduledFuture<?> dog = endLate(p);
         try {
             DataInputStream din = new DataInputStream(p.getInputStream());
             byte[] h = new byte[16];

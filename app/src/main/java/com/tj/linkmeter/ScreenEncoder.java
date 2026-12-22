@@ -322,10 +322,15 @@ final class ScreenEncoder {
 
     /** {width, height, rotation} of the phone's own display, or null when this phone does not say. */
     private static int[] displayShape() {
+        return displayShape(0);
+    }
+
+    /** The same for any display by its number (round 62: ShellShot asks for an app's own display). */
+    static int[] displayShape(int display) {
         try {
             Class<?> g = Class.forName("android.hardware.display.DisplayManagerGlobal");
             Object inst = g.getMethod("getInstance").invoke(null);
-            Object info = g.getMethod("getDisplayInfo", int.class).invoke(inst, 0);
+            Object info = g.getMethod("getDisplayInfo", int.class).invoke(inst, display);
             if (info == null) {
                 return null;
             }

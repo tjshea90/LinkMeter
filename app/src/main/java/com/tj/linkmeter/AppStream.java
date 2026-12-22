@@ -479,6 +479,11 @@ final class AppStream {
             hidePanel();
             ClipShare.menu(act, c);
         }));
+        // round 62 (docs/SCREENSHOT.md): a screenshot of this app, saved on the phone; an app on the phone's own screen: of that screen
+        bar.addView(new BarButton(c, Icons.Kind.SCREENSHOT, "Screenshot", v -> {
+            ShotButton.press(act, (BarButton) v, !real);
+            pokePanel();
+        }));
         // round 40 (Gemini G1): the button shows whether the app's sound plays (a speaker with waves, lit) or not (crossed out)
         soundBtn = new BarButton(c, soundMuted ? Icons.Kind.SOUND_OFF : Icons.Kind.SOUND_ON, soundMuted ? "Sound off" : "Sound on", v -> {
             soundMuted = !soundMuted;

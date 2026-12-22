@@ -291,6 +291,8 @@ final class ScreenTab extends Tab {
         leftCol.addView(new BarButton(act, Icons.Kind.BACK, "Back", v -> sendKey(4)));
         leftCol.addView(new BarButton(act, Icons.Kind.VOL_UP, "", v -> sendKey(24)).describe("Volume up"));
         leftCol.addView(new BarButton(act, Icons.Kind.VOL_DOWN, "", v -> sendKey(25)).describe("Volume down"));
+        // round 62: a screenshot of the phone, saved on the phone (on the side of the phone's own keys, as on a phone)
+        leftCol.addView(new BarButton(act, Icons.Kind.SCREENSHOT, "Screenshot", v -> ShotButton.press(act, (BarButton) v, false)));
         hud = Ui.text(act, "", 9, Ui.DIM, false);
         hud.setGravity(Gravity.CENTER);
         FrameLayout leftBar = new FrameLayout(act);
