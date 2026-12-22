@@ -134,9 +134,6 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
-        <receiver
-            android:name=".BootReceiver$Fresh"
-            android:exported="false" />
 
         <!-- Tablet: the door the Launcher app on the same tablet uses to ask for "pocket return" (docs/LAUNCHER_BRIDGE.md). Exported, but every call first
              proves that the caller's uid owns com.tj.launcher AND that package carries the Launcher's pinned certificate (LauncherIdentity); only call() is served. -->

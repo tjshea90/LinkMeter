@@ -96,7 +96,6 @@ public class MainActivity extends Activity {
         FloatingPhone.lookAtAccess(this); // Accessibility is off by default: a service that is not on leaves nothing to switch off (A11yOffRules)
         render();
         fastFromTile(getIntent());
-        SpeedUp.later(this, null); // round 66: only a first install still needs it here; nothing when the app is compiled
     }
 
     @Override
