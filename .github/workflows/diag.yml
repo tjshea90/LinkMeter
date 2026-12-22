@@ -1,18 +1,34 @@
 name: diag-fast-relay
-# Diagnosis only (never merged): the relay on a real Android emulator (its own Selector), code from the work branch.
+# Diagnosis only (never merged): the relay on real Android emulators (their own Selector), code from the work branch.
 on:
   push:
     branches: ['claude/fast-relay-cpu-diag']
 permissions:
   contents: read
 jobs:
+  sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Android 17's selector against Android 16's
+        run: |
+          base=https://android.googlesource.com/platform/libcore/+
+          git ls-remote https://android.googlesource.com/platform/libcore 'refs/heads/android17*' 'refs/heads/android16*' | awk '{print $2}' | head -20
+          for f in PollSelectorImpl AbstractPollSelectorImpl PollArrayWrapper AbstractPollArrayWrapper DefaultSelectorProvider SocketChannelImpl DatagramChannelImpl SelectorImpl; do
+            for ref in android17-release android17-qpr1-release android16-release; do
+              code=$(curl -sS -o /tmp/x -w '%{http_code}' "$base/refs/heads/$ref/ojluni/src/main/java/sun/nio/ch/$f.java?format=TEXT")
+              [ "$code" = 200 ] && base64 -d /tmp/x > "/tmp/$ref-$f.java"
+              echo "# $ref $f $code"
+            done
+            [ -f /tmp/android17-release-$f.java ] && { diff /tmp/android16-release-$f.java /tmp/android17-release-$f.java > /tmp/d && echo "17 = 16: $f" || { echo "17 differs: $f"; head -80 /tmp/d; }; } || true
+          done
   emu:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 22
     strategy:
       fail-fast: false
       matrix:
-        api: [36, 29]
+        api: ['37', '36', '29']
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,38 +38,55 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Dex
+      - name: Dex, v0.2.343's relay and the work branch's
         run: |
           FM=app/src/main/java/com/tj/linkmeter
-          mkdir -p out/old
-          for f in Ip4 FastProto FastRelayCore WakeTail ErrorBudget PowerReport; do mkdir -p src; git show v0.2.343:$FM/$f.java > src/$f.java; done
-          javac -proc:none -encoding UTF-8 --release 11 -d out/old src/*.java tools/test/FastQuietTest.java
           D8=$(ls "$ANDROID_HOME"/build-tools/*/d8 | sort -V | tail -1)
-          "$D8" --min-api 29 --lib "$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)" --output old.jar $(find out/old -name '*.class')
-          ls -la old.jar
-      - name: Emulator
+          LIB=$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)
+          mkdir -p src cls/old cls/new
+          for f in Ip4 FastProto FastRelayCore WakeTail ErrorBudget PowerReport; do git show v0.2.343:$FM/$f.java > src/$f.java; done
+          javac -proc:none -encoding UTF-8 --release 11 -d cls/old src/*.java tools/test/FastQuietTest.java
+          EXTRA=$(ls $FM/SelectorRest.java 2>/dev/null || true)
+          javac -proc:none -encoding UTF-8 --release 11 -d cls/new $FM/{Ip4,FastProto,FastRelayCore,WakeTail,ErrorBudget,PowerReport}.java $EXTRA tools/test/FastQuietTest.java
+          for w in old new; do "$D8" --min-api 29 --lib "$LIB" --output $w.jar $(find cls/$w -name '*.class'); done
+          ls -la *.jar; git log --oneline -1
+      - name: System image
+        timeout-minutes: 8
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
           SM=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)
-          AM=$(dirname "$SM")/avdmanager
-          IMG="system-images;android-${{ matrix.api }};google_apis;x86_64"
-          yes | "$SM" --licenses > /dev/null 2>&1 || true
-          "$SM" --install emulator platform-tools "$IMG" > sm.log 2>&1 || tail -20 sm.log
-          echo no | "$AM" create avd -n t -k "$IMG" --force > /dev/null
+          "$SM" --list 2>/dev/null | grep -E 'system-images;android-37' | awk '{print $1}' | sort -u | head -20
+          IMG=$("$SM" --list 2>/dev/null | awk '{print $1}' | grep -E '^system-images;android-${{ matrix.api }}(\.[0-9]+)?;(google_apis|default);x86_64$' | sort -V | tail -1)
+          echo "image: $IMG"; echo "IMG=$IMG" >> "$GITHUB_ENV"
+          (yes || true) | timeout 400 "$SM" --install emulator platform-tools "$IMG" > sm.log 2>&1; tail -3 sm.log
+          echo no | "$(dirname "$SM")/avdmanager" create avd -n t -k "$IMG" --force | tail -1
+          df -h / | tail -1
+      - name: Boot
+        timeout-minutes: 7
+        run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 -cores 3 > emu.log 2>&1 &
-          adb wait-for-device
-          for i in $(seq 1 90); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 4; done
-          adb shell getprop ro.build.fingerprint; adb shell uname -r
-          adb root; sleep 3; adb wait-for-device
-          sleep 15
+          nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -memory 3072 -cores 3 > emu.log 2>&1 < /dev/null &
+          for i in $(seq 1 90); do
+            [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            [ $((i % 20)) = 0 ] && tail -3 emu.log
+            sleep 4
+          done
+          adb shell getprop ro.build.version.release_or_codename; adb shell getprop ro.build.version.sdk; adb shell uname -r
+          adb root || true; sleep 4; adb wait-for-device; sleep 10
+      - name: Emulator's own words
+        if: failure()
+        run: tail -40 emu.log
       - name: v0.2.343's relay, every scene
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          adb push old.jar /data/local/tmp/old.jar
-          timeout 240 adb shell CLASSPATH=/data/local/tmp/old.jar app_process /system/bin com.tj.linkmeter.FastQuietTest 3000 || true
-      - name: What the thread does while it spins
+          adb push old.jar new.jar /data/local/tmp/
+          timeout 200 adb shell CLASSPATH=/data/local/tmp/old.jar app_process /system/bin com.tj.linkmeter.FastQuietTest 3000 || true
+      - name: The work branch's relay, every scene
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          timeout 200 adb shell CLASSPATH=/data/local/tmp/new.jar app_process /system/bin com.tj.linkmeter.FastQuietTest 3000 || true
+      - name: What v0.2.343's thread does while it spins
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           (timeout 60 adb shell CLASSPATH=/data/local/tmp/old.jar app_process /system/bin com.tj.linkmeter.FastQuietTest 1500 hold || true) &
@@ -61,7 +94,6 @@ jobs:
           PID=$(adb shell "ps -A -o PID,ARGS | grep FastQuietTest | grep -v grep | head -1" | awk '{print $1}')
           TID=$(adb shell "for t in /proc/$PID/task/*; do read c < \$t/comm; [ \"\$c\" = fast-relay ] && basename \$t; done" | tr -d '\r')
           echo "pid $PID tid $TID"
-          adb shell "which strace simpleperf"
           adb shell "timeout 2 strace -c -p $TID" || true
           adb shell "timeout 1 strace -p $TID 2>&1 | head -12" || true
           wait
