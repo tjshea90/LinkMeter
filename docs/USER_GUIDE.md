@@ -75,7 +75,8 @@ always.
   **Wake** or tap the black picture to see the phone again, or open the tab again later. If the phone does not answer, a message
   says that its screen did not turn off. The hotspot, Fast Wi-Fi, texts and calls go on with the phone's screen off, as after the
   Sleep button. (Home, Recents and Last app go to another app instead: the phone stays awake for it.) An app you leave open and do not
-  touch stays visible; it no longer goes black after a while.
+  touch stays visible; it no longer goes black after a while. When the picture cannot be brought back ("Tap here to try again")
+  the tablet's screen times out as usual.
 - **Texts:** off until you switch them on at the phone (card "Texts"). The list opens at once and keeps itself up to date (a new text
   appears within a second or two, no need to open the conversation). Under each name the list shows the last message, also for a group
   text or a picture message (a picture alone reads "Attachment"; when the phone's list has no words for one, the tablet asks for that
