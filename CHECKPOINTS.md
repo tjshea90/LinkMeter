@@ -517,3 +517,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-22T08:19:05Z Fast Wi-Fi no longer keeps a processor core busy: the phone's relay, the tablet's engine and the Activity Log really sleep while a connection's far end is gone (Android kept waking them for nothing); the power use report says how often the relay woke for nothing
 - 2026-12-22T08:26:01Z docs: round 65 closed, v0.2.345 released
 - 2026-12-22T18:05:57Z WORK IN PROGRESS (not finished, not built): round 68: Android 17's held-back code texts (READ_OTP_SMS through Shizuku): rules, glue, test written; next: type-check, all tests, docs, review
+- 2026-12-22T18:10:17Z WORK IN PROGRESS (not finished, not built): round 68: docs written (SAFETY, USER_GUIDE, APP_REFERENCE); type-check against Android 14 and 17 exit 0, all offline tests exit 0, 13 mutations caught; next: ONE fresh reviewer on the diff since v0.2.350

@@ -76,7 +76,7 @@ copy and the tripwire must fail every time.
 | The Bluetooth permission for LinkMeter ("Nearby devices") | Android's permissions | yes | Settings > Apps > LinkMeter > Permissions > Nearby devices. It is given by the tablet's Set up through Shizuku, by the phone's own Allow Bluetooth or Allow everything, or by your tap. Restore everything leaves it alone |
 | Bluetooth switched on by Set up or by the phone's Switch Bluetooth on (only if it was off) | the phone's normal Bluetooth switch | yes | the phone's quick settings (the link then waits until Bluetooth is on again) |
 | The phone's own Bluetooth address, read once through Shizuku | LinkMeter's storage on the phone and on the paired tablet | yes | clearing LinkMeter's data; the phone tells it only to a paired tablet |
-| Permissions LinkMeter gives itself through Shizuku: "Prepare phone" and the phone's Allow everything (no battery limit for LinkMeter, the "active" standby bucket, all-files access, the phone and notification permissions) and the texts grants (the app setting that lets a hand-installed app use the texts permissions, then reading texts, sending texts and reading contact names) | Android's permissions and app settings | yes | Settings > Apps > LinkMeter (Permissions, Battery, All files access); Restore everything leaves them alone. The texts grants are given only while texts are switched on (the phone's Texts switch, Allow texts access, or the tablet's Texts tab asking the phone) |
+| Permissions LinkMeter gives itself through Shizuku: "Prepare phone" and the phone's Allow everything (no battery limit for LinkMeter, the "active" standby bucket, all-files access, the phone and notification permissions) and the texts grants (the app setting that lets a hand-installed app use the texts permissions, then reading texts, sending texts and reading contact names, and on Android 17 reading code texts at once instead of after three hours: section 10) | Android's permissions and app settings | yes | Settings > Apps > LinkMeter (Permissions, Battery, All files access); Restore everything leaves them alone. The texts grants are given only while texts are switched on (the phone's Texts switch, Allow texts access, the tablet's Texts tab asking the phone, or, for the Android 17 one alone, the tablet opening Texts) |
 
 ## 4. The safety net (works with no tablet and no internet)
 
@@ -218,6 +218,12 @@ answers nothing about texts, and the tablet wipes what it had saved. Only the pa
   is offered as a button; a number counts only when words such as code, verification or OTP are next to it (never a phone number, a
   time, an amount or a long number). The code goes on the clipboard, marked sensitive where Android knows that mark. LinkMeter never types
   it into anything and never sends it anywhere.
+- **Code texts on Android 17 (round 68).** Android 17 keeps some code texts (the last line is like `@example.com #123456`, or the text ends
+  with an app's 11-character code) from every app but the messaging app for three hours. Because the user asked for them on the tablet,
+  LinkMeter has Shizuku switch that protection off for LinkMeter alone (the app setting `READ_OTP_SMS`), only while Texts are switched on
+  and only on Android 17 and newer. No other app gains anything. LinkMeter could already read every other code text. The setting stays
+  until LinkMeter is uninstalled or Android's "Reset app preferences" is used (the next use of Texts on the tablet sets it again); with
+  LinkMeter's Texts switch off LinkMeter reads no texts at all.
 - **What is NOT encrypted, plainly.** An ordinary text (SMS or MMS) is not end-to-end encrypted by any app: the phone company can read it.
   The link between the phone and the tablet is protected by the phone's own hotspot password and by the pairing secret, and that secret
   is sent in clear in every request (decision 9 in `HANDOFF.md`, open on purpose): whoever is on the phone's hotspot and listens can
