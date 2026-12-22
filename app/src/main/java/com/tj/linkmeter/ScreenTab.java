@@ -580,7 +580,9 @@ final class ScreenTab extends Tab {
             offSince = now;
         }
         resting = ScreenPace.resting(phoneOn, now, offSince, lastActivity);
-        boolean want = ScreenPace.holdAwake(shown, prefs != null && prefs.tabletAwake(), resting || sharingOff);
+        // round 64: nothing while a Run app window covers the tab. That window keeps the screen on by itself while it plays and lets
+        // go when it pauses; this tab's own hold, taken again on the way back from Home or a screen off, kept a paused one lit for good
+        boolean want = ScreenPace.holdAwake(shown && !appShown, prefs != null && prefs.tabletAwake(), resting || sharingOff);
         if (force || want != heldAwake) {
             heldAwake = want;
             act.setHoldAwake(want);
@@ -611,7 +613,9 @@ final class ScreenTab extends Tab {
         offSince = 0;
         pollGen++;
         applyAwake();
-        connectCtl();
+        if (!appShown) {
+            connectCtl(); // under a Run app window (back from Home, the screen on again) that window has its own touch line
+        }
         act.ui.removeCallbacks(statePoll);
         act.ui.post(statePoll);
         act.ui.removeCallbacks(stillTick);
@@ -718,6 +722,7 @@ final class ScreenTab extends Tab {
         if (c != null) {
             c.close();
         }
+        applyAwake(); // round 64: the hold-awake is the Run app window's business now
     }
 
     private void resumeAfterApp(boolean done) {
@@ -728,6 +733,7 @@ final class ScreenTab extends Tab {
             pollGen++; // R9: an answer still on its way from before the app belongs to the old chain
             act.ui.removeCallbacks(statePoll);
             act.ui.post(statePoll); // R9: the questions go on (the Run app may have put the phone to sleep meanwhile)
+            applyAwake();
             applyMode();
         }
     }

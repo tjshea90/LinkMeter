@@ -503,3 +503,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-22T04:42:53Z docs: round 63 closed, v0.2.339 released
 - 2026-12-22T06:04:52Z WORK IN PROGRESS (not finished, not built): round 64 plan written in HANDOFF; no code changed yet
 - 2026-12-22T06:13:35Z WORK IN PROGRESS (not finished, not built): round 64 items 1+2 (Activity Log cursor + viewer incremental read) built, tests+gradle pass; next: ScreenTab hold-awake, AppStream dead ends
+- 2026-12-22T06:15:34Z WORK IN PROGRESS (not finished, not built): round 64 items 3+4 (tablet hold-awake under Run app, Run app given-up screens) + HoldAwakePreviewTest passing; next: show the test fails on old code, then full tests, reviewer, release

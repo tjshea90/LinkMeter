@@ -845,6 +845,7 @@ final class AppStream {
                         act.ui.post(() -> {
                             if (g == gen) {
                                 gotFrame = true;
+                                keepScreenOn(true); // round 64: a picture again (also one that restarted by itself after a "try again" screen)
                                 CtlChannel hc = ctl;
                                 if (hc != null && !hc.isDead()) {
                                     for (String l : held.drain(android.os.SystemClock.elapsedRealtime())) {
@@ -883,9 +884,11 @@ final class AppStream {
                                 if (++damagedCount > 6) {
                                     stopVideo();
                                     say("The picture keeps arriving damaged (" + why + ").\n\nTap here to try again.");
+                                    keepScreenOn(false); // round 64: nothing retries by itself, so the tablet may time out
                                     msg.setOnClickListener(v -> {
                                         msg.setOnClickListener(null);
                                         damagedCount = 0;
+                                        keepScreenOn(true);
                                         startVideo();
                                     });
                                     return;
@@ -932,10 +935,14 @@ final class AppStream {
                 : retry.ended(gotFrame, android.os.SystemClock.elapsedRealtime(), (int) (Math.random() * 1000));
         if (wait < 0) {
             say(why + (engine.isEmpty() ? "" : "\n(video engine: " + engine + ")") + "\n\nTap here to try again.");
+            // round 64: given up, so nothing retries by itself: the tablet may time out as usual. Its screen going off then pauses
+            // this window half a minute later (screenWatch), which also stops the sound and the touch line and lets the phone sleep
+            keepScreenOn(false);
             msg.setOnClickListener(v -> {
                 msg.setOnClickListener(null);
                 failures = 0;
                 retry.reset();
+                keepScreenOn(true);
                 startVideo();
             });
             return;
@@ -1957,7 +1964,7 @@ final class AppStream {
     /** Round 50: this window has the focus now (the tablet may read its own clipboard only then). */
     private boolean winFocus;
 
-    /** Round 57 review R1: the window keeps the tablet's screen on while the app plays, not while it is paused. */
+    /** Round 57 review R1: the window keeps the tablet's screen on while the app plays, not while it is paused or has given up. */
     private void keepScreenOn(boolean on) {
         Dialog d = dlg;
         Window w = d == null ? null : d.getWindow();
