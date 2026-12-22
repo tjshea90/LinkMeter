@@ -149,6 +149,12 @@ final class PowerReport {
         return (bytes >> 10) + " KB";
     }
 
+    /** How often Fast Wi-Fi's relay woke, and how often for nothing: a relay that spins shows here (round 65). t: {all, idle, set aside}. */
+    static String relayTurns(long[] t) {
+        return String.format(Locale.US, "The relay woke %,d times, %,d of them for nothing, and set aside %,d unused connection ends.",
+                t[0], t[1], t[2]);
+    }
+
     private static String percent(long cpuMs, long ofMs) {
         return String.format(Locale.US, "%.1f", ofMs <= 0 ? 0 : 100.0 * cpuMs / ofMs);
     }

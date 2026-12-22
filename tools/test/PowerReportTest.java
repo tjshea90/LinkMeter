@@ -57,6 +57,9 @@ public final class PowerReportTest {
         check(PowerReport.size(12 * 1024).equals("12 KB") && PowerReport.size(34L << 20).equals("34 MB")
                 && PowerReport.size(1288490189L).equals("1.2 GB"), "sizes");
 
+        check(PowerReport.relayTurns(new long[] {1204332, 14, 3}).equals("The relay woke 1,204,332 times, 14 of them for nothing, and set aside 3 unused"
+                + " connection ends."), PowerReport.relayTurns(new long[] {1204332, 14, 3}));
+
         PowerReport.In in = new PowerReport.In();
         in.upMs = 100000;
         in.cpuMs = 1500;

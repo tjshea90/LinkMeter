@@ -41,7 +41,7 @@ final class PowerNow {
             in.fast = "Fast Wi-Fi: the relay is not running.";
         } else {
             in.fast = "Fast Wi-Fi: carried " + PowerReport.size(FastRelay.carried()) + " since its relay started; has kept this phone's processor"
-                    + " awake " + PowerReport.span(FastRelay.awakeMs()) + " since LinkMeter started.";
+                    + " awake " + PowerReport.span(FastRelay.awakeMs()) + " since LinkMeter started. " + PowerReport.relayTurns(FastRelay.turns());
         }
 
         if (!Cfg.activityLogOn(c)) {

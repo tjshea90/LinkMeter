@@ -106,6 +106,12 @@ final class FastRelay {
         return core == null ? 0 : core.bytesUp + core.bytesDown;
     }
 
+    /** The running relay's turns, for the same report: {all, those with nothing to do, sockets set aside} (see {@link SelectorRest}). */
+    static synchronized long[] turns() {
+        SelectorRest r = core == null ? null : core.rest;
+        return r == null ? new long[3] : new long[] {r.turns, r.idleTurns, r.takenOut};
+    }
+
     private static void slept() {
         if (awakeSince != 0) {
             awakeTotal += SystemClock.elapsedRealtime() - awakeSince;

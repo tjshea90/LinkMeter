@@ -323,6 +323,14 @@ java -cp "$out" com.tj.linkmeter.TranslationTest || fail=1
 echo "== Fast Wi-Fi packets and relay protocol (Ip4: IPv4/TCP/UDP/ICMP read and written with checksums checked by a plain reference sum, a real Linux SYN's options; FastProto: the key from the pairing secret, the relay's hello, UDP headers, the relay never reaches a private address, the VPN's 46 routes cover exactly the public addresses, never the mobile data interface)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/Ip4.java $FM/FastProto.java tools/test/FastCodecTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.FastCodecTest || fail=1
+echo "== Fast Wi-Fi's relay asleep (SelectorRest, round 65: Android's selector wakes for ever for a dead socket nobody waits for; with real sockets and Android's way of waiting the relay uses no processor time in any of nine everyday states of a connection, and each still ends the way it should with every byte)"
+. tools/lib-androidpoll.sh
+javac -proc:none -encoding UTF-8 -d "$out" $FM/Ip4.java $FM/FastProto.java $FM/FastRelayCore.java $FM/SelectorRest.java $FM/WakeTail.java $FM/ErrorBudget.java $FM/PowerReport.java tools/test/FastQuietTest.java || fail=1
+if android_poll "$out/androidpoll"; then
+  java $ANDROID_POLL -cp "$out" com.tj.linkmeter.FastQuietTest 700 || fail=1
+else
+  fail=1
+fi
 echo "== Fast Wi-Fi card and checks (FastRules: never 'on' unless the VPN is up, the one thing to do first, nothing claimed about a phone that was not heard, what a check of the phone's relay means, the speed words; every combination)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/Ip4.java $FM/FastProto.java $FM/FastRules.java tools/test/FastRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.FastRulesTest || fail=1

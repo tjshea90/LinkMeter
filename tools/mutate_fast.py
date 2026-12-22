@@ -91,6 +91,10 @@ E2E = [
   "        if (verdict != FastProto.OK && false) {\n            denied++;\n            fail(p, FastProto.DENIED);\n            return;\n        }"),
  ("relay: the tablet's half-close not passed on", RC, "                p.s.shutdownOutput(); // the tablet's app closed its side", "                // p.s.shutdownOutput();"),
  ("relay: a DNS answer keeps the resolver's number", RC, "                    Ip4.w16(reply, 0, id); // the answer carries", "                    // the answer carries"),
+ # round 65: dead sockets nobody waits for (they only show with Android's way of waiting, which the run below switches on)
+ ("quiet: the relay keeps dead sockets in its selector", RC, "                rest.turn(selector, did);\n", ""),
+ ("quiet: the engine keeps dead sockets in its selector", TS, "                rest.turn(selector, did);\n", ""),
+ ("quiet: a socket set aside is never put back", J + "SelectorRest.java", "            return c.register(s, ops, who);", "            return ops > 99 ? c.register(s, ops, who) : k;"),
  # the audit of 2026-11-26: servers the phone reached lately are answered to the app at once
  ("early: every server answered at once, unknown ones too", TS, "if (early && known.known(p.dst, p.dport, c.lastSeen)) {", "if (early) {"),
  ("early: a server that failed is not forgotten", TS, "            refused++;\n            known.forget(c.dst, c.dport);\n            abort(c, true);\n            return;\n        }\n        c.awaitAnswer = false;",
@@ -157,6 +161,10 @@ if want_e2e:
     if os.geteuid() != 0 or not os.path.exists("/dev/net/tun"):
         print("e2e breakages SKIPPED: they need root and /dev/net/tun")
     else:
+        poll = tempfile.mkdtemp(prefix="mutate-fast-poll-")
+        subprocess.run(["javac", "-proc:none", "-nowarn", "-encoding", "UTF-8", "--patch-module", "java.base=" + ROOT + "/tools/test/androidpoll", "-d", poll,
+                        ROOT + "/tools/test/androidpoll/sun/nio/ch/AndroidPollProvider.java"], capture_output=True, check=True)
+        android = ["--patch-module", "java.base=" + poll, "-Djava.nio.channels.spi.SelectorProvider=sun.nio.ch.AndroidPollProvider"]
         for name, f, old, new in E2E:
             if only and not any(o in name for o in only):
                 continue
@@ -167,7 +175,7 @@ if want_e2e:
                     say("DOES NOT COMPILE", name, r.stderr.strip().splitlines()[0] if r.stderr.strip() else "")
                     continue
                 try:
-                    rc = subprocess.run(["java", "-cp", out, "com.tj.linkmeter.FastE2E"], cwd=ROOT, capture_output=True, text=True,
+                    rc = subprocess.run(["java"] + android + ["-cp", out, "com.tj.linkmeter.FastE2E"], cwd=ROOT, capture_output=True, text=True,
                                         timeout=150).returncode
                     bad = rc != 0
                     by = "by FastE2E" if bad else "(every check passed)"
@@ -178,6 +186,8 @@ if want_e2e:
                 say("caught" if bad else "MISSED", name, by)
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
+
+        shutil.rmtree(poll, ignore_errors=True)
 
 print("%d caught, %d missed" % (caught, missed))
 sys.exit(0 if missed == 0 else 1)
