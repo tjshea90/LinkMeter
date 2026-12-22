@@ -83,7 +83,8 @@ sandbox; the 2.4 GHz air (30 to 50 Mbit/s) is the limit, not the code (`docs/FAS
 **What Android's Battery saver does that LinkMeter cannot undo.** Samsung's own power saving modes cap the CPU (about 70 % / 50 %) and can
 limit background network of apps that are not exempt. The exemptions are done (allow-list, standby bucket, foreground service, partial
 wake lock while relaying). The CPU cap itself is Samsung's and only goes with the mode; the relay needs a few percent of one core at
-2.4 GHz speeds, so the cap does not limit it.
+2.4 GHz speeds, so the cap does not limit it. (Round 65: true only while no connection was half dead; one such connection kept the relay at a
+whole core. Found on the phone, fixed: `docs/FAST_WIFI.md`, "The relay that never slept".)
 
 ## 4. The screen (ask 5)
 

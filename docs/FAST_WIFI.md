@@ -221,6 +221,45 @@ the guards `c.hello == null` in `TunStack.data` and the hello branch of `event` 
 - QUIC refused by default, IPv4 only, the route list, the authentication of the relay: unchanged and sound.
 - DNS goes to the phone's resolver per question (`getActiveNetwork` + `rawQuery`): small, cached by Android on both sides.
 
+## The relay that never slept (round 65, 2026-12-22)
+
+**What the user saw:** LinkMeter's power use on the phone (Android 17): 41 min 33 s running, 30 min 16 s of processor time, 29 min 00 s of it in the thread `fast-relay`; 1.4 GB carried.
+**The cause, in one sentence:** Android's `Selector` reports a dead socket for ever even when nothing is asked of it, so ONE connection whose far end had gone kept the relay's
+thread running round and round with nothing to do, up to two hours (the tablet's engine keeps a silent connection that long).
+
+- Android always uses Java's old poll(2) selector (`DefaultSelectorProvider`, on purpose: its own comment says why). There a key with `interestOps(0)` stays in the list given to the
+  kernel (`AbstractPollSelectorImpl.putEventOps`), and poll(2) reports POLLHUP / POLLERR whether asked or not. `SocketChannelImpl.translateReadyOps` then finds nothing the key wants, so
+  `select()` returns 0 at once, again and again. The sources of Android 10, 16 and 17 are the same here (compared file by file). Java on a computer (11 and newer) takes such a key out
+  of the list, so every earlier test and audit was clean.
+- When the relay wants nothing from a dead socket: the server closed and then reset while the app keeps its side open (web servers and carriers do this to kept-alive connections all the time);
+  the app gave up while the phone was still connecting; a reset reached a connection whose 64 KB buffer was full (a paused video, a sleeping tablet); both sides closed and the last bytes wait.
+- The tablet's engine (`TunStack`) and the Activity Log's engine (`ActivityStack`) had the same fault.
+
+**The fix: `SelectorRest`** (pure). When `select()` came back 3 times in a row with nothing to do, the keys nobody wants anything from are cancelled (that takes them out of the list);
+`want()` registers a socket again the moment something is wanted from it, and a dead one then ends its connection exactly as before. Nothing is added to a normal turn but two counters, and
+nothing about speed, buffers, timeouts or the protocol changed.
+
+**Measured** (`tools/test/FastQuietTest.java`: real sockets, the relay thread's own processor time from /proc while nothing moves), percent of ONE core:
+
+| One connection in this state | v0.2.343 | now |
+| :- | -: | -: |
+| the server closed, then reset; the app keeps its side open | 100 | 0 |
+| the tablet asleep with full buffers, the server resets | 98 | 0 |
+| the app closed its side, then reset; the server says nothing | 100 | 0 |
+| the app gives up while the phone is still connecting | 100 | 0 |
+| the server stalls an upload, the app resets | 100 | 0 |
+| both sides closed, the last bytes wait for the tablet / for the server | 98 / 98 | 0 / 0 |
+| a video's pace (2 MB/s) while two dead connections hang about | 100 | 0 |
+| 40 quiet, healthy connections | 0 | 0 |
+
+(Java 8's `PollSelectorProvider`, which is Android's own source, on the sandbox. EMULATOR_RESULTS)
+A download costs the same as before: 0.5 to 0.7 ms of processor time per MB on the sandbox.
+
+**How it is kept fixed:** `tools/test/androidpoll` puts Android's way of waiting into a computer's Java (17 or newer); `tools/test.sh` runs `FastQuietTest` with it (it fails on the old code), and so do
+`tools/fast_e2e.sh` and `tools/activity_e2e.sh` (new checks for the tablet's engine and the Activity Log's). `python3 tools/mutate_fast.py e2e quiet`: 3 breakages, all caught. ANY new loop over a
+`Selector` in this app needs a `SelectorRest`.
+**On the phone:** "LinkMeter's power use" now says how often the relay woke and how often for nothing. NOT RUN ON A DEVICE: that sentence and the `fast-relay` line after an hour's use are the proof.
+
 ## Tests
 
 - `tools/test.sh`: `FastCodecTest` (packets against a plain reference checksum, a real Linux SYN, the key against Python's HMAC, the

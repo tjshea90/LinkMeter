@@ -60,7 +60,7 @@ round, a branch or a name; do not read it whole. The device checks those rounds 
 One Android app (`com.tj.linkmeter`, pure Java, no UI libraries) installed on two devices.
 The user's phone is the hotspot; the tablet joins it and controls the phone.
 
-- **Phone**: Samsung Galaxy A15 5G, Android 17 (was 16 until December 2026), not rooted, Total Wireless (Verizon). Runs a
+- **Phone**: Samsung Galaxy A15 5G, Android 17 (the user, 2026-12-22), not rooted, Total Wireless (Verizon). Runs a
   small always-on foreground service (starts at boot) that answers the tablet over the hotspot.
   Privileged things go through **Shizuku** (the user already runs it for his BandLock app).
 - **Tablet**: MediaTek MT8168 Go, Android 10 (API 29), ARMv7, 128 MB heap, 600x973 @170 dpi,
