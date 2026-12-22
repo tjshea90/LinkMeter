@@ -515,3 +515,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-22T07:02:15Z WORK IN PROGRESS (not finished, not built): round 65: cause, fix and measurements written in docs/FAST_WIFI.md; next: emulator numbers, the one pre-release reviewer, release
 - 2026-12-22T08:13:24Z WORK IN PROGRESS (not finished, not built): round 65: review done, its Medium finding (stop in the turn that takes keys out) fixed and tested; wording corrected; next: emulator numbers, tests, release
 - 2026-12-22T08:19:05Z Fast Wi-Fi no longer keeps a processor core busy: the phone's relay, the tablet's engine and the Activity Log really sleep while a connection's far end is gone (Android kept waking them for nothing); the power use report says how often the relay woke for nothing
+- 2026-12-22T08:26:01Z docs: round 65 closed, v0.2.345 released
