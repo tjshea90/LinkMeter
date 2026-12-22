@@ -11,11 +11,11 @@ import java.nio.channels.Selector;
  *
  * Android's Selector waits with poll(2), and a key with {@code interestOps(0)} STAYS in the list it hands to the kernel. The kernel always
  * reports a dead socket (reset by the far end, or closed both ways), asked for or not. So one such connection made select() return at once
- * with nothing to do, again and again, for as long as the connection stayed: a whole processor core, for hours (round 65: the phone's
- * Fast Wi-Fi relay used 29 of LinkMeter's 30 minutes of processor time). It is an everyday state: a web server closes a kept-open
- * connection and later resets it while the tablet's app still holds its own side; an app gives up while the phone is still connecting; a
- * reset reaches a connection whose buffers are full because the tablet sleeps. Java on a computer takes such a socket out of the list, so
- * nothing there ever showed it.
+ * with nothing to do, again and again, for as long as the connection stayed: a whole processor core (round 65: the phone's Fast Wi-Fi
+ * relay used 29 of LinkMeter's 30 minutes of processor time). It is an everyday state: a web server closes a kept-open connection and
+ * later resets it while the tablet's app still holds its own side; an app gives up while the phone is still connecting; a reset reaches a
+ * connection whose buffers are full because the app does not read (a paused video). Java on a computer takes such a socket out of the
+ * list, so nothing there ever showed it.
  *
  * The remedy costs nothing while things are normal: only when select() has come back {@link #TURNS} times in a row with nothing at all to
  * do are the keys nobody wants anything from taken out of the selector. {@link #want} puts a socket back the moment something is wanted from
@@ -33,8 +33,9 @@ final class SelectorRest {
     volatile long takenOut;
 
     /**
-     * After every turn of the loop, just before it waits again (the next select() must come before any {@link #want}: a cancelled key
-     * leaves the selector only there). did: something was ready, came in from another thread, or was due.
+     * After every turn of the loop, just before it waits again. The next select() must come before any {@link #want} (a cancelled key leaves
+     * the selector only there; until then register() throws), so a loop that ends here must not ask for anything again while it closes up.
+     * did: something was ready, came in from another thread, or was due.
      */
     void turn(Selector s, boolean did) {
         turns++;

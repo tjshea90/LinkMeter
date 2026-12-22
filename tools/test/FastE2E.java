@@ -178,6 +178,11 @@ public final class FastE2E {
             yes(relay.failed == 0, "no relay event threw (" + relay.failed + " isolated)");
             yes(trouble.isEmpty(), "no relay trouble was reported " + trouble);
             deadRelay(engine, relay);
+            FastRelayCore again = new FastRelayCore(RELAY, () -> Collections.singletonList(FastProto.key(SECRET)), FastE2E::fakeDns, toLoopback, on -> { });
+            again.loopbackOk = true;
+            again.start();
+            stoppedWhileStarved(engine);
+            again.stop();
             System.out.println("     engine: up " + engine.tcpUp + " down " + engine.tcpDown + " opened " + engine.opened
                     + " refused " + engine.refused + " dropped " + engine.dropped);
         } finally {
@@ -524,6 +529,46 @@ public final class FastE2E {
         long t0 = System.nanoTime();
         Thread.sleep(1500);
         return id < 0 || cpu < 0 ? 100 : 100.0 * (mx.getThreadCpuTime(id) - cpu) / (System.nanoTime() - t0);
+    }
+
+    private static java.lang.reflect.Field field(Object o, String name) throws ReflectiveOperationException {
+        java.lang.reflect.Field f = o.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f;
+    }
+
+    /**
+     * The engine is stopped in the very turn in which it takes unused sockets out of its selector, with its whole memory budget used up by apps
+     * that do not read: every connection must still be closed and nothing may be thrown (the review of round 65, R1: LinkMeter would have
+     * died). That moment lasts microseconds, so it is made here: two empty turns are pretended, stop()'s own wake-up is the third.
+     */
+    private static void stoppedWhileStarved(TunStack engine) throws Exception {
+        final List<Throwable> thrown = Collections.synchronizedList(new ArrayList<Throwable>());
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> thrown.add(e));
+        List<Socket> apps = new ArrayList<>();
+        try {
+            for (int i = 0; i < 130; i++) {
+                Socket a = new Socket();
+                a.setReceiveBufferSize(4096);
+                a.connect(new InetSocketAddress(NET, BLOB), 5000);
+                a.getOutputStream().write("GET 20000000 5\n".getBytes(StandardCharsets.US_ASCII));
+                apps.add(a);
+            }
+            for (int i = 0; i < 100 && !field(engine, "starved").getBoolean(engine); i++) {
+                Thread.sleep(50);
+            }
+            Thread.sleep(700);
+            yes(field(engine, "starved").getBoolean(engine), "130 apps that do not read use up the engine's memory budget (" + engine.open + " open)");
+            Object rest = field(engine, "rest").get(engine);
+            field(rest, "empty").setInt(rest, SelectorRest.TURNS - 1);
+            engine.stop();
+            engine.join(5000);
+            yes(thrown.isEmpty() && engine.open == 0, "stopped in that moment it closes them all and throws nothing (" + engine.open + " open, " + thrown + ")");
+        } finally {
+            for (Socket a : apps) {
+                a.close();
+            }
+        }
     }
 
     private static void refused() throws IOException {

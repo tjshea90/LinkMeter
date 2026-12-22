@@ -225,14 +225,17 @@ the guards `c.hello == null` in `TunStack.data` and the hello branch of `event` 
 
 **What the user saw:** LinkMeter's power use on the phone (Android 17): 41 min 33 s running, 30 min 16 s of processor time, 29 min 00 s of it in the thread `fast-relay`; 1.4 GB carried.
 **The cause, in one sentence:** Android's `Selector` reports a dead socket for ever even when nothing is asked of it, so ONE connection whose far end had gone kept the relay's
-thread running round and round with nothing to do, up to two hours (the tablet's engine keeps a silent connection that long).
+thread running round and round with nothing to do, for as long as the connection stayed: about half a minute for a kept-open one the server had closed (the tablet's engine then gives it up),
+as long as the app does not read for one whose buffers are full (a paused video or download).
+**What is proven and what is inferred:** the fault, its cause and the fix are shown by tests with Android's own way of waiting. That it is what ran on the user's phone is inferred: 29 min 00 s of
+relay processor time against 32 min 06 s in which the relay kept the phone awake is a thread that never slept, and no other way for this loop to spin was found (two readings, one of them the review's).
 
 - Android always uses Java's old poll(2) selector (`DefaultSelectorProvider`, on purpose: its own comment says why). There a key with `interestOps(0)` stays in the list given to the
   kernel (`AbstractPollSelectorImpl.putEventOps`), and poll(2) reports POLLHUP / POLLERR whether asked or not. `SocketChannelImpl.translateReadyOps` then finds nothing the key wants, so
   `select()` returns 0 at once, again and again. The sources of Android 10, 16 and 17 are the same here (compared file by file). Java on a computer (11 and newer) takes such a key out
   of the list, so every earlier test and audit was clean.
 - When the relay wants nothing from a dead socket: the server closed and then reset while the app keeps its side open (web servers and carriers do this to kept-alive connections all the time);
-  the app gave up while the phone was still connecting; a reset reached a connection whose 64 KB buffer was full (a paused video, a sleeping tablet); both sides closed and the last bytes wait.
+  the app gave up while the phone was still connecting; a reset reached a connection whose 64 KB buffer was full (a paused video, an app that does not read); both sides closed and the last bytes wait.
 - The tablet's engine (`TunStack`) and the Activity Log's engine (`ActivityStack`) had the same fault.
 
 **The fix: `SelectorRest`** (pure). When `select()` came back 3 times in a row with nothing to do, the keys nobody wants anything from are cancelled (that takes them out of the list);

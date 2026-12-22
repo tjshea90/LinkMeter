@@ -1206,6 +1206,7 @@ final class ActivityStack {
     // ------------------------------------------------------------------------------------------- the end
 
     private void closeAll() {
+        starved = false; // no close() below may give another connection something to wait for: all of them go (and see SelectorRest.turn)
         for (Conn c : new ArrayList<>(conns.values())) {
             close(c, true);
         }
