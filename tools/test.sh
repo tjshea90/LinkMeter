@@ -276,6 +276,9 @@ java -cp "$out" com.tj.linkmeter.SmsProtocolTest || fail=1
 echo "== Texts protocol 2 (waiting for news instead of asking every 3 s, paging back through a conversation, search, delete and mark read, over a real socket)"
 javac -proc:none -encoding UTF-8 -cp "$out" -d "$out" tools/test/SmsV2Test.java || fail=1
 java -cp "$out" com.tj.linkmeter.SmsV2Test || fail=1
+echo "== Code texts on Android 17 (OtpSmsRules, round 68: Android keeps some of them from apps for three hours; the switch that allows LinkMeter is looked at once when Texts wakes up, set with one command, and never asked about again once it is known; nothing at all before Android 17, a refusal is not repeated, a command that hangs is tried three times at most)"
+javac -proc:none -encoding UTF-8 -d "$out" $FM/OtpSmsRules.java tools/test/OtpSmsRulesTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.OtpSmsRulesTest || fail=1
 echo "== Chats (RCS) from the messaging app's notifications, round 56 (ChatLog: what the phone keeps, numbered, capped, removed ones stay removed, read on the phone = read; ChatMerge: one person is one conversation, a text the database has is never shown twice; TextsIdle: Texts on the phone sleep 90 s after the last request; SmsApi protocol 4: lists, conversations, answering a chat through its reply button or as a text, mark read, search, delete, an older phone)"
 javac -proc:none -encoding UTF-8 -cp "$out" -d "$out" $FM/TextsIdle.java tools/test/ChatsTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.ChatsTest || fail=1

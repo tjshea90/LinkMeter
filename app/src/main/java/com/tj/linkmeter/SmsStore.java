@@ -218,6 +218,11 @@ final class SmsStore {
         }
     }
 
+    /** Round 68: the database itself did not change, but it shows this app more than before: read it again, as after a change. */
+    void readAgain() {
+        messagesChanged();
+    }
+
     /** A change was seen: the scans are stale, and (after a short pause, so that a burst makes one call) the listener is told. */
     private void messagesChanged() {
         dirty.incrementAndGet();

@@ -89,6 +89,7 @@ final class SmsAccess {
             // bound only while the tablet uses Texts (ChatHub), so allowing it costs nothing the rest of the time
             Priv.run("cmd notification allow_listener " + ChatHub.component(c).flattenToString(), 15);
         }
+        OtpSms.allow(c); // round 68: Android 17 keeps some code texts from apps for three hours unless this is allowed
         String left = note(c);
         String chats = ChatHub.granted(c) ? "" : "\nChats (RCS) need notification access: Settings > Notifications > Device and app notifications > LinkMeter.";
         return left.isEmpty() ? "Texts are allowed." + chats : sb + left + chats;

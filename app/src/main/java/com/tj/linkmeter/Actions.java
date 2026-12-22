@@ -417,6 +417,8 @@ final class Actions {
             {"the phone permission", "pm grant " + p + " android.permission.READ_PHONE_STATE"},
             {"notifications", Build.VERSION.SDK_INT >= 33 ? "pm grant " + p + " android.permission.POST_NOTIFICATIONS" : ""},
             {"Nearby Wi-Fi devices (Fast Wi-Fi without the hotspot)", Build.VERSION.SDK_INT >= 33 ? "pm grant " + p + " " + FastDirect.NEARBY : ""},
+            // round 68: Android 17 keeps some code texts from apps for three hours; only for somebody who uses Texts, and a phone that refuses it is still prepared
+            {"code texts without Android's three-hour wait", OtpSmsRules.applies(Build.VERSION.SDK_INT) && Cfg.textsOn(c) ? OtpSmsRules.command(p) : "", "optional"},
         };
         StringBuilder done = new StringBuilder();
         StringBuilder failed = new StringBuilder();
@@ -1034,7 +1036,8 @@ final class Actions {
             "dumpsys batterystats --charged com.tj.tiklive 2>&1 | grep -iE 'estimated power|wake ?lock|foreground|cpu|wifi' | cut -c1-200 | head -20",
             "dumpsys cpuinfo 2>&1 | grep -iE 'linkmeter|tiklive|shizuku|app_process|media|TOTAL' | cut -c1-200 | head -20",
             "dumpsys deviceidle whitelist 2>&1 | grep " + c.getPackageName() + " | head -3; am get-standby-bucket " + c.getPackageName() + " 2>&1; "
-                    + "cmd appops get " + c.getPackageName() + " RUN_ANY_IN_BACKGROUND 2>&1 | head -3",
+                    + "cmd appops get " + c.getPackageName() + " RUN_ANY_IN_BACKGROUND 2>&1 | head -3; "
+                    + "cmd appops get " + c.getPackageName() + " READ_OTP_SMS 2>&1 | head -3", // round 68: may LinkMeter read code texts at once
             // Shizuku on Android 17: the app's version and age as Android records them, whether the package manager answers a plain list, and which process is the server
             "dumpsys package moe.shizuku.privileged.api 2>&1 | grep -E 'versionName|versionCode|lastUpdateTime|installerPackageName' | head -6",
             "pm list packages 2>&1 | head -3; cmd package list packages -U 2>&1 | head -3",

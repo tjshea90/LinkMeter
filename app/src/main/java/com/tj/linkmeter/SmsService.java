@@ -69,15 +69,16 @@ final class SmsService {
         // awake until the connection timed out); the Texts tab that asked for it keeps Texts awake by its own requests.
         boolean quiet = r.query != null && "1".equals(r.query.get("bg"));
         boolean counted = !quiet && !"/sms/part".equals(r.path);
-        if (counted) {
-            IDLE.begin(android.os.SystemClock.elapsedRealtime());
-        }
+        boolean woke = counted && IDLE.begin(android.os.SystemClock.elapsedRealtime());
         if (quiet) {
             SmsStore.QUIET.set(Boolean.TRUE);
         }
         try {
             if (counted && alarmCtx == null) {
                 alarmCtx = c.getApplicationContext();
+            }
+            if (woke) {
+                OtpSms.visit(c); // round 68: the code texts Android 17 hides (one look, on its own thread; mostly it is a field that says "done")
             }
             SmsHttp.serve(api(c), r, out);
         } finally {

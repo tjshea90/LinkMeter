@@ -20,6 +20,11 @@ final class SmsBackend implements SmsApi.Backend {
         store.stopWatching();
     }
 
+    /** Round 68: more of the phone's texts can be read than a moment ago (see {@link OtpSms}): what was read is stale, and the tablet hears of it. */
+    void readAgain() {
+        store.readAgain();
+    }
+
     @Override
     public boolean on() {
         return Cfg.textsOn(ctx);
