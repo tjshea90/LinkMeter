@@ -1,0 +1,27 @@
+name: diag-fast-relay
+# Diagnosis only (never merged): Android's own selector sources, and the relay on a real Android 16 emulator.
+on:
+  push:
+    branches: ['claude/fast-relay-cpu-diag']
+permissions:
+  contents: read
+jobs:
+  sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Android's NIO sources
+        run: |
+          for ref in android16-release android16-qpr2-release android15-release; do
+            for f in EPollSelectorImpl EPollArrayWrapper EPoll SelectorImpl SelectionKeyImpl SocketChannelImpl ServerSocketChannelImpl DatagramChannelImpl; do
+              u="https://android.googlesource.com/platform/libcore/+/refs/heads/$ref/ojluni/src/main/java/sun/nio/ch/$f.java?format=TEXT"
+              code=$(curl -sS -o /tmp/x -w '%{http_code}' "$u")
+              echo "##### $ref $f $code"
+              if [ "$code" = 200 ]; then base64 -d /tmp/x > /tmp/$ref-$f.java; wc -l /tmp/$ref-$f.java; fi
+            done
+          done
+          cd /tmp
+          for f in EPollSelectorImpl EPollArrayWrapper SelectorImpl SelectionKeyImpl SocketChannelImpl DatagramChannelImpl; do
+            [ -f android16-release-$f.java ] && { echo "=================== $f"; cat android16-release-$f.java; }
+            [ -f android16-qpr2-release-$f.java ] && diff android16-release-$f.java android16-qpr2-release-$f.java && echo same-in-qpr2
+          done
