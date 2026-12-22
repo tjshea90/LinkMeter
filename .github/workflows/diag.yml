@@ -12,16 +12,20 @@ jobs:
     steps:
       - name: Android's NIO sources
         run: |
-          for ref in android16-release android16-qpr2-release android15-release; do
-            for f in EPollSelectorImpl EPollArrayWrapper EPoll SelectorImpl SelectionKeyImpl SocketChannelImpl ServerSocketChannelImpl DatagramChannelImpl; do
-              u="https://android.googlesource.com/platform/libcore/+/refs/heads/$ref/ojluni/src/main/java/sun/nio/ch/$f.java?format=TEXT"
-              code=$(curl -sS -o /tmp/x -w '%{http_code}' "$u")
-              echo "##### $ref $f $code"
-              if [ "$code" = 200 ]; then base64 -d /tmp/x > /tmp/$ref-$f.java; wc -l /tmp/$ref-$f.java; fi
+          base=https://android.googlesource.com/platform/libcore/+
+          for ref in refs/heads/android16-release refs/heads/android16-qpr2-release refs/heads/main refs/heads/android10-release; do
+            echo "##### $ref"
+            curl -sS "$base/$ref/ojluni/src/main/java/sun/nio/ch/?format=TEXT" | base64 -d | awk '{print $4}' | grep -iE 'poll|select' || echo "no list"
+            for f in PollSelectorImpl AbstractPollSelectorImpl PollArrayWrapper PollSelectorProvider DefaultSelectorProvider; do
+              code=$(curl -sS -o /tmp/x -w '%{http_code}' "$base/$ref/ojluni/src/main/java/sun/nio/ch/$f.java?format=TEXT")
+              echo "# $f $code"
+              if [ "$code" = 200 ]; then base64 -d /tmp/x > "/tmp/$(basename $ref)-$f.java"; fi
             done
           done
           cd /tmp
-          for f in EPollSelectorImpl EPollArrayWrapper SelectorImpl SelectionKeyImpl SocketChannelImpl DatagramChannelImpl; do
-            [ -f android16-release-$f.java ] && { echo "=================== $f"; cat android16-release-$f.java; }
-            [ -f android16-qpr2-release-$f.java ] && diff android16-release-$f.java android16-qpr2-release-$f.java && echo same-in-qpr2
+          for f in PollSelectorImpl AbstractPollSelectorImpl PollArrayWrapper DefaultSelectorProvider; do
+            [ -f android16-release-$f.java ] && { echo "=================== $f (android16-release)"; cat android16-release-$f.java; }
+            for r in android16-qpr2-release main android10-release; do
+              [ -f $r-$f.java ] && { echo "=================== diff $f $r"; diff android16-release-$f.java $r-$f.java && echo same; } || true
+            done
           done
