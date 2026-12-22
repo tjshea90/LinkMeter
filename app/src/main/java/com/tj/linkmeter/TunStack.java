@@ -139,6 +139,8 @@ final class TunStack {
     /** A connection was left without OP_READ because the budget had no room to grow its ring: the next close looks at every connection again. */
     private boolean starved;
     private final ErrorBudget errors = new ErrorBudget(20, 10_000L);
+    /** Keeps the engine asleep on Android while a relay socket is dead and nothing is wanted from it (round 65). */
+    private final SelectorRest rest = new SelectorRest();
     private int relayFails;
     private boolean inTrouble;
     private Thread reader;
@@ -301,6 +303,7 @@ final class TunStack {
                     selector.selectNow();
                 }
                 sleeping = false;
+                boolean did = inHead != inTail || !selector.selectedKeys().isEmpty() || (wait > 0 && mono() - now >= wait);
                 drainInbox();
                 Iterator<SelectionKey> it = selector.selectedKeys().iterator();
                 while (it.hasNext()) {
@@ -319,6 +322,7 @@ final class TunStack {
                 }
                 timers(mono());
                 flushAcks();
+                rest.turn(selector, did);
             }
         } catch (IOException | ClosedSelectorException e) {
             // the selector broke: stop
@@ -987,7 +991,7 @@ final class TunStack {
 
     /** Which socket events this connection waits for now. */
     private void interest(Conn c) {
-        if (c.state != OPEN || c.sk == null || !c.sk.isValid() || c.hello != null) {
+        if (c.state != OPEN || c.sk == null || c.hello != null) {
             return; // (the hello of a connection answered early is written first, whatever else waits)
         }
         int ops = 0;
@@ -1004,9 +1008,7 @@ final class TunStack {
         if (c.up.size() > 0 && !c.upShut) {
             ops |= SelectionKey.OP_WRITE;
         }
-        if (c.sk.interestOps() != ops) {
-            c.sk.interestOps(ops);
-        }
+        c.sk = SelectorRest.want(c.ch, c.sk, selector, ops, c);
     }
 
     /** Could readDown() put bytes in this ring now: room under its maximum, and space in its array or in the budget to grow it. */

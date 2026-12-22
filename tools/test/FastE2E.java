@@ -177,6 +177,7 @@ public final class FastE2E {
             yes(engine.failed == 0, "no engine event threw (" + engine.failed + " isolated)");
             yes(relay.failed == 0, "no relay event threw (" + relay.failed + " isolated)");
             yes(trouble.isEmpty(), "no relay trouble was reported " + trouble);
+            deadRelay(engine, relay);
             System.out.println("     engine: up " + engine.tcpUp + " down " + engine.tcpDown + " opened " + engine.opened
                     + " refused " + engine.refused + " dropped " + engine.dropped);
         } finally {
@@ -290,6 +291,15 @@ public final class FastE2E {
                 out.write(("BYE " + count + " " + sb.toString().hashCode() + "\n").getBytes(StandardCharsets.US_ASCII));
             } else if (w[0].equals("RESETNOW")) {
                 x.setSoLinger(true, 0); // a reset at once, with nothing sent: the app is waiting in read and sends nothing more
+            } else if (w[0].equals("LEAVE")) {
+                out.write(new byte[1000]); // what a web server does to a kept-open connection: its end, and later a reset
+                x.shutdownOutput();
+                try {
+                    Thread.sleep(200);
+                } catch (InterruptedException e) {
+                    // at once then
+                }
+                x.setSoLinger(true, 0);
             } else if (w[0].equals("RESET")) {
                 byte[] buf = new byte[100_000];
                 out.write(buf);
@@ -456,6 +466,64 @@ public final class FastE2E {
             s.getOutputStream().write("ping\n".getBytes(StandardCharsets.US_ASCII));
             yes("ping".equals(r.readLine()), "and answered after that");
         }
+    }
+
+    /**
+     * The tablet's engine must sleep while its relay sockets are dead and nothing is wanted from them (Android's selector would wake it for
+     * ever, see SelectorRest): one app that is not reading (a paused video, full buffers), one that has not closed after its server did.
+     * Last of all, because the phone's relay goes away for it.
+     */
+    private static void deadRelay(TunStack engine, FastRelayCore relay) throws Exception {
+        try (Socket paused = connect(BLOB); Socket held = connect(BLOB)) {
+            paused.getOutputStream().write("GET 50000000 5\n".getBytes(StandardCharsets.US_ASCII));
+            held.getOutputStream().write("LEAVE\n".getBytes(StandardCharsets.US_ASCII));
+            int got = 0;
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = held.getInputStream().read(buf)) > 0) {
+                got += n;
+            }
+            yes(got == 1000 && n == -1, "an app reads all its server sent and the end, and keeps its own side open");
+            Thread.sleep(1200);
+            double phone = corePercent("fast-relay");
+            yes(phone < 5, String.format("the server has gone since: the phone's relay sleeps (%.1f %% of a core)", phone));
+            relay.stop();
+            relay.join(3000);
+            Thread.sleep(300);
+            double tablet = corePercent("fast-engine");
+            yes(tablet < 5 && engine.open == 2, String.format("the phone's relay has gone: the tablet's engine sleeps (%.1f %% of a core, %d open)",
+                    tablet, engine.open));
+            boolean ended = false;
+            paused.setSoTimeout(5000);
+            try {
+                byte[] big = new byte[64 * 1024];
+                while (paused.getInputStream().read(big) > 0) {
+                    // what was on its way still arrives
+                }
+            } catch (SocketTimeoutException e) {
+                System.out.println("     (no word in 5 s)");
+            } catch (IOException e) {
+                ended = true;
+            }
+            yes(ended, "the app that reads on hears that its connection was reset");
+        }
+        Thread.sleep(500);
+        yes(engine.open == 0 && engine.failed == 0, "and nothing is left open (" + engine.open + ", " + engine.failed + " isolated)");
+    }
+
+    /** How much of a core the thread of this name uses over a second and a half in which nothing moves (round 65: SelectorRest). */
+    private static double corePercent(String name) throws InterruptedException {
+        java.lang.management.ThreadMXBean mx = java.lang.management.ManagementFactory.getThreadMXBean();
+        long id = -1;
+        for (Thread t : Thread.getAllStackTraces().keySet()) {
+            if (t.getName().equals(name)) {
+                id = t.getId();
+            }
+        }
+        long cpu = mx.getThreadCpuTime(id);
+        long t0 = System.nanoTime();
+        Thread.sleep(1500);
+        return id < 0 || cpu < 0 ? 100 : 100.0 * (mx.getThreadCpuTime(id) - cpu) / (System.nanoTime() - t0);
     }
 
     private static void refused() throws IOException {

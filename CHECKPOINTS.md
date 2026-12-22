@@ -510,3 +510,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-22T06:40:50Z docs: round 64 closed, v0.2.343 released
 - 2026-12-22T06:48:41Z WORK IN PROGRESS (not finished, not built): round 65: the relay spin's suspect cause (Android's poll selector keeps reporting dead sockets nobody waits for) written in HANDOFF; FastQuietTest scenes; next: run them on an Android 16 emulator
 - 2026-12-22T06:54:29Z WORK IN PROGRESS (not finished, not built): round 65: relay spin reproduced (Java 8's poll selector = Android's source) and fixed in FastRelayCore with SelectorRest; next: TunStack, ActivityStack, CI's Java 17 test provider, emulator numbers
+- 2026-12-22T06:57:14Z WORK IN PROGRESS (not finished, not built): round 65: SelectorRest also in TunStack and ActivityStack with end-to-end scenes, Android's way of waiting for Java 17 tests; the phone is on Android 17; next: emulator numbers, tools/test.sh, power report line

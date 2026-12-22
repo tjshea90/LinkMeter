@@ -10,10 +10,12 @@ if [ "$(id -u)" != 0 ] || [ ! -c /dev/net/tun ]; then
   exit 0
 fi
 out=$(mktemp -d)
+. tools/lib-androidpoll.sh
+android_poll "$out/androidpoll" || { echo "Android's way of waiting could not be compiled (Java 17 or newer is needed)"; exit 1; }
 FM=app/src/main/java/com/tj/linkmeter
-javac -proc:none -encoding UTF-8 -d "$out" $FM/Ip4.java $FM/FastProto.java $FM/KnownServers.java $FM/TunStack.java $FM/FastRelayCore.java $FM/WakeTail.java $FM/ErrorBudget.java \
+javac -proc:none -encoding UTF-8 -d "$out" $FM/Ip4.java $FM/FastProto.java $FM/KnownServers.java $FM/TunStack.java $FM/FastRelayCore.java $FM/WakeTail.java $FM/ErrorBudget.java $FM/SelectorRest.java \
   tools/test/FastE2E.java || exit 1
-timeout 300 java -cp "$out" com.tj.linkmeter.FastE2E
+timeout 300 java $ANDROID_POLL -cp "$out" com.tj.linkmeter.FastE2E
 rc=$?
 rm -rf "$out"
 exit $rc

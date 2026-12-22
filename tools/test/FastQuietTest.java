@@ -23,7 +23,7 @@ import java.util.List;
  *
  * On a computer's Java this proves little by itself: its selector takes a socket out of the list when nothing is wanted from it, Android's
  * leaves it in (poll(2) then reports a dead socket at once, for ever). So tools/test.sh runs it with Android's behaviour put into Java
- * (tools/test/androidpoll), and it was run on an Android 16 emulator as it is (dex, app_process).
+ * (tools/test/androidpoll), and it was run as it is on Android emulators (dex, app_process; docs/FAST_WIFI.md, round 65).
  */
 public final class FastQuietTest {
     private static final String SECRET = "0123456789abcdef0123456789abcdef";

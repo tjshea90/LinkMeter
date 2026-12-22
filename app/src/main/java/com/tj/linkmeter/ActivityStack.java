@@ -150,6 +150,8 @@ final class ActivityStack {
     private boolean starved;
     /** How many unexpected errors are shrugged off before the engine stops (as TunStack and the phone's relay). */
     private final ErrorBudget errors = new ErrorBudget(20, 10_000L);
+    /** Keeps the engine asleep on Android while a server's socket is dead and nothing is wanted from it (round 65). */
+    private final SelectorRest rest = new SelectorRest();
 
     ActivityStack(Tun tun, Link link, Events events, Sink sink) throws IOException {
         this.tun = tun;
@@ -264,6 +266,7 @@ final class ActivityStack {
                     selector.selectNow();
                 }
                 sleeping = false;
+                boolean did = inHead != inTail || !selector.selectedKeys().isEmpty() || (wait > 0 && mono() - now >= wait);
                 drainInbox();
                 Iterator<SelectionKey> it = selector.selectedKeys().iterator();
                 while (it.hasNext()) {
@@ -284,6 +287,7 @@ final class ActivityStack {
                 timers(now);
                 sweepUdp(now);
                 flushAcks();
+                rest.turn(selector, did);
             }
         } catch (IOException | ClosedSelectorException e) {
             // the selector broke: stop
@@ -876,7 +880,7 @@ final class ActivityStack {
 
     /** Which socket events this connection waits for now. */
     private void interest(Conn c) {
-        if (c.state != OPEN || c.sk == null || !c.sk.isValid()) {
+        if (c.state != OPEN || c.sk == null) {
             return;
         }
         int ops = 0;
@@ -892,9 +896,7 @@ final class ActivityStack {
         if (c.up.size() > 0 && !c.upShut) {
             ops |= SelectionKey.OP_WRITE;
         }
-        if (c.sk.interestOps() != ops) {
-            c.sk.interestOps(ops);
-        }
+        c.sk = SelectorRest.want(c.ch, c.sk, selector, ops, c);
     }
 
     /** Could readDown() put bytes in this ring now: room under its maximum, and space in its array or in the budget to grow it. */

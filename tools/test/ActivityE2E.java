@@ -160,6 +160,7 @@ public final class ActivityE2E {
             reset();
             refused();
             udp();
+            deadServer();
             Thread.sleep(500);
             yes(engine.open == 0, "the engine holds no connection afterwards (" + engine.open + ")");
             yes(trouble.isEmpty(), "no trouble was reported " + trouble);
@@ -176,6 +177,38 @@ public final class ActivityE2E {
         }
         System.out.println(checks + " checks, " + fails + " failed");
         System.exit(fails == 0 ? 0 : 1);
+    }
+
+    /** The engine must sleep while a server's socket is dead and the app still holds its own side (see SelectorRest). */
+    private static void deadServer() throws Exception {
+        try (Socket held = connect(PLAIN_PORT)) {
+            held.getOutputStream().write("LEAVE\n".getBytes(StandardCharsets.US_ASCII));
+            int got = 0;
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = held.getInputStream().read(buf)) > 0) {
+                got += n;
+            }
+            yes(got == 1000 && n == -1, "an app reads all its server sent and the end, and keeps its own side open");
+            Thread.sleep(500);
+            double pc = corePercent("activity-engine");
+            yes(pc < 5, String.format("the server has gone since: the engine sleeps (%.1f %% of a core)", pc));
+        }
+    }
+
+    /** How much of a core the thread of this name uses over a second and a half in which nothing moves (round 65: SelectorRest). */
+    private static double corePercent(String name) throws InterruptedException {
+        java.lang.management.ThreadMXBean mx = java.lang.management.ManagementFactory.getThreadMXBean();
+        long id = -1;
+        for (Thread t : Thread.getAllStackTraces().keySet()) {
+            if (t.getName().equals(name)) {
+                id = t.getId();
+            }
+        }
+        long cpu = mx.getThreadCpuTime(id);
+        long t0 = System.nanoTime();
+        Thread.sleep(1500);
+        return id < 0 || cpu < 0 ? 100 : 100.0 * (mx.getThreadCpuTime(id) - cpu) / (System.nanoTime() - t0);
     }
 
     // ------------------------------------------------------------------------------------------- the "internet"
@@ -291,6 +324,15 @@ public final class ActivityE2E {
                 }
                 out.write(("BYE " + count + " " + sb.toString().hashCode() + "\n").getBytes(StandardCharsets.US_ASCII));
             } else if (w[0].equals("RESETNOW")) {
+                x.setSoLinger(true, 0);
+            } else if (w[0].equals("LEAVE")) {
+                out.write(new byte[1000]); // what a web server does to a kept-open connection: its end, and later a reset
+                x.shutdownOutput();
+                try {
+                    Thread.sleep(200);
+                } catch (InterruptedException e) {
+                    // at once then
+                }
                 x.setSoLinger(true, 0);
             } else if (w[0].equals("RESET")) {
                 byte[] buf = new byte[100_000];
