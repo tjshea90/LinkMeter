@@ -488,3 +488,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-22T02:20:58Z round 61: an app left idle in Run app stays visible (its own display is kept awake on Android 16 and 17), and Close app always switches the phone's screen and the Screen tab's sharing off until Wake; review in docs/PRERELEASE_REVIEW_v0.2.333.md
 - 2026-12-22T02:25:43Z round 61: the app display's lock is really held (R8 had removed the field that kept it; it is now read and released at the end of the video)
 - 2026-12-22T02:41:59Z round 61, corrected: an app left idle in Run app stays visible (the lock on its display is now held for the whole video), and Close app switches the phone's screen and the sharing off; review in docs/PRERELEASE_REVIEW_v0.2.335.md
+- 2026-12-22T02:46:12Z docs: round 61 closed, v0.2.335 released and its APK checked
