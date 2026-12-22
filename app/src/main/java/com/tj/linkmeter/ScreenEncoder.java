@@ -274,6 +274,9 @@ final class ScreenEncoder {
         } catch (IOException gone) {
             // the app closed the pipe: the stream is over
         } finally {
+            if (awake != null) {
+                awake.stop();
+            }
             try {
                 vd.release();
             } catch (RuntimeException ignored) {
