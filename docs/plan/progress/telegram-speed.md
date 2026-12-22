@@ -2,6 +2,8 @@
 
 Asked: Telegram downloads at 1 MB/s or less on the tablet through LinkMeter while everything else gets about 5; it is faster on the phone itself.
 
+CONFIRMED 2026-12-22: the user updated Telegram on the tablet and it is fast now. The cause was the old Telegram, not LinkMeter. CLOSED.
+
 DONE. No code was touched, no release. Nothing is half done.
 
 ## What was found
@@ -22,8 +24,8 @@ DONE. No code was touched, no release. Nothing is half done.
 
   With a poor 2.4 GHz link (40 ms of silence every 100 ms, some loss) Fast Wi-Fi was as fast as the plain hotspot or faster in every pattern.
   The engine had 0 go-backs, 0 timeouts and 0 zero windows, also with a slow app. It adds about 2 ms to a round trip.
-- So the engine and the relay are not what holds Telegram back. The likely cause is an older Telegram on the tablet than on the phone. NOT CONFIRMED: the
-  tablet's version was not known when this was written, and nothing was run on the devices.
+- So the engine and the relay are not what holds Telegram back. The cause was an older Telegram on the tablet (confirmed by the update,
+  see the top; the old version number was not given). The measurements themselves were not run on the devices.
 
 ## If it comes back
 1. Compare the version at the bottom of Telegram's Settings on both devices (13.0.2 or newer is wanted on the tablet).
