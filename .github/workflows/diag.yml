@@ -1,31 +1,67 @@
 name: diag-fast-relay
-# Diagnosis only (never merged): Android's own selector sources, and the relay on a real Android 16 emulator.
+# Diagnosis only (never merged): the relay on a real Android emulator (its own Selector), code from the work branch.
 on:
   push:
     branches: ['claude/fast-relay-cpu-diag']
 permissions:
   contents: read
 jobs:
-  sources:
+  emu:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [36, 29]
     steps:
-      - name: Android's NIO sources
+      - uses: actions/checkout@v4
+        with:
+          ref: claude/fast-relay-cpu-1xgp40
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Dex
         run: |
-          base=https://android.googlesource.com/platform/libcore/+
-          for ref in refs/heads/android16-release refs/heads/android16-qpr2-release refs/heads/main refs/heads/android10-release; do
-            echo "##### $ref"
-            curl -sS "$base/$ref/ojluni/src/main/java/sun/nio/ch/?format=TEXT" | base64 -d | awk '{print $4}' | grep -iE 'poll|select' || echo "no list"
-            for f in PollSelectorImpl AbstractPollSelectorImpl PollArrayWrapper PollSelectorProvider DefaultSelectorProvider; do
-              code=$(curl -sS -o /tmp/x -w '%{http_code}' "$base/$ref/ojluni/src/main/java/sun/nio/ch/$f.java?format=TEXT")
-              echo "# $f $code"
-              if [ "$code" = 200 ]; then base64 -d /tmp/x > "/tmp/$(basename $ref)-$f.java"; fi
-            done
-          done
-          cd /tmp
-          for f in PollSelectorImpl AbstractPollSelectorImpl PollArrayWrapper DefaultSelectorProvider; do
-            [ -f android16-release-$f.java ] && { echo "=================== $f (android16-release)"; cat android16-release-$f.java; }
-            for r in android16-qpr2-release main android10-release; do
-              [ -f $r-$f.java ] && { echo "=================== diff $f $r"; diff android16-release-$f.java $r-$f.java && echo same; } || true
-            done
-          done
+          FM=app/src/main/java/com/tj/linkmeter
+          mkdir -p out/old
+          for f in Ip4 FastProto FastRelayCore WakeTail ErrorBudget PowerReport; do mkdir -p src; git show v0.2.343:$FM/$f.java > src/$f.java; done
+          javac -proc:none -encoding UTF-8 --release 11 -d out/old src/*.java tools/test/FastQuietTest.java
+          D8=$(ls "$ANDROID_HOME"/build-tools/*/d8 | sort -V | tail -1)
+          "$D8" --min-api 29 --lib "$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)" --output old.jar $(find out/old -name '*.class')
+          ls -la old.jar
+      - name: Emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          SM=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)
+          AM=$(dirname "$SM")/avdmanager
+          IMG="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          yes | "$SM" --licenses > /dev/null 2>&1 || true
+          "$SM" --install emulator platform-tools "$IMG" > sm.log 2>&1 || tail -20 sm.log
+          echo no | "$AM" create avd -n t -k "$IMG" --force > /dev/null
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 -cores 3 > emu.log 2>&1 &
+          adb wait-for-device
+          for i in $(seq 1 90); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 4; done
+          adb shell getprop ro.build.fingerprint; adb shell uname -r
+          adb root; sleep 3; adb wait-for-device
+          sleep 15
+      - name: v0.2.343's relay, every scene
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          adb push old.jar /data/local/tmp/old.jar
+          timeout 240 adb shell CLASSPATH=/data/local/tmp/old.jar app_process /system/bin com.tj.linkmeter.FastQuietTest 3000 || true
+      - name: What the thread does while it spins
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          (timeout 60 adb shell CLASSPATH=/data/local/tmp/old.jar app_process /system/bin com.tj.linkmeter.FastQuietTest 1500 hold || true) &
+          sleep 4
+          PID=$(adb shell "ps -A -o PID,ARGS | grep FastQuietTest | grep -v grep | head -1" | awk '{print $1}')
+          TID=$(adb shell "for t in /proc/$PID/task/*; do read c < \$t/comm; [ \"\$c\" = fast-relay ] && basename \$t; done" | tr -d '\r')
+          echo "pid $PID tid $TID"
+          adb shell "which strace simpleperf"
+          adb shell "timeout 2 strace -c -p $TID" || true
+          adb shell "timeout 1 strace -p $TID 2>&1 | head -12" || true
+          wait
