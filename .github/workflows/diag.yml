@@ -6,25 +6,11 @@ on:
 permissions:
   contents: read
 jobs:
-  sources:
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    steps:
-      - name: Android 17's selector against Android 16's
-        run: |
-          base=https://android.googlesource.com/platform/libcore/+
-          git ls-remote https://android.googlesource.com/platform/libcore 'refs/heads/android17*' 'refs/heads/android16*' | awk '{print $2}' | head -20
-          for f in PollSelectorImpl AbstractPollSelectorImpl PollArrayWrapper AbstractPollArrayWrapper DefaultSelectorProvider SocketChannelImpl DatagramChannelImpl SelectorImpl; do
-            for ref in android17-release android17-qpr1-release android16-release; do
-              code=$(curl -sS -o /tmp/x -w '%{http_code}' "$base/refs/heads/$ref/ojluni/src/main/java/sun/nio/ch/$f.java?format=TEXT")
-              [ "$code" = 200 ] && base64 -d /tmp/x > "/tmp/$ref-$f.java"
-              echo "# $ref $f $code"
-            done
-            [ -f /tmp/android17-release-$f.java ] && { diff /tmp/android16-release-$f.java /tmp/android17-release-$f.java > /tmp/d && echo "17 = 16: $f" || { echo "17 differs: $f"; head -80 /tmp/d; }; } || true
-          done
   emu:
     runs-on: ubuntu-latest
     timeout-minutes: 22
+    env:
+      ANDROID_AVD_HOME: /home/runner/avd
     strategy:
       fail-fast: false
       matrix:
@@ -60,6 +46,7 @@ jobs:
           IMG=$("$SM" --list 2>/dev/null | awk '{print $1}' | grep -E '^system-images;android-${{ matrix.api }}(\.[0-9]+)?;(google_apis|default);x86_64$' | sort -V | tail -1)
           echo "image: $IMG"; echo "IMG=$IMG" >> "$GITHUB_ENV"
           (yes || true) | timeout 400 "$SM" --install emulator platform-tools "$IMG" > sm.log 2>&1; tail -3 sm.log
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$(dirname "$SM")/avdmanager" create avd -n t -k "$IMG" --force | tail -1
           df -h / | tail -1
       - name: Boot
@@ -70,6 +57,7 @@ jobs:
           for i in $(seq 1 90); do
             [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
             [ $((i % 20)) = 0 ] && tail -3 emu.log
+            grep -q "Unknown AVD\|FATAL" emu.log && { cat emu.log; exit 1; }
             sleep 4
           done
           adb shell getprop ro.build.version.release_or_codename; adb shell getprop ro.build.version.sdk; adb shell uname -r
