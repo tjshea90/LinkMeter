@@ -502,3 +502,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-22T04:38:39Z Less phone battery use: the Activity Log viewer no longer loops against a log that is off, three smaller wastes removed, Probe phone works without Shizuku, a new LinkMeter's power use report on the phone, and an optional switch to leave the tablet's Fast Wi-Fi out of the phone's Activity Log (review: docs/PRERELEASE_REVIEW_v0.2.339.md)
 - 2026-12-22T04:42:53Z docs: round 63 closed, v0.2.339 released
 - 2026-12-22T06:04:52Z WORK IN PROGRESS (not finished, not built): round 64 plan written in HANDOFF; no code changed yet
+- 2026-12-22T06:13:35Z WORK IN PROGRESS (not finished, not built): round 64 items 1+2 (Activity Log cursor + viewer incremental read) built, tests+gradle pass; next: ScreenTab hold-awake, AppStream dead ends

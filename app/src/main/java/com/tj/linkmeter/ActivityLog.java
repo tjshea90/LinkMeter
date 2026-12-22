@@ -40,12 +40,65 @@ final class ActivityLog {
      * under a different key than the one given here) is skipped rather than failing the whole read: one bad row is never a
      * reason to lose the rest of the log. */
     synchronized List<ActivityEntry> readAll() throws IOException {
+        return open(file.readAll());
+    }
+
+    /** Where an earlier {@link #readFrom} stopped: the file offset after the last record it looked at, and that record's length
+     * and first bytes. It is checked against the file itself before it is used (ActivityRecordFile.endsWith), so a trim, a wipe
+     * or a rewrite by any object sends the next read back to the first row. */
+    static final class Mark {
+        final long end;
+        final int lastLen;
+        final byte[] lastHead;
+
+        Mark(long end, int lastLen, byte[] lastHead) {
+            this.end = end;
+            this.lastLen = lastLen;
+            this.lastHead = lastHead;
+        }
+    }
+
+    /** What {@link #readFrom} found: the rows newer than the asked time (oldest first), and where it stopped. */
+    static final class Page {
+        final List<ActivityEntry> rows = new ArrayList<>();
+        Mark mark;
+    }
+
+    /** The rows newer than {@code since}, at most {@code max}, read from where {@code after} stopped if the file was only
+     * appended to since, from the first row otherwise (and when {@code after} is null). Decrypting stops at the {@code max}-th
+     * row (the mark is then just after it), so a page costs about one decrypt per row it looked at. Rows that fail to open are
+     * skipped as in {@link #readAll}. Round 60, F8: the peer's /activity/log reads only what is new. */
+    synchronized Page readFrom(Mark after, long since, int max) throws IOException {
+        boolean on = after != null && file.endsWith(after.end, after.lastLen, after.lastHead);
+        ActivityRecordFile.Chunk c = file.readFrom(on ? after.end : 0);
+        Page p = new Page();
+        p.mark = on && c.records.isEmpty() ? after : new Mark(c.end, c.lastLen, c.lastHead);
+        for (int i = 0; i < c.records.size(); i++) {
+            byte[] sealed = c.records.get(i);
+            try {
+                ActivityEntry e = ActivityEntry.decode(sealer.open(sealed, AAD));
+                if (e.whenMs > since) {
+                    p.rows.add(e);
+                    if (p.rows.size() >= max) {
+                        p.mark = new Mark(c.endOf(i), sealed.length, java.util.Arrays.copyOf(sealed, Math.min(ActivityRecordFile.HEAD, sealed.length)));
+                        break;
+                    }
+                }
+            } catch (IOException skip) {
+                // one damaged or foreign-keyed row: skip it, keep reading the rest
+            }
+        }
+        return p;
+    }
+
+    /** Opens already-read records (the viewer's own incremental read, round 60 F9); bad rows are skipped as in {@link #readAll}. */
+    List<ActivityEntry> open(List<byte[]> sealedRows) {
         List<ActivityEntry> out = new ArrayList<>();
-        for (byte[] sealed : file.readAll()) {
+        for (byte[] sealed : sealedRows) {
             try {
                 out.add(ActivityEntry.decode(sealer.open(sealed, AAD)));
             } catch (IOException skip) {
-                // one damaged or foreign-keyed row: skip it, keep reading the rest
+                // one damaged or foreign-keyed row: skip it
             }
         }
         return out;

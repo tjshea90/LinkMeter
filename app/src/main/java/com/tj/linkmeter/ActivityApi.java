@@ -83,18 +83,29 @@ final class ActivityApi {
     private FsApi.Reply rows(Map<String, String> q) {
         long since = num(q, "since", 0);
         int wait = waitSeconds(q);
+        // the version is taken BEFORE the first look (round 60, F7): a row appended after it ends the wait below at once, and a
+        // wait that ran out with nothing appended does not read the log a second time
+        long v = gate.version();
         List<ActivityEntry> got = since(since);
         if (got != null && got.isEmpty() && wait > 0) {
-            long v = gate.version();
             try {
-                gate.await(v, wait * 1000L);
+                if (gate.await(v, wait * 1000L) != v) {
+                    got = since(since);
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            got = since(since);
         }
         return FsApi.Reply.json(ActivityJson.answer(backend.wanted(), got));
     }
+
+    /** Where the last answer left off (round 60, F8): where it stopped reading, and the {@code since} that answer leads the
+     * asker to send next. An ask with exactly that {@code since} starts reading there: every row before that place was either in
+     * that answer or not newer than its {@code since}, so it is not newer than the next one either. Anything else reads from
+     * the first row, as before; so does a log that was trimmed, wiped or rewritten since (ActivityLog.readFrom looks). */
+    private final Object cursorLock = new Object();
+    private ActivityLog.Mark cursorMark;
+    private long cursorWhen = Long.MIN_VALUE;
 
     /** This device's rows newer than {@code since}, oldest first, capped at {@link #MAX_ROWS} — or null when this
      * device currently holds no key. A read failure (a damaged file) reads the same as "nothing new" rather than a
@@ -104,15 +115,20 @@ final class ActivityApi {
         if (log == null) {
             return null;
         }
+        ActivityLog.Mark after;
+        synchronized (cursorLock) {
+            after = since == cursorWhen ? cursorMark : null;
+        }
         try {
-            List<ActivityEntry> out = new ArrayList<>();
-            for (ActivityEntry e : log.readAll()) {
-                if (e.whenMs > since) {
-                    out.add(e);
-                    if (out.size() >= MAX_ROWS) {
-                        break;
-                    }
-                }
+            ActivityLog.Page p = log.readFrom(after, since, MAX_ROWS);
+            List<ActivityEntry> out = p.rows;
+            long when = since;
+            for (ActivityEntry e : out) {
+                when = Math.max(when, e.whenMs);
+            }
+            synchronized (cursorLock) {
+                cursorMark = p.mark;
+                cursorWhen = when;
             }
             return out;
         } catch (IOException e) {
