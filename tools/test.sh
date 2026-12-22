@@ -380,6 +380,9 @@ java -cp "$out" com.tj.linkmeter.WifiBackRulesTest || fail=1
 echo "== LinkMeter's own power report (PowerReport)"
 javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/PowerReport.java tools/test/PowerReportTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.PowerReportTest || fail=1
+echo "== The compile after an install (SpeedRules, round 67: once per install, three tries at most, only on Android 9 to 11, never a debug build, an uncompiled app's small file is not taken for a compiled one)"
+javac -proc:none -encoding UTF-8 -d "$out" $FM/SpeedRules.java tools/test/SpeedRulesTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.SpeedRulesTest || fail=1
 echo "== SpsFix (the H.264 header fix, against real x264 streams and ffmpeg)"
 tools/test-spsfix.sh || fail=1
 echo "== AnnexBFramer (cuts the phone's H.264 stream into whole pictures, against real x264 streams and ffprobe)"

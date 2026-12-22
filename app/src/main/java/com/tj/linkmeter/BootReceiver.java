@@ -7,7 +7,8 @@ import android.content.Intent;
 /**
  * Starts the service after a reboot or an app update, so the phone is ready
  * for the tablet without opening anything. The receiver itself does no work
- * except that one start.
+ * except that one start; after an update on the tablet a background thread has
+ * the new version compiled a little later ({@link SpeedUp}).
  */
 public class BootReceiver extends BroadcastReceiver {
     @Override
@@ -45,6 +46,9 @@ public class BootReceiver extends BroadcastReceiver {
             } catch (RuntimeException ignored) {
                 // the Home card shows it as off; one tap there starts it
             }
+        }
+        if (updated) {
+            SpeedUp.later(c, SpeedUp.WAIT_MS); // round 67, last: everything above has started as always, and nothing of it is ever ended for this
         }
     }
 }
