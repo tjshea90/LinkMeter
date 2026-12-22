@@ -34,6 +34,16 @@ final class PhonePower {
         return SLEEP + "&" + PowerOrder.words(origin, pick);
     }
 
+    /**
+     * Run app's window has gone: is the phone put to sleep now? Round 61 (Tj: "When I press close app, I'm done using the phone screen and
+     * app so it should turn off"): always after its Close app button, whoever woke the phone and whatever the option says. Every other end
+     * (the window went with the tablet's screen): only a phone this tablet woke, and only with the option "Turn the phone's screen off when
+     * I leave". Never while the next app is being chosen: its Wake would race the Sleep.
+     */
+    static boolean sleepAfterApp(boolean closePressed, boolean nextAppComing, boolean wokenForIt, boolean option) {
+        return !nextAppComing && (closePressed || (wokenForIt && option));
+    }
+
     /** After a press (or its answer), an answer about the phone's state is not believed for this long. */
     static final long SETTLE_MS = 3000;
 

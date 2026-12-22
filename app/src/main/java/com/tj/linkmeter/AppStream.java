@@ -159,7 +159,15 @@ final class AppStream {
 
     /** The Screen tab stops its own video while an app is shown (two streams would only cost both batteries) and starts it again after. */
     private static Runnable onOpenHook;
-    private static Runnable onCloseHook;
+    private static OnClose onCloseHook;
+
+    /** The tab that opened Run app is told that the app is gone. done: Close app was pressed, the user has finished with the phone's screen (round 61). */
+    interface OnClose {
+        void closed(boolean done);
+    }
+
+    /** Close app's Sleep is on its way (round 61, UI thread only): the phone may still say "on", but an app opened now is one it was woken for. */
+    private static boolean turningOff;
 
     private AppStream(MainActivity act, String pkg, String label) {
         this.act = act;
@@ -175,7 +183,7 @@ final class AppStream {
     // ------------------------------------------------------------ choosing the app
 
     /** Asks the phone which apps it has, lets the user pick one, and shows it. */
-    static void pick(final MainActivity act, Runnable onOpen, Runnable onClose) {
+    static void pick(final MainActivity act, Runnable onOpen, OnClose onClose) {
         onOpenHook = onOpen;
         onCloseHook = onClose;
         hookOwner = act;
@@ -216,17 +224,18 @@ final class AppStream {
     }
 
     /** Round 58 (audit T5): the same, with the caller's own hooks (the Texts tab rests its questions while the app covers it). */
-    static void open(final MainActivity act, final String pkg, final String label, Runnable onOpen, Runnable onClose) {
+    static void open(final MainActivity act, final String pkg, final String label, Runnable onOpen, OnClose onClose) {
         onOpenHook = onOpen;
         onCloseHook = onClose;
         hookOwner = onOpen != null || onClose != null ? act : null; // round 57 (this branch, N1/R1): whose tab the hooks belong to
         closeOwed = false;
         final int gen = PICK_GEN.incrementAndGet();
+        final boolean goingOff = turningOff;
         Call.runOverHotspot(act, "GET", "/screen/state", 4000, (okState, textState, jsonState) -> {
             if (gen != PICK_GEN.get()) {
                 return; // the app ended (or another was opened) before the phone answered: nothing is woken, nothing is owed
             }
-            wokeIt = okState && jsonState != null && !jsonState.optBoolean("on", true);
+            wokeIt = goingOff || (okState && jsonState != null && !jsonState.optBoolean("on", true));
             PinSync.ensure(act, () -> act.ui.post(() -> {
                 if (gen != PICK_GEN.get()) {
                     return;
@@ -259,11 +268,12 @@ final class AppStream {
         if (keepAsking) {
             wake.run();
         } else {
+            final boolean goingOff = turningOff;
             Call.runOverHotspot(act, "GET", "/screen/state", 4000, (okState, textState, jsonState) -> {
                 if (gen != PICK_GEN.get()) {
                     return; // the pick ended before the phone answered: nothing was woken, nothing is owed
                 }
-                wokeIt = okState && jsonState != null && !jsonState.optBoolean("on", true);
+                wokeIt = goingOff || (okState && jsonState != null && !jsonState.optBoolean("on", true));
                 wake.run();
             });
         }
@@ -2099,11 +2109,12 @@ final class AppStream {
             act.setRequestedOrientation(orientBefore); // the tablet turns freely again, as it did before the app
             orientBefore = Integer.MIN_VALUE;
         }
+        final boolean done = closeOnPhone && !keepAwake; // Close app was pressed (round 61), not "another app"
         if (wasOpen && onCloseHook != null) {
             if (keepAwake) {
                 closeOwed = true; // the next app is being chosen: the Screen tab must not start its own video of the phone behind the list
             } else {
-                onCloseHook.run();
+                onCloseHook.closed(done);
             }
         }
         cancelPause();
@@ -2136,12 +2147,22 @@ final class AppStream {
                 }
             });
         }
-        boolean sleepIt = wokeIt && !keepAwake;
+        boolean sleepIt = PhonePower.sleepAfterApp(done, keepAwake, wokeIt, prefs.sleepOnLeave());
         if (!keepAwake) {
             wokeIt = false;
             PICK_GEN.incrementAndGet(); // a wake still on its way from the list that opened this app must not undo the sleep
         }
-        if (wasOpen && sleepIt && prefs.sleepOnLeave()) {
+        if (wasOpen && sleepIt && done) {
+            // Round 61 (Tj): Close app also switches the phone's screen off, whoever woke it, and whether or not the app could be closed. It is
+            // the Sleep button's own order (over Bluetooth when the hotspot is lost); a phone that does not follow is said, not hidden.
+            turningOff = true;
+            Call.run(act, "POST", PhonePower.sleep(RUN, PICK_GEN.get()), 30000, (ok, text, json) -> {
+                turningOff = false;
+                if (!ok) {
+                    Toast.makeText(act, "The phone's screen did not turn off: " + text, Toast.LENGTH_LONG).show();
+                }
+            });
+        } else if (wasOpen && sleepIt) {
             // The phone was asleep, was woken (and unlocked with its saved PIN) for this app, and nothing needs its screen now, so it goes back to
             // sleep at once: the same Sleep as the Screen tab sends when it is left (its option "Turn the phone's screen off when I leave").
             // Without this the phone waited for its own screen timeout, lit or held, after every app.
@@ -2168,9 +2189,9 @@ final class AppStream {
         sleepIfWoken(act);
         if (closeOwed) {
             closeOwed = false;
-            Runnable r = onCloseHook;
+            OnClose r = onCloseHook;
             if (r != null) {
-                r.run();
+                r.closed(false);
             }
         }
     }

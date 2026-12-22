@@ -578,7 +578,7 @@ final class ScreenTab extends Tab {
             offSince = now;
         }
         resting = ScreenPace.resting(phoneOn, now, offSince, lastActivity);
-        boolean want = ScreenPace.holdAwake(shown, prefs != null && prefs.tabletAwake(), resting);
+        boolean want = ScreenPace.holdAwake(shown, prefs != null && prefs.tabletAwake(), resting || sharingOff);
         if (force || want != heldAwake) {
             heldAwake = want;
             act.setHoldAwake(want);
@@ -604,6 +604,7 @@ final class ScreenTab extends Tab {
     @Override
     void onShow() {
         shown = true;
+        sharingOff = false; // round 61: the tab was opened again, so the phone's screen is wanted again (this never wakes the phone)
         lastActivity = SystemClock.elapsedRealtime(); // being shown counts: somebody has just opened it
         offSince = 0;
         pollGen++;
@@ -677,6 +678,10 @@ final class ScreenTab extends Tab {
         if (!shown) {
             return;
         }
+        if (sharingOff) {
+            showSharingOff(); // another mode or quality was chosen meanwhile: it counts from the next Wake
+            return;
+        }
         if (v) {
             setStatus("Starting video…");
             if (surfaceReady) {
@@ -699,6 +704,10 @@ final class ScreenTab extends Tab {
     /** An app shown full screen on the tablet takes over: no video of the phone's own screen meanwhile. */
     private void pauseForApp() {
         appShown = true;
+        if (sharingOff) {
+            sharingOff = false; // another app: the phone's screen is in use again
+            beginProfile();
+        }
         act.ui.removeCallbacks(statePoll); // round 58 (round 57 review R9): no state questions while the Run app covers this tab (it has its own)
         stopStreams();
         CtlChannel c = ctl;
@@ -709,14 +718,63 @@ final class ScreenTab extends Tab {
         }
     }
 
-    private void resumeAfterApp() {
+    private void resumeAfterApp(boolean done) {
         appShown = false;
-        if (shown) {
+        if (shown && done) {
+            closeSharing();
+        } else if (shown) {
             pollGen++; // R9: an answer still on its way from before the app belongs to the old chain
             act.ui.removeCallbacks(statePoll);
             act.ui.post(statePoll); // R9: the questions go on (the Run app may have put the phone to sleep meanwhile)
             applyMode();
         }
+    }
+
+    /**
+     * Round 61 (Tj: "when I close an app in the run app feature, It closes the app and also turns off the screen of both the phone and the
+     * screen sharing inside linkmeter"): Close app was pressed. Until the user wants the phone's screen again (Wake, a tap on the black
+     * picture, another app, or this tab opened again) nothing of it is asked for: no video, no pictures, no questions, and the tablet is no
+     * longer held awake. AppStream sends the phone its Sleep; here only what this tab shows of it.
+     */
+    private boolean sharingOff;
+
+    private void closeSharing() {
+        sharingOff = true;
+        pollGen++; // an answer still on its way from before the app would say the phone is on
+        act.ui.removeCallbacks(statePoll);
+        stopStreams();
+        hideStill();
+        endProfile(false); // the phone's own screen timeout and brightness again
+        woke = false; // Close app's Sleep is the last one: leaving this tab later must not switch off a phone somebody has picked up
+        power.forceOff();
+        phoneOn = false;
+        sleptAt = SystemClock.elapsedRealtime(); // a stray second tap where Close app was must not wake the phone
+        waitingForScreen = true;
+        paintBars();
+        showSharingOff();
+        pace();
+    }
+
+    private void showSharingOff() {
+        cover.setVisibility(View.VISIBLE);
+        if (hud != null) {
+            hud.setText("");
+        }
+        showNote("Screen sharing is off.\nTap Wake to see the phone again.");
+        setStatus("App closed. Screen sharing is off.");
+    }
+
+    /** Wake was asked for after Close app: this tab goes on as after its own Sleep button (the picture starts when the phone says it is awake). */
+    private void openSharing() {
+        sharingOff = false;
+        beginProfile();
+        pollGen++;
+        act.ui.removeCallbacks(statePoll);
+        act.ui.postDelayed(statePoll, ScreenPace.ACTIVE_POLL_MS);
+        if (mode == 1) {
+            startPictures();
+        }
+        pace();
     }
 
     private void stopStreams() {
@@ -736,7 +794,7 @@ final class ScreenTab extends Tab {
     private final Runnable statePoll = new Runnable() {
         @Override
         public void run() {
-            if (!shown || appShown) {
+            if (!shown || appShown || sharingOff) {
                 return; // R9: while the Run app covers the tab, nothing is asked (resumeAfterApp starts again)
             }
             final int gen = pollGen;
@@ -843,8 +901,8 @@ final class ScreenTab extends Tab {
     }
 
     private void startVideo() {
-        if (appShown) {
-            return; // an app is shown over this tab: see appShown
+        if (appShown || sharingOff) {
+            return; // an app is shown over this tab, or it was closed: see appShown and sharingOff
         }
         stopVideo();
         String host = Net.phoneHost(act);
@@ -1311,8 +1369,8 @@ final class ScreenTab extends Tab {
     };
 
     private void startPictures() {
-        if (appShown) {
-            return; // an app is shown over this tab: see appShown
+        if (appShown || sharingOff) {
+            return; // an app is shown over this tab, or it was closed: see appShown and sharingOff
         }
         stopPictures();
         polling = true;
@@ -1642,6 +1700,9 @@ final class ScreenTab extends Tab {
             return; // the last press is still being carried out, or there was nothing to do
         }
         final boolean wantOn = power.wanted();
+        if (sharingOff && wantOn) {
+            openSharing();
+        }
         woke = wantOn;
         setStatus(wantOn ? "Waking the phone…" : "Putting the phone to sleep…");
         if (wantOn) {
@@ -1672,8 +1733,11 @@ final class ScreenTab extends Tab {
             } else {
                 power.failed(now);
             }
+            if (sharingOff) {
+                power.forceOff(); // the answer to a press from before the app: its Close app came after it and has the last word
+            }
             phoneOn = power.on();
-            if (!shown) {
+            if (!shown || sharingOff) {
                 return;
             }
             paintBars();
@@ -1872,7 +1936,7 @@ final class ScreenTab extends Tab {
             public void closed(boolean video, boolean power) {
                 hideOverlay();
                 applyAwake(); // "Reset all" may have changed the tablet's keep-awake choice
-                if (power) {
+                if (power && !sharingOff) {
                     beginProfile();
                 }
                 if (video) {

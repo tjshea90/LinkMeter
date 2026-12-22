@@ -705,6 +705,14 @@ location off.
   app shown (the Launcher's `SENT_CAP_MS` of 25 s only matters if tidy + Wi-Fi + saver take longer than that: then the tablet's Wi-Fi goes off a little early and
   Bluetooth carries the rest), whether the phone's own home app answers `Menus.goHome`.
 
+## Run app: an idle app stays visible, Close app switches the phone off (2026-12-22, round 61, NOT RUN ON A DEVICE)
+
+- `DisplayAwake` / `DisplayAwakeRules` (`DisplayAwakeRulesTest`), in the video helper, only for a display of its own (`stream new`): a dim screen lock for exactly that display, a look every 4 s on a still
+  picture, a wake when it is found asleep while the phone is awake. The `LMSTREAM` line has a 7th field (1 lock held, 0 refused, -1 mirror); a packet length of -2 (`ScreenEncoder.WOKEN`) means "was
+  asleep, woken" (counted in the Probe's "Last videos"). Why: `StreamGuard.holdScreen`'s lock holds only the phone's own screen since Android 16/17. The story: `docs/RUN_APP_IDLE_R61.md`.
+- Close app: `AppStream.end` sends `/screen/appclose` and always a Sleep (`PhonePower.sleepAfterApp`), and tells the tab that opened it `closed(done)`. `ScreenTab.sharingOff` (set by `closeSharing`) then keeps
+  its video, pictures and state questions off and lets the tablet sleep until Wake / a tap (`openSharing`), another app (`pauseForApp`) or `onShow`.
+
 ## Run app: PIN, wake, sizing (2026-12-09 fifteenth round, NOT RUN ON A DEVICE)
 
 - PIN: `PhonePin` (phone, SharedPreferences `phonepin`: pin, wrong-try count) is set by `PUT /screen/pinsave` (4 to 16 digits, empty = forget; `GET /screen/pinstate`

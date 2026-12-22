@@ -114,6 +114,22 @@ public final class PhonePowerTest {
             check(q.on(), "forceOff does not argue with a press in progress");
         }
         // random stories: whatever happens, once a press is over and the quiet time has passed, the phone's real state wins
+        // round 61: is the phone put to sleep when Run app's window has gone (all sixteen cases)
+        for (int i = 0; i < 16; i++) {
+            boolean closePressed = (i & 1) != 0;
+            boolean nextApp = (i & 2) != 0;
+            boolean woken = (i & 4) != 0;
+            boolean option = (i & 8) != 0;
+            boolean sleeps = PhonePower.sleepAfterApp(closePressed, nextApp, woken, option);
+            String w = "close " + closePressed + ", next app " + nextApp + ", woken " + woken + ", option " + option;
+            if (nextApp) {
+                check(!sleeps, w + ": the phone stays awake for the next app");
+            } else if (closePressed) {
+                check(sleeps, w + ": Close app always switches the phone's screen off");
+            } else {
+                check(sleeps == (woken && option), w + ": any other end only for a phone this tablet woke, and only with the option");
+            }
+        }
         for (int seed = 0; seed < 3000; seed++) {
             Random r = new Random(seed);
             PhonePower p = new PhonePower();

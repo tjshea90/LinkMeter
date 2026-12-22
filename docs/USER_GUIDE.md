@@ -70,6 +70,12 @@ always.
   is LinkMeter's (it shows nothing on the phone); your own keyboard is put back when you close the app. Switch it off in Options >
   Keyboard > "Run app: open the tablet's keyboard by itself" (then only the Type button opens it). Type opens the keyboard on the
   first press either way.
+- **Run app > Close app** (the first button of the side panel): closes the app on the phone, ends the picture, and switches the phone's
+  screen off, also when the phone was already awake before. The Screen tab stays black after it ("Screen sharing is off"): press
+  **Wake** or tap the black picture to see the phone again, or open the tab again later. If the phone does not answer, a message
+  says that its screen did not turn off. The hotspot, Fast Wi-Fi, texts and calls go on with the phone's screen off, as after the
+  Sleep button. (Home, Recents and Last app go to another app instead: the phone stays awake for it.) An app you leave open and do not
+  touch stays visible; it no longer goes black after a while.
 - **Texts:** off until you switch them on at the phone (card "Texts"). The list opens at once and keeps itself up to date (a new text
   appears within a second or two, no need to open the conversation). Under each name the list shows the last message, also for a group
   text or a picture message (a picture alone reads "Attachment"; when the phone's list has no words for one, the tablet asks for that

@@ -33,3 +33,31 @@ taken apart), not seen on the phone.
 - Battery: the display was already meant to be on all the time a Run app video runs (that is what the old lock was for); the phone's own
   screen is held exactly as before. Novig and the other apps that stay on the phone's own screen have no display of their own and are not
   touched.
+
+## B. Close app
+
+- Before: Close app closed the app on the phone; the phone's screen was only switched off when the tablet had woken it for the app (and the
+  option "Turn the phone's screen off when I leave" was on), and the Screen tab started its picture of the phone again at once.
+- Now (`AppStream.end`, `PhonePower.sleepAfterApp`): Close app always does three things: closes the app on the phone, ends the picture, and
+  sends the phone the Sleep button's own order, whoever woke the phone.
+- The Screen tab stays off after it (`ScreenTab.sharingOff`): black, "Screen sharing is off. Tap Wake to see the phone again.", no video, no
+  pictures, no questions to the phone every 3 s, the phone's own timeout and brightness put back, and the tablet no longer held awake. It
+  comes back with Wake, a tap on the black picture (the option for that is on by default), another app, or when the tab is opened again
+  (opening the tab never wakes the phone).
+- IF CLOSING THE APP FAILS: the phone's screen and the sharing go off all the same, and a message says the app could not be closed. If the
+  phone's screen does not go off (no link: tried over the hotspot, then Bluetooth), a message says so.
+- "Another app" (Home, Recents, Last app, the list of an app on the phone's own screen) is not Close app: the phone stays awake for the next one.
+  A window that ends in another way (the tablet away for half a minute) keeps its old rule.
+- Fast Wi-Fi, texts, calls: the Sleep is the same order the Sleep button has always sent; the hotspot, the Fast Wi-Fi relay, texts and calls run
+  in the phone's foreground service with the screen off, as with Sleep. Nothing about them was changed.
+- Also from the Texts tab's "Messages app" (the same window and button). The Texts tab itself goes on as before.
+- `turningOff`: an app picked in the second or two before that Sleep has landed counts as one the phone was woken for (so Cancel puts it back to sleep).
+
+## Check on the devices (nobody has yet)
+
+Install on BOTH: the black screen is fixed on the phone, Close app on the tablet.
+1. Tablet: Run app, open Claude Duet, touch nothing for 5 minutes: still visible, and the first touch works.
+2. Close app: the phone's screen goes dark within a few seconds, the tablet's Screen tab is black with "Screen sharing is off".
+3. Wake: the phone's picture comes back. Do 2 once more with the phone already awake and in the hand before Run app.
+4. With Fast Wi-Fi on, after Close app: a page still loads on the tablet; a text still arrives.
+If an app still goes black: tablet, Phone tab > More > "Probe phone", the lines under "Last videos" (does one say "display woken"?).

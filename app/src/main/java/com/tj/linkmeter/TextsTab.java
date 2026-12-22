@@ -1399,7 +1399,7 @@ final class TextsTab extends Tab {
 
     /** Round 56: the real Google Messages of the phone, on this tablet (the Run app), for what the Texts view cannot do. */
     private void openMessagesApp() {
-        AppStream.open(act, "com.google.android.apps.messaging", "Messages", this::pauseForApp, this::resumeAfterApp);
+        AppStream.open(act, "com.google.android.apps.messaging", "Messages", this::pauseForApp, done -> resumeAfterApp());
     }
 
     private void pauseForApp() {

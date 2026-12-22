@@ -439,6 +439,7 @@ final class AdvancedPanel {
                 Ui.lp(c, 2));
         col.addView(check("Turn the phone's screen off when I leave (if I woke it from here)", prefs.sleepOnLeave(),
                 prefs::setSleepOnLeave), Ui.lp(c, 6));
+        col.addView(note("Close app in Run app always turns the phone's screen off, whatever is chosen here."), Ui.lp(c, 2));
         col.addView(check("Wake a sleeping phone when I tap the picture", prefs.tapToWake(), prefs::setTapToWake));
         phoneInfo = Ui.text(c, host.phoneText(), 12, Ui.DIM, false);
         col.addView(phoneInfo, Ui.lp(c, 6));
