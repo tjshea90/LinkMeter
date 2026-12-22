@@ -70,8 +70,8 @@ public final class FastQuietTest {
         scene("the app closed its side, then reset; the server says nothing", FastQuietTest::appGone);
         scene("the app gives up while the phone is still connecting", FastQuietTest::gaveUp);
         scene("the server stalls an upload, the app resets", FastQuietTest::uploadGone);
-        scene("both sides closed, the tablet has not read the rest yet", FastQuietTest::restForTablet);
-        scene("both sides closed, the server has not read the rest yet", FastQuietTest::restForServer);
+        scene("both sides closed, the tablet has not read the rest yet", () -> rest(true));
+        scene("both sides closed, the server has not read the rest yet", () -> rest(false));
         scene("speed and cost of a download while two dead connections hang about", FastQuietTest::download);
         yes(relay.failed == 0, "no relay event threw (" + relay.failed + ")");
         relay.stop();
@@ -184,56 +184,44 @@ public final class FastQuietTest {
         l.net.close();
     }
 
-    private static void restForTablet() throws Exception {
-        Link l = new Link();
-        l.app.getOutputStream().write(new byte[100]);
-        l.app.shutdownOutput();
-        yes(readAll(l.net.getInputStream()) == 100, "the server got the question and the end");
-        long[] sent = new long[1];
-        Thread w = sendMuch(l.net, 24 * 1024 * 1024, sent);
-        Thread.sleep(700);
-        quiet("the answer waits for a slow tablet");
-        // the tablet reads all but the last part, so that the server's end has reached the phone while its last bytes still wait there
-        InputStream in = l.app.getInputStream();
-        byte[] b = new byte[16 * 1024];
-        long got = 0;
-        while (w.isAlive()) {
-            int n = in.read(b);
-            if (n < 0) {
-                break;
+    /**
+     * The far end closed and the near end closed, and the relay still holds the last few KB for a reader that is slow: how much has to be
+     * sent for that is found with a first connection (sent in small steps until the relay takes no more), then done with a second one.
+     */
+    private static void rest(boolean down) throws Exception {
+        long holds = 0;
+        for (int round = 0; round < 2; round++) {
+            Link l = new Link();
+            Socket from = down ? l.net : l.app;
+            Socket to = down ? l.app : l.net;
+            to.getOutputStream().write(new byte[100]);
+            to.shutdownOutput(); // the reader has said all it had to say
+            yes(readAll(from.getInputStream()) == 100, "its own words and its end arrived");
+            long start = down ? relay.bytesDown : relay.bytesUp;
+            byte[] step = new byte[8 * 1024];
+            long sent = 0;
+            while (round == 0 || sent < holds - 5 * step.length) {
+                from.getOutputStream().write(step);
+                sent += step.length;
+                long until = System.nanoTime() + 60_000_000L;
+                while ((down ? relay.bytesDown : relay.bytesUp) - start < sent && System.nanoTime() < until) {
+                    Thread.sleep(0, 200_000);
+                }
+                if ((down ? relay.bytesDown : relay.bytesUp) - start < sent) {
+                    holds = (down ? relay.bytesDown : relay.bytesUp) - start;
+                    break; // the relay's own buffer is full too
+                }
             }
-            got += n;
-        }
-        Thread.sleep(200);
-        quiet("the server has closed, the last bytes wait for the tablet");
-        got += readAll(in);
-        yes(got == sent[0], "the tablet got every byte (" + got + " of " + sent[0] + ")");
-        l.app.close();
-        l.net.close();
-    }
-
-    private static void restForServer() throws Exception {
-        Link l = new Link();
-        l.net.shutdownOutput();
-        yes(l.app.getInputStream().read() == -1, "the app sees the server's end");
-        long[] sent = new long[1];
-        Thread w = sendMuch(l.app, 24 * 1024 * 1024, sent);
-        InputStream in = l.net.getInputStream();
-        byte[] b = new byte[16 * 1024];
-        long got = 0;
-        while (w.isAlive()) {
-            int n = in.read(b);
-            if (n < 0) {
-                break;
+            if (round == 1) {
+                from.shutdownOutput();
+                Thread.sleep(200);
+                quiet("the last bytes wait in the relay, both sides have closed (" + sent / 1024 + " KB sent, " + holds / 1024 + " fit)");
+                long got = readAll(to.getInputStream());
+                yes(got == sent, "every byte arrived (" + got + " of " + sent + ")");
             }
-            got += n;
+            rst(l.app);
+            rst(l.net);
         }
-        Thread.sleep(200);
-        quiet("the app has closed, the last bytes wait for the server");
-        got += readAll(in);
-        yes(got == sent[0], "the server got every byte (" + got + " of " + sent[0] + ")");
-        l.app.close();
-        l.net.close();
     }
 
     private static void download() throws Exception {

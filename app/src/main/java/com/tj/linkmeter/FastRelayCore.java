@@ -110,6 +110,8 @@ final class FastRelayCore {
     private long lastRefresh;
     private long nextFlowSweep = Long.MAX_VALUE;
     private int pairCount;
+    /** Keeps this thread asleep on Android while a connection's far end is gone and nothing is wanted from it (round 65). */
+    final SelectorRest rest = new SelectorRest();
 
     /** For the phone's screen and status (only the relay's thread writes them). */
     volatile long bytesUp;
@@ -225,6 +227,7 @@ final class FastRelayCore {
                 } else {
                     selector.select(Math.max(1, wake - now));
                 }
+                boolean did = !selector.selectedKeys().isEmpty();
                 Iterator<SelectionKey> it = selector.selectedKeys().iterator();
                 while (it.hasNext()) {
                     SelectionKey k = it.next();
@@ -257,8 +260,9 @@ final class FastRelayCore {
                         }
                     }
                 }
-                dnsReplies();
+                did |= dnsReplies();
                 now = mono();
+                did |= now >= wake;
                 deadlines(now);
                 if (now >= nextFlowSweep) {
                     sweepFlows(now);
@@ -271,6 +275,7 @@ final class FastRelayCore {
                     lastRefresh = now;
                     busy.busy(true); // still busy: the Android side renews its wake lock (it times out by itself otherwise)
                 }
+                rest.turn(selector, did);
             }
         } catch (IOException | ClosedSelectorException e) {
             // the selector broke: stop
@@ -532,12 +537,8 @@ final class FastRelayCore {
         if (p.t2s.position() > 0) {
             so |= SelectionKey.OP_WRITE;
         }
-        if (p.tk.isValid() && p.tk.interestOps() != to) {
-            p.tk.interestOps(to);
-        }
-        if (p.sk.isValid() && p.sk.interestOps() != so) {
-            p.sk.interestOps(so);
-        }
+        p.tk = SelectorRest.want(p.t, p.tk, selector, to, p);
+        p.sk = SelectorRest.want(p.s, p.sk, selector, so, p);
     }
 
     private void maybeDone(Pair p) {
@@ -837,15 +838,19 @@ final class FastRelayCore {
         }
     }
 
-    private void dnsReplies() {
+    /** True if there was any. */
+    private boolean dnsReplies() {
+        boolean any = false;
         Object[] r;
         while ((r = dnsDone.poll()) != null) {
+            any = true;
             try {
                 dnsReply(r);
             } catch (RuntimeException e) {
                 isolated(e); // that answer is lost: the tablet asks again
             }
         }
+        return any;
     }
 
     private void dnsReply(Object[] r) {
