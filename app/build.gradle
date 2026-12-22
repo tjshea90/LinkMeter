@@ -58,3 +58,6 @@ dependencies {
     implementation 'dev.rikka.shizuku:api:13.1.5'
     implementation 'dev.rikka.shizuku:provider:13.1.5'
 }
+
+// Round 66: every release carries a speed profile of the whole app, so Android compiles it at the install (the script says how). No library.
+apply from: rootProject.file('gradle/speed-profile.gradle')
