@@ -902,6 +902,9 @@ final class SmsStore {
      * look at the database every 30 seconds, for a change the observer missed); without one, a scan.
      */
     String stamp() {
+        if (Boolean.TRUE.equals(QUIET.get())) {
+            return scanStamp(); // the background badge look: one form whether Texts is awake or asleep
+        }
         ensureWatching();
         if (!watching) {
             return scanStamp();

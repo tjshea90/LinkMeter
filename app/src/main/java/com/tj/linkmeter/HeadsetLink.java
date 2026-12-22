@@ -445,7 +445,11 @@ final class HeadsetLink {
             return Calls.BATTERY_UNKNOWN;
         }
         if (d != null) {
-            keep(a, levelHere(d));
+            int here = levelHere(d);
+            keep(a, here);
+            if (here >= 0) {
+                shellKnown.replace(a, SystemClock.elapsedRealtime()); // only an existing entry: not stale while Android answers
+            }
         }
         Integer v = batteries.get(a);
         Long known = shellKnown.get(a);

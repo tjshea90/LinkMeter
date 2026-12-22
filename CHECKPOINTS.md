@@ -495,3 +495,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-22T03:48:41Z WORK IN PROGRESS (not finished, not built): round 62: pre-release review done (docs/PRERELEASE_REVIEW_v0.2.337.md: no High, no Medium, 2 Low), both fixed; next: type-check and tests on the fixes, fetch, release
 - 2026-12-22T03:52:08Z round 62: a Screenshot button in the Screen tab and in Run app: a full-size screenshot of the phone, taken from the tablet and saved in the phone's own Screenshots folder; both devices need this version; review in docs/PRERELEASE_REVIEW_v0.2.337.md
 - 2026-12-22T03:56:46Z docs: round 62 closed, v0.2.337 released and its APK checked
+- 2026-12-22T04:17:08Z WORK IN PROGRESS (not finished, not built): round 63 (AI Hub audit): F1-F5 done, tests pass; next F6, F7, F8 (review, release from claude/screenshot-r62)

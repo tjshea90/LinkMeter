@@ -2,6 +2,7 @@ package com.tj.linkmeter;
 
 import android.content.Context;
 import android.os.Build;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.telephony.ServiceState;
 import android.telephony.TelephonyManager;
@@ -1053,9 +1054,21 @@ final class Actions {
         sb.append("$ the last Wakes and Sleeps, oldest first\n").append(Screen.powerLog()).append("\n\n");
         // blurry video that stays: the bitrate the last built-in video ended at and how low it went (run the Probe right after it blurs)
         sb.append("$ the last built-in video's bitrate\n").append(Screen.videoLog(c)).append("\n\n");
+        // a shell command that cannot run (Shizuku not ready, which is when this report is wanted) says so and the report goes on; the budget keeps
+        // the answer inside the tablet's 60 s limit
+        long from = SystemClock.elapsedRealtime();
         for (String cmd : cmds) {
             sb.append("$ ").append(cmd).append('\n');
-            sb.append(Priv.run(cmd, 20).out).append("\n\n");
+            if (SystemClock.elapsedRealtime() - from > 35_000) {
+                sb.append("(not run: the report ran out of time)");
+            } else {
+                try {
+                    sb.append(Priv.run(cmd, 20).out);
+                } catch (IOException | RuntimeException e) {
+                    sb.append("(not run: ").append(e.getMessage()).append(')');
+                }
+            }
+            sb.append("\n\n");
         }
         sb.append("$ the battery current as the app reads it (BatteryManager)\n").append(Status.currentText(c)).append("\n\n");
         return sb.toString();

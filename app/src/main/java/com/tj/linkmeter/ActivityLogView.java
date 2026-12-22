@@ -2,6 +2,7 @@ package com.tj.linkmeter;
 
 import android.app.Dialog;
 import android.graphics.drawable.ColorDrawable;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -80,6 +81,11 @@ final class ActivityLogView {
     private volatile long seenLen = -1;
     private volatile long seenMod = -1;
     private boolean other;
+    /**
+     * Main thread only: "The other device" has been tapped, so it is asked (until then nothing is sent to it). Once asking, the loop runs until
+     * pause or close: a request in flight cannot be interrupted, so stopping it on every tab tap would stack held requests on the other device.
+     */
+    private boolean wantRemote;
 
     private final List<ActivityEntry> thisRows = new ArrayList<>();
     private final List<ActivityEntry> otherRows = new ArrayList<>();
@@ -129,6 +135,12 @@ final class ActivityLogView {
     private void startLoops() {
         final int g = ++gen;
         pollLocal(g);
+        if (wantRemote) {
+            startRemote(g);
+        }
+    }
+
+    private void startRemote(final int g) {
         final long since = otherSince; // the rows applied so far (UI thread); the worker then advances its own copy (round 59 review R1)
         new Thread(() -> pollRemote(g, since), "activity-log-view-remote").start();
     }
@@ -191,6 +203,12 @@ final class ActivityLogView {
         thisBtn.setTextColor(other ? Ui.DIM : Ui.ACCENT);
         otherBtn.setTextColor(other ? Ui.ACCENT : Ui.DIM);
         repaint();
+        if (toOther && !wantRemote) {
+            wantRemote = true;
+            if (open && !paused) {
+                startRemote(gen);
+            }
+        }
     }
 
     private void repaint() {
@@ -246,6 +264,7 @@ final class ActivityLogView {
         // `since` is this run's own: the next ask must not wait for the UI thread to apply the last answer, or the same rows come
         // back and show twice (round 59 review R1). `otherSince` is moved only by the applied answers, so a run that was stopped
         // before its answer was applied leaves the next run to ask from the same point again.
+        boolean first = true;
         while (open && g == gen) {
             String host = Net.peerHost(act);
             if (host.isEmpty()) {
@@ -255,11 +274,20 @@ final class ActivityLogView {
             }
             try {
                 RemoteActivity ra = new RemoteActivity(new PeerLink(host, Net.peerToken(act), 8000));
-                RemoteActivity.Answer a = ra.rows(since, REMOTE_WAIT_S);
+                int wait = first ? 0 : REMOTE_WAIT_S; // the first look answers at once
+                long asked = SystemClock.elapsedRealtime();
+                RemoteActivity.Answer a = ra.rows(since, wait);
+                first = false;
                 for (ActivityEntry e : a.rows) {
                     since = Math.max(since, e.whenMs);
                 }
                 applyRemote(g, a);
+                if (wait > 0) {
+                    long pause = RemoteActivity.retryPauseMs(a, SystemClock.elapsedRealtime() - asked);
+                    if (pause > 0) {
+                        sleepQuiet(pause); // a log that is off or locked answers at once: asking again with no pause was a tight loop
+                    }
+                }
             } catch (IOException e) {
                 applyRemoteNote(g, TextsTab.explain(e));
                 sleepQuiet(5000);

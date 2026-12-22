@@ -115,7 +115,23 @@ public final class ActivityApiTest {
         }
     }
 
+    private static void retryPause(boolean locked, boolean rows, long tookMs, long want) {
+        RemoteActivity.Answer a = new RemoteActivity.Answer();
+        a.locked = locked;
+        if (rows) {
+            a.rows.add(null);
+        }
+        long got = RemoteActivity.retryPauseMs(a, tookMs);
+        check(got == want, "retry pause, locked=" + locked + " rows=" + rows + " took=" + tookMs + " ms: " + got + ", want " + want);
+    }
+
     public static void main(String[] args) throws Exception {
+        // the viewer's wait before asking again (an off or locked log answers at once: asking again with no pause was a tight loop)
+        retryPause(true, false, 30, 5000);
+        retryPause(true, false, 20000, 5000);
+        retryPause(false, true, 30, 0);
+        retryPause(false, false, 20000, 0);
+        retryPause(false, false, 40, 5000);
         try (Server s = new Server()) {
             RemoteActivity ra = s.activity();
             Fake f = s.fake;

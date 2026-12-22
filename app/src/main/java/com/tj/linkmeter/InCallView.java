@@ -31,7 +31,7 @@ final class InCallView extends LinearLayout {
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
-            if (isAttachedToWindow()) {
+            if (isAttachedToWindow() && getWindowVisibility() == View.VISIBLE) {
                 paintStatus();
                 ui.postDelayed(this, 1000);
             }
@@ -201,6 +201,16 @@ final class InCallView extends LinearLayout {
         super.onAttachedToWindow();
         ui.removeCallbacks(tick);
         ui.postDelayed(tick, 1000);
+    }
+
+    /** Out of sight (Home pressed during a call): no repaint every second; back in sight: painted at once, then every second again. */
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        ui.removeCallbacks(tick);
+        if (visibility == View.VISIBLE) {
+            ui.post(tick);
+        }
     }
 
     @Override

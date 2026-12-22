@@ -27,6 +27,11 @@ final class RemoteActivity {
         this.link = link;
     }
 
+    /** Wait before asking again after an answer to a request that asked the other device to hold on. 0: ask at once. */
+    static long retryPauseMs(Answer a, long tookMs) {
+        return a.rows.isEmpty() && (a.locked || tookMs < 1000) ? 5000 : 0;
+    }
+
     private static IOException problem(int code, String body) {
         if (code == 401) {
             return new IOException("the other device does not know this one (not paired)");
