@@ -1,4 +1,4 @@
-# Pre-release review for v0.2.352 (round 69, AI Hub merged audit)
+# Pre-release review for v0.2.353 (round 69, AI Hub merged audit)
 
 Diff reviewed: `v0.2.351..fb1afeb`, by one fresh-context reviewer that got only the diff, the repo and the list of audit items.
 2026-12-23. In a copy it ran `tools/test.sh`, `tools/fast_e2e.sh` (41 checks) and `tools/activity_e2e.sh` (26 checks): all pass.
