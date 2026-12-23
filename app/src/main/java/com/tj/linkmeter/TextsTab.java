@@ -814,7 +814,7 @@ final class TextsTab extends Tab {
             try {
                 st = remote().grant();
             } catch (IOException e) {
-                err = e.getMessage();
+                err = Client.say(e);
             }
             final Sms.State fs = st;
             final String fe = err;

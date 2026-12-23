@@ -141,6 +141,8 @@ final class AppStream {
     private static final String RUN = Long.toString(new java.util.Random().nextLong() >>> 1, 36);
     /** The "Apps" button ended an app without telling the Screen tab (the next app is being chosen): if none is chosen, the tab is told then. */
     private static volatile boolean closeOwed;
+    /** The hooks came with the list (the Screen tab's pick), not with one app opened at once (the Texts tab's open). UI thread only. */
+    private static boolean hooksOfPick;
     private boolean started;
     private boolean gotFrame;
     private boolean paused;
@@ -186,10 +188,14 @@ final class AppStream {
 
     /** Asks the phone which apps it has, lets the user pick one, and shows it. */
     static void pick(final MainActivity act, Runnable onOpen, OnClose onClose) {
+        if (!hooksOfPick) {
+            payOwed(); // the Texts tab waits for word of its app: it is told now, before its hooks are replaced
+        }
+        // a debt to the Screen tab itself stays: this list pays it when it ends without an app (pickEnded), a chosen app clears it (show)
         onOpenHook = onOpen;
         onCloseHook = onClose;
         hookOwner = act;
-        closeOwed = false;
+        hooksOfPick = true;
         pick(act);
     }
 
@@ -227,10 +233,11 @@ final class AppStream {
 
     /** Round 58 (audit T5): the same, with the caller's own hooks (the Texts tab rests its questions while the app covers it). */
     static void open(final MainActivity act, final String pkg, final String label, Runnable onOpen, OnClose onClose) {
+        payOwed(); // a list that was still loading is dropped below: the tab that waits for it is told while its hooks are still here
+        hooksOfPick = false;
         onOpenHook = onOpen;
         onCloseHook = onClose;
         hookOwner = onOpen != null || onClose != null ? act : null; // round 57 (this branch, N1/R1): whose tab the hooks belong to
-        closeOwed = false;
         final int gen = PICK_GEN.incrementAndGet();
         final boolean goingOff = turningOff;
         Call.runOverHotspot(act, "GET", "/screen/state", 4000, (okState, textState, jsonState) -> {
@@ -784,9 +791,9 @@ final class AppStream {
             damagedCount = 0;
             retry.reset();
         }
-        keepScreenOn(true); // round 64: held while a picture plays or is being tried for; a pause or giving up lets go
         final String host = Net.phoneHost(act);
         if (host.isEmpty()) {
+            keepScreenOn(false); // nobody knows when the hotspot comes back: the tablet may time out as usual while this waits
             say("The tablet is not on the phone's hotspot. Waiting for it…");
             // round 44 (Mica F2a): asked again every 3 s while this window is open, so the video starts by itself once the hotspot is back
             final int hg = gen;
@@ -797,6 +804,7 @@ final class AppStream {
             }, 3000);
             return;
         }
+        keepScreenOn(true); // round 64: held while a picture plays or is being tried for; a pause or giving up lets go
         int sw = stage.getWidth();
         int sh = stage.getHeight();
         final int stageShort = Math.min(sw, sh);
@@ -1162,7 +1170,7 @@ final class AppStream {
             try {
                 n = CtlChannel.open(host, Cfg.token(act), forApp);
             } catch (IOException e) {
-                err = String.valueOf(e.getMessage());
+                err = Client.say(e);
             }
             final CtlChannel fc = n;
             final String fe = err;
@@ -2209,6 +2217,11 @@ final class AppStream {
     /** The list ended without an app (Cancel, back, a list that did not come): the phone goes back to sleep and the Screen tab, if it was paused for the app before, goes on. */
     private static void pickEnded(MainActivity act) {
         sleepIfWoken(act);
+        payOwed();
+    }
+
+    /** Tells the tab that was paused for an app that the app is gone, if it has not been told yet ({@link #closeOwed}). UI thread only. */
+    private static void payOwed() {
         if (closeOwed) {
             closeOwed = false;
             OnClose r = onCloseHook;

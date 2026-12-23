@@ -459,9 +459,12 @@ final class TunStack {
             return up.room();
         }
 
-        /** Bytes after sndNxt that are waiting in down (sent ones are kept until the app acknowledges them). */
+        /**
+         * Bytes after sndNxt that are waiting in down (sent ones are kept until the app acknowledges them). The FIN counts only while it is
+         * under way: once acknowledged, sndUna is past it (counted still, it made a byte that does not exist, and a reset 33 s later).
+         */
         int unsent() {
-            return down.size() - (sndNxt - sndUna - (finSent ? 1 : 0));
+            return down.size() - (sndNxt - sndUna - (finSent && !finAcked ? 1 : 0));
         }
     }
 
@@ -750,6 +753,10 @@ final class TunStack {
                 n--;
             }
             c.down.drop(Math.min(n, c.down.size()));
+            if (c.finAcked && c.down.size() == 0 && c.down.capacity() > 0) {
+                allocated -= c.down.release(); // nothing more comes this way: a half-closed connection may stay for long, its buffer need not
+                memoryFreed();
+            }
             c.sndUna = a;
             c.appWnd = wnd;
             c.dupAcks = 0;
@@ -968,8 +975,13 @@ final class TunStack {
         open = conns.size();
         c.timerKind = T_NONE;
         c.timerAt = 0;
+        memoryFreed();
+    }
+
+    /** The budget has room again: a connection that waited for it reads again (interest() sets starved anew if there is still too little). */
+    private void memoryFreed() {
         if (starved) {
-            starved = false; // the budget has room again: a connection that waited for it reads again (interest() sets it anew if not)
+            starved = false;
             for (Conn o : conns.values()) {
                 interest(o);
             }

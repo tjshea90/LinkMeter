@@ -135,6 +135,20 @@ public final class ScreenPaceTest {
         }
         yes(!ever, "touched every 29 minutes with the phone on: never resting");
 
+        // v0.2.352: a phone that is not heard from (out of range, hotspot off)
+        long s = 1000L;
+        yes(!ScreenPace.resting(true, NOW, 0, NOW - 5 * MIN, NOW - 119 * s), "silent for 119 s: not yet");
+        yes(ScreenPace.resting(true, NOW, 0, NOW - 5 * MIN, NOW - 2 * MIN), "silent for two minutes, nobody touched the tab: resting");
+        yes(!ScreenPace.resting(true, NOW, 0, NOW - 10 * s, NOW - 10 * MIN), "silent for ten minutes, touched 10 s ago: not resting");
+        yes(ScreenPace.resting(true, NOW + 110 * s, 0, NOW - 10 * s, NOW - 10 * MIN), "...and two minutes after that touch: resting");
+        for (boolean on : new boolean[] {true, false}) {
+            for (long o : since) {
+                for (long a : since) {
+                    eq(oracle(on, o, a), ScreenPace.resting(on, NOW, NOW - o, NOW - a, 0), "a phone that answers: as before, on=" + on + " " + o + " " + a);
+                }
+            }
+        }
+
         // what rests: the hold-awake
         for (int m = 0; m < 8; m++) {
             boolean shown = (m & 1) != 0;

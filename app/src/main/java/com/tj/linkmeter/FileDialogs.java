@@ -93,6 +93,7 @@ final class FileDialogs {
             d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
         }
         d.show();
+        et.requestFocus(); // since Android 9 the keyboard only comes for a field that has the focus
     }
 
     static void confirmDelete(Activity a, List<String> names, String where, final Runnable ok) {

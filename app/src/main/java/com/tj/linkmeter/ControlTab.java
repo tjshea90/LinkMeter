@@ -936,7 +936,7 @@ final class ControlTab extends Tab {
                     ok = r.code == 200;
                 }
             } catch (IOException e) {
-                text = "Couldn't update the phone: " + e.getMessage();
+                text = "Couldn't update the phone: " + Client.say(e);
             }
             final boolean fOk = ok;
             final String fText = text;

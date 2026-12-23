@@ -162,6 +162,7 @@ public final class FastE2E {
             bigUpload();
             parallel();
             halfClose();
+            serverClosesFirst(engine);
             serverSpeaksFirst();
             refused();
             reset();
@@ -294,6 +295,20 @@ public final class FastE2E {
                 }
                 // the client closed its side: answer after that, which only works if the half-close was passed on
                 out.write(("BYE " + count + " " + sb.toString().hashCode() + "\n").getBytes(StandardCharsets.US_ASCII));
+            } else if (w[0].equals("LATE")) {
+                out.write(new byte[1000]);
+                x.shutdownOutput(); // its own end first; it goes on reading until the app's end
+                long late = 0;
+                char[] cb = new char[8192];
+                int k;
+                try {
+                    while ((k = r.read(cb)) > 0) {
+                        late += k;
+                    }
+                    lateGot = "" + late;
+                } catch (IOException e) {
+                    lateGot = late + ", then " + e.getMessage();
+                }
             } else if (w[0].equals("RESETNOW")) {
                 x.setSoLinger(true, 0); // a reset at once, with nothing sent: the app is waiting in read and sends nothing more
             } else if (w[0].equals("LEAVE")) {
@@ -449,6 +464,53 @@ public final class FastE2E {
         pool.shutdown();
         yes(good == 96, "96 downloads at once (48 at a time), all whole: " + good);
     }
+
+    /**
+     * The server closes its side first and goes on listening (TCP allows it). The app has read the end, waits longer than the ten retries
+     * of a segment take (about 33 s), and only then uploads: every byte must arrive and nobody may see a reset. Until v0.2.351 the engine
+     * counted its FIN again after it was acknowledged, sent a byte that does not exist and reset the connection when nobody took it.
+     */
+    private static void serverClosesFirst(TunStack engine) throws Exception {
+        final int n = 300_000;
+        lateGot = null;
+        try (Socket s = connect(BLOB)) {
+            s.getOutputStream().write("LATE\n".getBytes(StandardCharsets.US_ASCII));
+            int got = 0;
+            byte[] buf = new byte[4096];
+            int k;
+            while ((k = s.getInputStream().read(buf)) > 0) {
+                got += k;
+            }
+            yes(got == 1000 && k == -1, "the server closed its side first: the app reads all of it and the end");
+            Thread.sleep(500);
+            int held = 0;
+            for (Object c : ((java.util.Map<?, ?>) field(engine, "conns").get(engine)).values()) {
+                Object down = field(c, "down").get(c);
+                java.lang.reflect.Method m = down.getClass().getDeclaredMethod("capacity");
+                m.setAccessible(true);
+                held += (Integer) m.invoke(down);
+            }
+            yes(held == 0, "and the engine keeps no download memory for it (" + held + " bytes)");
+            Thread.sleep(39_500);
+            byte[] up = new byte[n];
+            java.util.Arrays.fill(up, (byte) 'u');
+            String broke = "";
+            try {
+                s.getOutputStream().write(up);
+                s.shutdownOutput();
+            } catch (IOException e) {
+                broke = String.valueOf(e.getMessage());
+            }
+            yes(broke.isEmpty(), "40 s later the app can still upload, no reset (" + broke + ")");
+        }
+        for (int i = 0; i < 100 && lateGot == null; i++) {
+            Thread.sleep(50);
+        }
+        yes(("" + n).equals(lateGot), "and the server gets every byte and a clean end (" + lateGot + " of " + n + ")");
+    }
+
+    /** What the server of {@link #serverClosesFirst} received after its own end: a count, or how it broke. */
+    private static volatile String lateGot;
 
     private static void halfClose() throws IOException {
         try (Socket s = connect(BLOB)) {

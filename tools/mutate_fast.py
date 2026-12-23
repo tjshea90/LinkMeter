@@ -91,6 +91,8 @@ E2E = [
   "        if (verdict != FastProto.OK && false) {\n            denied++;\n            fail(p, FastProto.DENIED);\n            return;\n        }"),
  ("relay: the tablet's half-close not passed on", RC, "                p.s.shutdownOutput(); // the tablet's app closed its side", "                // p.s.shutdownOutput();"),
  ("relay: a DNS answer keeps the resolver's number", RC, "                    Ip4.w16(reply, 0, id); // the answer carries", "                    // the answer carries"),
+ ("late: the FIN counted again after it was acknowledged", TS, "(finSent && !finAcked ? 1 : 0)", "(finSent ? 1 : 0)"),
+ ("late: a half-closed connection keeps its download buffer", TS, "if (c.finAcked && c.down.size() == 0 && c.down.capacity() > 0) {", "if (false) {"),
  # round 65: dead sockets nobody waits for (they only show with Android's way of waiting, which the run below switches on)
  ("quiet: the relay keeps dead sockets in its selector", RC, "                rest.turn(selector, did);\n", ""),
  ("quiet: the engine keeps dead sockets in its selector", TS, "                rest.turn(selector, did);\n", ""),

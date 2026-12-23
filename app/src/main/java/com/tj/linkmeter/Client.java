@@ -52,6 +52,15 @@ final class Client {
         return m.contains("EPERM") ? "Android blocked this app's network access (check its permissions in Settings > App info, or restart the tablet)" : m;
     }
 
+    /** What to show for an error: {@link #why} for a connection that could not be made, else the error's own message. */
+    static String say(IOException e) {
+        if (e instanceof ConnectFailed) {
+            return why((ConnectFailed) e);
+        }
+        String m = e.getMessage();
+        return m == null || m.isEmpty() ? "the connection was cut off" : m; // (an end of file in the middle of an answer has no message)
+    }
+
     /** The phone was reached but nothing listens (the app on it is not running), as opposed to no route or no network. */
     static boolean refused(ConnectFailed e) {
         Throwable c = e.getCause();

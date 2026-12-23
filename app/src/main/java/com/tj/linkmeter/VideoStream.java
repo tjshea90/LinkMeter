@@ -423,7 +423,7 @@ final class VideoStream {
                     : "The phone did not answer in time";
         } catch (IOException | RuntimeException e) {
             String broken = drainError;
-            why = broken != null ? "The video stopped: " + broken : "The video stopped: " + e.getMessage();
+            why = broken != null ? "The video stopped: " + broken : "The video stopped: " + (e instanceof IOException ? Client.say((IOException) e) : e.getMessage());
         } finally {
             run = false;
             VideoWifi.letGo();

@@ -9,7 +9,6 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
-import android.graphics.drawable.Icon;
 import android.net.ConnectivityManager;
 import android.net.VpnService;
 import android.os.Build;
@@ -574,8 +573,7 @@ public class ActivityVpn extends VpnService {
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Activity Log", NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent off = PendingIntent.getService(this, 1, new Intent(this, ActivityVpn.class).setAction(STOP),
-                PendingIntent.FLAG_IMMUTABLE);
+        // no "Turn off" button: turning the log off needs its password, which the card in the app asks for (a tap opens the app)
         Notification n = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_launcher)
                 .setContentTitle(title)
@@ -584,8 +582,6 @@ public class ActivityVpn extends VpnService {
                 .setContentIntent(open)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .addAction(new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_launcher), "Turn off", off)
-                        .build())
                 .build();
         try {
             if (Build.VERSION.SDK_INT >= 34) {

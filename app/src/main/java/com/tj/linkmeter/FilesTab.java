@@ -723,7 +723,7 @@ final class FilesTab extends Tab implements Transfers.Listener {
             try {
                 items = b.fetch(act);
             } catch (IOException e) {
-                err = String.valueOf(e.getMessage());
+                err = cannot(e);
             }
             if (items != null && b.isFolderView()) {
                 b.fetchInfo(act);
@@ -735,7 +735,7 @@ final class FilesTab extends Tab implements Transfers.Listener {
                     return; // a newer request has been made since
                 }
                 b.loading = false;
-                b.dirty = false;
+                b.dirty = fi == null; // a folder that could not be read is asked for again when the tab is shown again
                 if (fi != null) {
                     b.all = fi;
                     b.applyView(prefs);
@@ -765,6 +765,16 @@ final class FilesTab extends Tab implements Transfers.Listener {
         }, "linkmeter-files-load");
         t.setDaemon(true);
         t.start();
+    }
+
+    /** Why the other device could not be read, in plain words. This tab runs on both devices, so on the phone "the other" is the tablet. */
+    private String cannot(IOException e) {
+        if (!(e instanceof Client.ConnectFailed)) {
+            return Client.say(e);
+        }
+        return Cfg.PHONE.equals(Cfg.mode(act))
+                ? "Couldn't reach the tablet. Check it is on this phone's hotspot with LinkMeter running."
+                : "Couldn't reach the phone: " + Client.say(e);
     }
 
     private void switchSide(int s) {
@@ -1229,7 +1239,7 @@ final class FilesTab extends Tab implements Transfers.Listener {
             try {
                 w.run();
             } catch (IOException e) {
-                err = String.valueOf(e.getMessage());
+                err = cannot(e);
             }
             final String fe = err;
             act.ui.post(() -> {
@@ -1322,7 +1332,7 @@ final class FilesTab extends Tab implements Transfers.Listener {
             j.onSuccess = () -> launch(dest, e.name, chooser);
             begin(j);
         } catch (IOException ex) {
-            toast(String.valueOf(ex.getMessage()));
+            toast(cannot(ex));
         }
     }
 

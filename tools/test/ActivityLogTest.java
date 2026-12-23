@@ -86,6 +86,16 @@ public final class ActivityLogTest {
         // the right key always opens what this log itself wrote, independent of the trimming above
         big.wipe();
         yes(big.readAll().isEmpty(), "wipe leaves nothing to read");
+        big.append(new ActivityEntry(1, 443, "app", "after-wipe.example"));
+        yes(big.readAll().size() == 1, "and the log goes on after a wipe");
+
+        // "Turn off and erase the log": a row that was on its way must not make the file again
+        big.closeAndWipe();
+        big.append(new ActivityEntry(2, 443, "app", "late.example"));
+        yes(!bigFile.exists(), "a row that comes after the log was closed and erased does not bring the file back");
+        ActivityLog next = new ActivityLog(new ActivityRecordFile(bigFile), new AesGcmSealer(ActivityCrypto.randomLogKey()));
+        next.append(new ActivityEntry(3, 443, "app", "next.example"));
+        yes(next.readAll().size() == 1 && next.readAll().get(0).host.equals("next.example"), "a new log in the same place starts clean");
 
         System.out.println(checks + " checks, " + fails + " failed");
         if (fails > 0) {

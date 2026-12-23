@@ -95,6 +95,8 @@ final class ScreenTab extends Tab {
      */
     private long offSince;
     private long lastActivity;
+    /** When the phone was first not heard from (a state question failed); 0 while it answers. At rest after two minutes of that too. */
+    private long silentSince;
     /** Volatile since round 55 (T3): the pictures loop reads it on its own thread to pace a phone whose screen is off. */
     private volatile boolean resting;
     /** What the activity was last told about holding the tablet awake. */
@@ -579,7 +581,8 @@ final class ScreenTab extends Tab {
         } else if (offSince == 0) {
             offSince = now;
         }
-        resting = ScreenPace.resting(phoneOn, now, offSince, lastActivity);
+        // video that still arrives is a sign of life as good as an answer
+        resting = ScreenPace.resting(phoneOn, now, offSince, lastActivity, silentSince == 0 ? 0 : Math.max(silentSince, lastPacketAt));
         // round 64: nothing while a Run app window covers the tab. That window keeps the screen on by itself while it plays and lets
         // go when it pauses; this tab's own hold, taken again on the way back from Home or a screen off, kept a paused one lit for good
         boolean want = ScreenPace.holdAwake(shown && !appShown, prefs != null && prefs.tabletAwake(), resting || sharingOff);
@@ -611,6 +614,7 @@ final class ScreenTab extends Tab {
         sharingOff = false; // round 61: the tab was opened again, so the phone's screen is wanted again (this never wakes the phone)
         lastActivity = SystemClock.elapsedRealtime(); // being shown counts: somebody has just opened it
         offSince = 0;
+        silentSince = 0;
         pollGen++;
         applyAwake();
         if (!appShown) {
@@ -730,6 +734,7 @@ final class ScreenTab extends Tab {
         if (shown && done) {
             closeSharing();
         } else if (shown) {
+            silentSince = 0; // nothing was asked while the app was shown
             pollGen++; // R9: an answer still on its way from before the app belongs to the old chain
             act.ui.removeCallbacks(statePoll);
             act.ui.post(statePoll); // R9: the questions go on (the Run app may have put the phone to sleep meanwhile)
@@ -811,6 +816,7 @@ final class ScreenTab extends Tab {
                     return; // the tab was left, or shown again, since: the question of the chain that began then goes on instead
                 }
                 if (ok && json != null) {
+                    silentSince = 0;
                     phoneLocked = json.optBoolean("locked", false);
                     phoneVersion = json.optString("vn", "");
                     phoneDisplay = json.optInt("ds", 0);
@@ -823,6 +829,8 @@ final class ScreenTab extends Tab {
                     if (phoneOn && waitingForScreen && mode == 0 && video == null && surfaceReady) {
                         phoneWokeUp();
                     }
+                } else if (silentSince == 0) {
+                    silentSince = SystemClock.elapsedRealtime();
                 }
                 act.ui.postDelayed(this, ScreenPace.pollMs(pace())); // time has passed: the rest may have begun
             });
@@ -860,7 +868,7 @@ final class ScreenTab extends Tab {
                         // not JSON: show it as it came
                     }
                 } catch (IOException e) {
-                    text = "Couldn't reach the phone: " + e.getMessage();
+                    text = "Couldn't reach the phone: " + Client.say(e);
                 }
             }
             final boolean fOk = ok;
@@ -1447,7 +1455,7 @@ final class ScreenTab extends Tab {
             f.h = Integer.parseInt(wh[1].trim());
         } catch (IOException | NumberFormatException e) {
             f.bmp = null;
-            f.note = "Couldn't reach the phone: " + e.getMessage();
+            f.note = "Couldn't reach the phone: " + (e instanceof IOException ? Client.say((IOException) e) : e.getMessage());
         }
         return f;
     }
@@ -1479,6 +1487,7 @@ final class ScreenTab extends Tab {
             return;
         }
         if (f.bmp != null) {
+            silentSince = 0;
             applyPoll(true);
             pics.setFrame(f.bmp, f.w, f.h);
             note.setVisibility(View.GONE);
@@ -1500,6 +1509,7 @@ final class ScreenTab extends Tab {
                 }
                 showOff();
             } else {
+                pics.setNote(""); // its own "Connecting…" would show through the message
                 showNote(f.note);
                 setStatus(f.note);
             }
@@ -1526,7 +1536,7 @@ final class ScreenTab extends Tab {
             try {
                 c = CtlChannel.open(host, Cfg.token(act));
             } catch (IOException e) {
-                err = String.valueOf(e.getMessage());
+                err = Client.say(e);
             }
             final CtlChannel fc = c;
             final String fe = err;
@@ -1903,7 +1913,7 @@ final class ScreenTab extends Tab {
                     }
                 }
             } catch (IOException e) {
-                msg = "Couldn't reach the phone: " + e.getMessage();
+                msg = "Couldn't reach the phone: " + Client.say(e);
             } finally {
                 Arrays.fill(bytes, (byte) 0);
             }

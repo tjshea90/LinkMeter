@@ -21,6 +21,7 @@ final class ActivityLog {
 
     private final ActivityRecordFile file;
     private final Sealer sealer;
+    private boolean closed;
 
     ActivityLog(ActivityRecordFile file, Sealer sealer) {
         this.file = file;
@@ -29,6 +30,9 @@ final class ActivityLog {
 
     /** Appends one entry, sealed, trimming the oldest rows first if the file has grown past {@link #MAX_BYTES}. */
     synchronized void append(ActivityEntry e) throws IOException {
+        if (closed) {
+            return;
+        }
         byte[] sealed = sealer.seal(e.encode(), AAD);
         file.append(sealed);
         if (file.sizeBytes() > MAX_BYTES) {
@@ -105,6 +109,13 @@ final class ActivityLog {
     }
 
     synchronized void wipe() {
+        file.wipe();
+    }
+
+    /** "Turn off and erase": the file goes, and a row that was already on its way is dropped instead of making it again. For good: the
+     * next engine makes its own object. */
+    synchronized void closeAndWipe() {
+        closed = true;
         file.wipe();
     }
 

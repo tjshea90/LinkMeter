@@ -9,8 +9,9 @@ package com.tj.linkmeter;
  * drain on both devices, and a phone on Standby woken twelve hundred times an hour. Now the tab RESTS when there is nothing to
  * watch: it lets go of the hold-awake (the tablet may dim and sleep by its own settings) and asks every 15 seconds.
  *
- * It rests once the phone's screen has been off for two minutes, or once nobody has touched the tab for half an hour. A touch on
- * the tab, or the phone's screen coming on, ends the rest at once.
+ * It rests once the phone's screen has been off for two minutes, once the phone has not answered for two minutes, or once nobody has
+ * touched the tab for half an hour. A touch on the tab, or the phone's screen coming on, ends the rest at once; so does the first
+ * answer of a phone that was silent.
  */
 final class ScreenPace {
     private ScreenPace() {}
@@ -33,6 +34,18 @@ final class ScreenPace {
         }
         // a touch while the phone's screen is off starts the two minutes again: somebody is at the tablet, perhaps to wake the phone
         return !phoneScreenOn && now - Math.max(phoneOffSince, lastActivity) >= PHONE_OFF_MS;
+    }
+
+    /**
+     * The same, and also at rest when the phone has not been heard from for as long (out of range, hotspot off): there is nothing to watch.
+     *
+     * @param silentSince 0 while the phone answers, else the last sign of life (or the first question it did not answer)
+     */
+    static boolean resting(boolean phoneScreenOn, long now, long phoneOffSince, long lastActivity, long silentSince) {
+        if (silentSince != 0 && now - Math.max(silentSince, lastActivity) >= PHONE_OFF_MS) {
+            return true;
+        }
+        return resting(phoneScreenOn, now, phoneOffSince, lastActivity);
     }
 
     /** How long to wait before asking the phone about its screen again. */

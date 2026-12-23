@@ -156,7 +156,7 @@ final class Reach {
                 // nothing was sent: the other route may be tried
                 noteWifi(false);
                 res.wifiDown = true;
-                wifiError = "Couldn't reach the phone: " + e.getMessage();
+                wifiError = "Couldn't reach the phone: " + Client.say(e);
             } catch (IOException e) {
                 // the request may have arrived: say so, and do not send it again another way
                 noteWifi(true);
@@ -208,7 +208,7 @@ final class Reach {
         } catch (Client.ConnectFailed e) {
             noteWifi(false);
             res.wifiDown = true;
-            res.error = "Couldn't reach the phone: " + e.getMessage();
+            res.error = "Couldn't reach the phone: " + Client.say(e);
         } catch (IOException e) {
             noteWifi(true);
             res.error = "Couldn't reach the phone: " + e.getMessage();

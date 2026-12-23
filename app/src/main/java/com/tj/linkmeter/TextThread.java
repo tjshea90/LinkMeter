@@ -1186,7 +1186,7 @@ final class TextThread {
                     error = r.error;
                 }
             } catch (IOException e) {
-                error = e.getMessage();
+                error = Client.say(e);
             }
             final String fe = error;
             final boolean rec = recorded;
@@ -1405,7 +1405,8 @@ final class TextThread {
                     }
                 });
             } catch (final IOException e) {
-                act.ui.post(() -> Toast.makeText(act, String.valueOf(e.getMessage()), Toast.LENGTH_LONG).show());
+                final String t = (e instanceof Client.ConnectFailed ? "Couldn't reach the phone: " : "") + Client.say(e);
+                act.ui.post(() -> Toast.makeText(act, t, Toast.LENGTH_LONG).show());
             }
         }, "linkmeter-texts-open");
         t.setDaemon(true);

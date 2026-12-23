@@ -170,6 +170,9 @@ final class BootDriver {
     }
 
     private void begin() {
+        if (!starting) {
+            return; // Cancel was pressed before the first look at the phone came back
+        }
         starting = false;
         flow.start(observe(SystemClock.elapsedRealtime()));
         changed();

@@ -237,6 +237,21 @@ final class ActivityLogCard {
      * follows). Since round 58 (audit T8) turning this off also switches Android's service OFF ({@code disableSelf}): while it stayed listed,
      * every Compose app on the tablet paid screen-reader costs for a service that read nothing. */
     private void onTitlesToggle(boolean want) {
+        if (!LOCK.needsUnlock(SystemClock.elapsedRealtime())) {
+            applyTitles(want);
+            return;
+        }
+        unlock("to change what the log records", key -> { // it changes what the log records, like the switch above it
+            if (key == null) {
+                paint(); // cancelled: the switch goes back
+                return;
+            }
+            LOCK.unlocked(SystemClock.elapsedRealtime(), key);
+            applyTitles(want);
+        });
+    }
+
+    private void applyTitles(boolean want) {
         Cfg.setActivityTitlesWanted(act, want);
         if (want) {
             if (!ActivityTitleAccess.connected()) {
@@ -304,9 +319,14 @@ final class ActivityLogCard {
             }
             Cfg.clearActivityPassword(act); // also switches the master switch off
             ActivityTitleAccess.titlesOff(); // round 58 review R7: and Android's titles service goes off with it
+            ActivityLog live = ActivityVpn.runningLog; // read before the service is told to stop
             ActivityVpn.stop(act);
-            //noinspection ResultOfMethodCallIgnored
-            ActivityVpn.file(act).delete();
+            if (live != null) {
+                live.closeAndWipe(); // stop() only asks the service: a row still on its way must not make the file again
+            } else {
+                //noinspection ResultOfMethodCallIgnored
+                ActivityVpn.file(act).delete();
+            }
             LOCK.relock();
             Toast.makeText(act, "The Activity Log password, the key that sealed the log, and the log itself, are erased.",
                     Toast.LENGTH_SHORT).show();
