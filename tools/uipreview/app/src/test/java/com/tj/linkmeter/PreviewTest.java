@@ -72,6 +72,8 @@ public class PreviewTest {
         boolean olderPhone;
         /** What the phone answers to GET /boot (null: the usual answer, Shizuku running). */
         String bootBody;
+        /** What the phone answers to GET /screen/state (null: this pretend phone does not know it, as before round 69). */
+        String screenState;
         int statusCode = 200;
         String actReply = "{\"ok\":true,\"out\":\"Done.\"}";
         int actCode = 200;
@@ -150,6 +152,12 @@ public class PreviewTest {
                 Client.Resp r = new Client.Resp();
                 r.code = statusCode;
                 r.body = "{\"err\":\"not paired\"}";
+                return r;
+            }
+            if (screenState != null && target.equals("/screen/state")) {
+                Client.Resp r = new Client.Resp();
+                r.code = 200;
+                r.body = screenState;
                 return r;
             }
             if (bootBody != null && target.startsWith("/boot")) {

@@ -81,6 +81,7 @@ public class HoldAwakePreviewTest {
     @Test
     public void aRunAppWindowThatGaveUpLetsTheTabletSleep() throws Exception {
         MainActivity a = screenTab();
+        Cfg.setStr(a, "host", "127.0.0.1"); // on the hotspot (without one Run app lets go while it waits, round 69: AuditR69PreviewTest)
         Constructor<AppStream> c = AppStream.class.getDeclaredConstructor(MainActivity.class, String.class, String.class);
         c.setAccessible(true);
         Object app = c.newInstance(a, "com.example.app", "Example");
@@ -107,6 +108,7 @@ public class HoldAwakePreviewTest {
         run(app, "ended", new Class<?>[] {int.class, String.class, int.class}, get(app, "gen"), "the phone is busy", 503);
         check(!msg.getText().toString().contains("Tap here to try again"), "continue counts from nothing: " + msg.getText());
         d.dismiss();
+        Cfg.setStr(a, "host", "");
         PreviewTest.settle();
     }
 }

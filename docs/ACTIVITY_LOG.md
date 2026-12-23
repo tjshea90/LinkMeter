@@ -13,8 +13,9 @@ user agreed to build it differently instead, and that is what exists here:
 
 - **Never hidden.** The master switch is a normal, visible card in Settings (tablet) and the phone's own screen
   (phone), named plainly "Activity Log" — not disguised as anything else. Anyone who opens Settings sees that the
-  feature exists; a password is needed to actually turn it on or off, or to see what was logged, the same idea as a
-  Screen Time passcode.
+  feature exists; a password is needed to actually turn it on or off, to change what it records (both small switches), or to see
+  what was logged, the same idea as a Screen Time passcode. (Until v0.2.351 the notification had a "Turn off" button and the
+  page-titles switch did not ask. Android's own VPN switch, Force stop and a restart can still end it: no app can prevent that.)
 - **The user's own password, not the device's screen lock.** Made for this feature alone
   ({@link ActivityCrypto}), so that knowing the device's shared PIN is not enough to see or touch this log. There is
   no recovery: losing the password loses the log, the same trade Texts' own vault makes.

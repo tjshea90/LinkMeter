@@ -189,7 +189,8 @@ always.
   (yours alone; nobody, including you, can turn it on or see what it logged without it — there is no way to recover a forgotten
   one) and switch it on: from then on that device keeps its own log of the domain/subdomain each site it visits and which app
   visited it, including private/incognito browsing, because it watches the network itself rather than any one browser. The
-  password — never the device's screen lock — is needed to turn it on or off, change it, or see the log.
+  password — never the device's screen lock — is needed to turn it on or off, change it or what it records, or see the log. Its
+  notification has no "Turn off" button for that reason: tap it to open LinkMeter and use the switch there.
   **Also capture page titles and full URLs** is a second, separate switch (off by default) for a supported browser — Chrome works
   best — on top of the plain domain: it needs Android's own Accessibility turned on for it too (the card prompts you straight to
   that screen the first time), reads only that browser's own address bar and page title while it is open on screen, and writes

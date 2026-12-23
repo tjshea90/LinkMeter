@@ -1405,8 +1405,8 @@ final class TextThread {
                     }
                 });
             } catch (final IOException e) {
-                final String t = (e instanceof Client.ConnectFailed ? "Couldn't reach the phone: " : "") + Client.say(e);
-                act.ui.post(() -> Toast.makeText(act, t, Toast.LENGTH_LONG).show());
+                final String why = (e instanceof Client.ConnectFailed ? "Couldn't reach the phone: " : "") + Client.say(e);
+                act.ui.post(() -> Toast.makeText(act, why, Toast.LENGTH_LONG).show());
             }
         }, "linkmeter-texts-open");
         t.setDaemon(true);
