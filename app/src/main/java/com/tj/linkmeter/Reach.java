@@ -160,7 +160,7 @@ final class Reach {
             } catch (IOException e) {
                 // the request may have arrived: say so, and do not send it again another way
                 noteWifi(true);
-                res.error = "Couldn't reach the phone: " + e.getMessage();
+                res.error = "Couldn't reach the phone: " + Client.say(e);
                 return res;
             }
         } else if (wifi.known()) {
@@ -211,7 +211,7 @@ final class Reach {
             res.error = "Couldn't reach the phone: " + Client.say(e);
         } catch (IOException e) {
             noteWifi(true);
-            res.error = "Couldn't reach the phone: " + e.getMessage();
+            res.error = "Couldn't reach the phone: " + Client.say(e);
         }
         return res;
     }

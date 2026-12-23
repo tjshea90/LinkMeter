@@ -173,7 +173,16 @@ public class ActivityVpn extends VpnService {
             Cfg.setActivityLogOn(this, false);
             h.post(() -> {
                 wanted = false;
+                ActivityLog l = log;
                 down(State.OFF, "");
+                if (!Cfg.activityPasswordSet(this)) { // "Turn off and erase": also what a retry wrote just after the card's own erasing
+                    if (l != null) {
+                        l.closeAndWipe();
+                    } else {
+                        //noinspection ResultOfMethodCallIgnored
+                        file(this).delete();
+                    }
+                }
                 stopForeground(true);
                 stopSelf();
             });

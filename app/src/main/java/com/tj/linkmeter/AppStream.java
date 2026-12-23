@@ -188,7 +188,7 @@ final class AppStream {
 
     /** Asks the phone which apps it has, lets the user pick one, and shows it. */
     static void pick(final MainActivity act, Runnable onOpen, OnClose onClose) {
-        if (!hooksOfPick) {
+        if (!hooksOfPick || hookOwner != act) { // (or the Screen tab of another copy of the main screen, opened from a notification)
             payOwed(); // the Texts tab waits for word of its app: it is told now, before its hooks are replaced
         }
         // a debt to the Screen tab itself stays: this list pays it when it ends without an app (pickEnded), a chosen app clears it (show)

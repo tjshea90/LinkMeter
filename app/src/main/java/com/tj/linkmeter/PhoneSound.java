@@ -169,7 +169,7 @@ final class PhoneSound {
             }
         } catch (IOException | RuntimeException e) {
             if (run) {
-                why = "The sound stopped: " + e.getMessage();
+                why = "The sound stopped: " + (e instanceof IOException ? Client.say((IOException) e) : e.getMessage());
             }
         } finally {
             boolean was = run;

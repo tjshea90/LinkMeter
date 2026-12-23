@@ -76,7 +76,7 @@ M = [
 REACH_FILES = ["Json.java", "Http.java", "Client.java", "RemoteRoutes.java", "Reach.java"]
 REACH_TEST = ROOT + "/tools/test/ReachTest.java"
 R = [
- ("reach: Bluetooth after ANY hotspot failure", "Reach.java", "} catch (IOException e) {\n                // the request may have arrived: say so, and do not send it again another way\n                noteWifi(true);\n                res.error = \"Couldn't reach the phone: \" + e.getMessage();\n                return res;\n            }", "} catch (IOException e) {\n                wifiError = \"x\";\n            }"),
+ ("reach: Bluetooth after ANY hotspot failure", "Reach.java", "} catch (IOException e) {\n                // the request may have arrived: say so, and do not send it again another way\n                noteWifi(true);\n                res.error = \"Couldn't reach the phone: \" + Client.say(e);\n                return res;\n            }", "} catch (IOException e) {\n                wifiError = \"x\";\n            }"),
  ("reach: any route over Bluetooth", "Reach.java", "boolean btOk = bt.ready() && RemoteRoutes.overBluetooth(method, pathOf(target));", "boolean btOk = bt.ready();"),
  ("reach: Bluetooth although not set up", "Reach.java", "boolean btOk = bt.ready() && RemoteRoutes.overBluetooth(method, pathOf(target));", "boolean btOk = RemoteRoutes.overBluetooth(method, pathOf(target));"),
  ("reach: hotspot skipped for ever", "Reach.java", " && now - wifiFailedAt < SKIP_WIFI_MS;", ";"),

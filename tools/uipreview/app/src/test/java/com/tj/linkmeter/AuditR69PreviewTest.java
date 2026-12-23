@@ -98,7 +98,15 @@ public class AuditR69PreviewTest {
         set("closeOwed", true);
         AppStream.pick(a, () -> { }, done -> screen[0]++);
         HoldAwakePreviewTest.check(texts[0] == 1 && !owed(), "the Screen tab takes over: Texts is told, once");
-        AppStream.hooksGone(a);
+        // review R1: a second copy of the main screen (opened from a notification) takes over: the first copy's tab is told
+        final int[] other = {0};
+        int before = screen[0];
+        set("closeOwed", true);
+        MainActivity b = PreviewTest.tablet();
+        PreviewTest.settle();
+        AppStream.pick(b, () -> { }, done -> other[0]++);
+        HoldAwakePreviewTest.check(screen[0] == before + 1 && other[0] == 0 && !owed(), "another copy of the app takes over: the first is told, once");
+        AppStream.hooksGone(b);
         for (Dialog d : ShadowDialog.getShownDialogs()) {
             d.dismiss();
         }

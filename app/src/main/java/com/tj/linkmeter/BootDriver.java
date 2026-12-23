@@ -424,7 +424,7 @@ final class BootDriver {
                         }
                         ok = r.code == 200;
                     } catch (IOException e) {
-                        text = "Couldn't reach the phone: " + e.getMessage();
+                        text = "Couldn't reach the phone: " + Client.say(e);
                     }
                 }
                 final boolean fOk = ok;
