@@ -531,3 +531,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-24T21:54:50Z WORK IN PROGRESS (not finished, not built): round 70: lab runs 51671177882 (v0.2.353) and 51671197306 (this branch): 12 of 12 green, nothing worse; the look comparison's one difference was the pretend screen's size (one point), test corrected; next: check run 3 (screens only), then ONE fresh reviewer
 - 2026-12-24T22:02:15Z WORK IN PROGRESS (not finished, not built): round 70: built and tested, NOT reviewed, NOT released (no Agent tool in this session): HANDOFF says what is missing and in which order
 - 2026-12-24T22:32:15Z Battery saver or the dark theme switched on or off (also by plugging in the charger) no longer closes the phone app that is open in Run app and no longer throws LinkMeter back to its first tab
+- 2026-12-24T22:37:13Z docs: round 70 closed, v0.2.355 released and its APK checked against v0.2.353
