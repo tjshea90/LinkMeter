@@ -392,6 +392,8 @@ echo "== AnnexBFramer (cuts the phone's H.264 stream into whole pictures, agains
 tools/test-framer.sh || fail=1
 echo "== Paint check (a picture must never be drawn with a translucent Paint: it once dimmed the tablet's picture)"
 python3 tools/test/test_paint_alpha.py || fail=1
+echo "== Theme switch (Battery saver or the dark theme must not rebuild the main screen, and nothing in the app looks different at night, round 70)"
+python3 tools/test/test_theme_switch.py || fail=1
 echo "== Release decision (the pipeline's safety gate, taken from .github/workflows/build.yml)"
 python3 tools/test/test_release_decision.py || fail=1
 if [ "$fail" -ne 0 ]; then

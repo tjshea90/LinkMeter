@@ -87,9 +87,11 @@
         android:requestLegacyExternalStorage="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
+        <!-- uiMode (round 70): Android 10 switches its dark theme together with Battery saver. Without it that rebuilt this screen: an open Run app
+             window closed and the app went back to its first tab. The app looks the same day and night (tools/test/test_theme_switch.py). -->
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="true"
             android:windowSoftInputMode="stateHidden|adjustResize">
             <intent-filter>
