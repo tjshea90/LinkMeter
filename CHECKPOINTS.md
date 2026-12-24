@@ -526,3 +526,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-23T02:10:59Z docs: round 69 closed, v0.2.353 released and its APK checked against v0.2.351
 - 2026-12-24T21:32:46Z WORK IN PROGRESS (not finished, not built): round 70 (automatic improvement run): the lead and the answers before building: Battery saver or the dark theme rebuilds the main screen and closes Run app; next: failing tests, then uiMode in the manifest
 - 2026-12-24T21:35:12Z WORK IN PROGRESS (not finished, not built): round 70: uiMode in MainActivity's configChanges, offline test and screen test written; next: see both fail without and pass with it (Robolectric + Android 10 emulator on claude/improve-2026-12-24-check), then the lab, the reviewer, the release
+- 2026-12-24T21:35:52Z WORK IN PROGRESS (not finished, not built): round 70: a comment that named Battery Saver as the example of a rebuild corrected; next: read the emulator check and the lab's runs

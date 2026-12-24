@@ -2106,7 +2106,7 @@ final class AppStream {
     private static AppStream OPEN_NOW;
 
     /**
-     * Round 57 review R3: MainActivity is going (a configuration change it does not handle, e.g. Battery Saver's dark theme, or the system ending
+     * Round 57 review R3: MainActivity is going (a configuration change it does not handle, e.g. another text size, or the system ending
      * it): end a Run app window of that activity, as closing it would (sound, touch line, the phone it woke), instead of leaving them running.
      */
     static void activityGone(MainActivity a) {
