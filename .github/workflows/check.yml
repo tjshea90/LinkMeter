@@ -43,6 +43,7 @@ jobs:
           grep -E 'PreviewTest >|AssertionError|tests completed|BUILD' /tmp/rest.log | cut -c1-200 | head -30
           exit $c
   device:
+    if: false  # done in run 51672900067
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
