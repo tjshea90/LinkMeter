@@ -55,10 +55,15 @@ for which, apk in (("v0.2.353", sys.argv[2]), ("this branch", sys.argv[3])):
     tap_tab("Files")
     before = set(words())
     print(which, "on Files:", sorted(before)[:14])
-    for what, cmd in (("Battery saver on", "settings put global low_power 1"),
-                      ("the charger is plugged in", "dumpsys battery set status 2; dumpsys battery set ac 1"),
-                      ("dark theme on by hand", "dumpsys battery unplug; cmd uimode night yes"),
-                      ("dark theme off", "cmd uimode night no")):
+    for what, first, cmd in (("Battery saver on", "", "settings put global low_power 1"),
+                             ("the charger is plugged in", "", "dumpsys battery reset"),
+                             ("dark theme on by hand", "dumpsys battery unplug; settings put global low_power 0", "cmd uimode night yes"),
+                             ("dark theme off", "", "cmd uimode night no"),
+                             ("Battery saver on again", "", "settings put global low_power 1"),
+                             ("Battery saver off by hand", "", "settings put global low_power 0")):
+        if first:
+            sh(first)
+            time.sleep(6)
         if len(before & set(words())) < 0.7 * len(before):
             tap_tab("Files")  # the case before threw us back: start this one from the same place
         sh("logcat -b events -c")
@@ -67,6 +72,8 @@ for which, apk in (("v0.2.353", sys.argv[2]), ("this branch", sys.argv[3])):
         again, ended = rebuilt()
         now = set(words())
         mode = re.search(r"mCurUiMode=(\S+)", sh("dumpsys uimode"))
+        if "charger" in what:
+            print("   " + sh("dumpsys battery | grep -E 'powered|status'; dumpsys power | grep -E 'mIsPowered|mPlugType|mState=|mLastChanged'").replace("\n", " | ")[:500])
         stays = len(before & now) >= 0.7 * len(before)
         print("RESULT %s | %s | saver=%s uiMode=%s | rebuilt %d times, ended %d | %s" % (
             which, what, sh("settings get global low_power").strip(), mode.group(1) if mode else "?", again, ended,

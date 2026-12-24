@@ -30,8 +30,11 @@ jobs:
           set +e
           grep configChanges app/src/main/AndroidManifest.xml
           ./gradlew --no-daemon -p tools/uipreview :app:testDebugUnitTest --tests 'com.tj.linkmeter.ThemeSwitchPreviewTest' --console=plain > /tmp/new.log 2>&1; c=$?; echo "RESULT with the change: exit $c"
-          grep -E 'ThemeSwitchPreviewTest >|ok: |AssertionError|not compared|tests completed|BUILD|error:|What went wrong' /tmp/new.log | cut -c1-220 | head -80
-          [ $c = 0 ] || tail -40 /tmp/new.log
+          grep -E 'ThemeSwitchPreviewTest >|ok: |AssertionError|not compared|DIFFERENT|tests completed|BUILD|error:|What went wrong' /tmp/new.log | cut -c1-220 | head -80
+          grep -E 'DIFFERENT' /tmp/new.log | grep -v question
+          for t in $(grep -E 'DIFFERENT' /tmp/new.log | sed 's/.*points: //; s/,.*//' | sort -u | head -2); do
+            for k in lived built; do echo "PICTURE $t-$k"; base64 -w 0 "tools/uipreview/out/theme-$t-$k.png"; echo; done
+          done
           exit $c
       - name: The screen tests of the rounds before
         run: |
