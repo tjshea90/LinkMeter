@@ -1,0 +1,66 @@
+name: check-theme-switch
+# Proof for round 70, never merged: what Battery saver or the dark theme does to the main screen, released version against this branch.
+# This branch has no build-apk workflow on purpose: nothing here is merged or released.
+on:
+  push:
+    branches: ['claude/improve-2026-12-24-check']
+permissions:
+  contents: read
+jobs:
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: android-actions/setup-android@v3
+        with: { packages: '' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Without the change (the manifest of v0.2.353)
+        run: |
+          M=app/src/main/AndroidManifest.xml; cp $M /tmp/new.xml; git show v0.2.353:$M > $M; grep configChanges $M
+          ./gradlew --no-daemon -p tools/uipreview :app:testDebugUnitTest --tests 'com.tj.linkmeter.ThemeSwitchPreviewTest' --console=plain > /tmp/old.log 2>&1; echo "RESULT without the change: exit $?"
+          grep -E 'ThemeSwitchPreviewTest >|ok: |AssertionError|not compared|tests completed|BUILD|error:' /tmp/old.log | cut -c1-220 | head -60
+          cp /tmp/new.xml $M
+      - name: With the change
+        run: |
+          grep configChanges app/src/main/AndroidManifest.xml
+          ./gradlew --no-daemon -p tools/uipreview :app:testDebugUnitTest --tests 'com.tj.linkmeter.ThemeSwitchPreviewTest' --console=plain > /tmp/new.log 2>&1; c=$?; echo "RESULT with the change: exit $c"
+          grep -E 'ThemeSwitchPreviewTest >|ok: |AssertionError|not compared|tests completed|BUILD|error:|What went wrong' /tmp/new.log | cut -c1-220 | head -80
+          [ $c = 0 ] || tail -40 /tmp/new.log
+          exit $c
+      - name: The screen tests of the rounds before
+        run: |
+          ./gradlew --no-daemon -p tools/uipreview :app:testDebugUnitTest --tests 'com.tj.linkmeter.HoldAwakePreviewTest' --tests 'com.tj.linkmeter.AuditR69PreviewTest' --console=plain > /tmp/rest.log 2>&1; c=$?; echo "RESULT earlier rounds' screen tests: exit $c"
+          grep -E 'PreviewTest >|AssertionError|tests completed|BUILD' /tmp/rest.log | cut -c1-200 | head -30
+          exit $c
+  device:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [tablet, phone]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ANDROID_AVD_HOME: /home/runner/avd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: The released version and this branch
+        run: |
+          set -euo pipefail
+          mkdir -p w
+          gh release download v0.2.353 -R "$GITHUB_REPOSITORY" -p LinkMeter-0.2.353.apk -O w/old.apk
+          GITHUB_RUN_NUMBER=$((100000 + GITHUB_RUN_NUMBER)) ./gradlew --no-daemon assembleRelease --console=plain 2>&1 | tail -5
+          cp app/build/outputs/apk/release/app-release.apk w/new.apk
+          sha256sum w/*.apk
+          git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" lab-src
+      - name: The lab's simulated ${{ matrix.kind }}
+        run: cd lab-src && lab/device.sh ${{ matrix.kind }}
+      - name: What happens
+        timeout-minutes: 15
+        run: PYTHONPATH=lab-src python3 -u check/theme_switch.py ${{ matrix.kind }} w/old.apk w/new.apk
