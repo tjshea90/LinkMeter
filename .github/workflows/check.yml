@@ -8,6 +8,7 @@ permissions:
   contents: read
 jobs:
   screens:
+    if: false  # done in run 51673781307
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -43,13 +44,12 @@ jobs:
           grep -E 'PreviewTest >|AssertionError|tests completed|BUILD' /tmp/rest.log | cut -c1-200 | head -30
           exit $c
   device:
-    if: false  # done in run 51672900067
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        kind: [tablet, phone]
+        kind: [tablet]
     env:
       GH_TOKEN: ${{ github.token }}
       ANDROID_AVD_HOME: /home/runner/avd

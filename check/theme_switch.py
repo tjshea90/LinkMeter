@@ -55,12 +55,9 @@ for which, apk in (("v0.2.353", sys.argv[2]), ("this branch", sys.argv[3])):
     tap_tab("Files")
     before = set(words())
     print(which, "on Files:", sorted(before)[:14])
-    for what, first, cmd in (("Battery saver on", "", "settings put global low_power 1"),
+    for what, first, cmd in (("Battery saver on, as its tile does it", "cmd power set-mode 0; dumpsys battery unplug", "cmd power set-mode 1"),
                              ("the charger is plugged in", "", "dumpsys battery reset"),
-                             ("dark theme on by hand", "dumpsys battery unplug; settings put global low_power 0", "cmd uimode night yes"),
-                             ("dark theme off", "", "cmd uimode night no"),
-                             ("Battery saver on again", "", "settings put global low_power 1"),
-                             ("Battery saver off by hand", "", "settings put global low_power 0")):
+                             ("the charger is taken out", "", "dumpsys battery unplug")):
         if first:
             sh(first)
             time.sleep(6)
