@@ -21,8 +21,12 @@ import org.robolectric.shadows.ShadowDialog;
  */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = 29, qualifiers = "w565dp-h916dp-port-notnight-170dpi")
+@Config(sdk = 29, qualifiers = ThemeSwitchPreviewTest.LIGHT)
 public class ThemeSwitchPreviewTest {
+    /** The tablet with Android's dark theme off and on. Always written out: a "+night" rounds the screen's size again, one point less. */
+    static final String LIGHT = "w565dp-h916dp-port-notnight-170dpi";
+    static final String DARK = "w565dp-h916dp-port-night-170dpi";
+
     /** Battery saver (or the dark theme) goes on or off while the app is open. The main screen that is there afterwards. */
     private static MainActivity dark(boolean on) throws Exception {
         Configuration c = new Configuration(PreviewTest.lastTablet.get().getResources().getConfiguration());
@@ -122,10 +126,10 @@ public class ThemeSwitchPreviewTest {
         int compared = 0;
         String bad = "";
         for (String tab : new String[] {Tab.HOME, Tab.SPEED, Tab.SIGNAL, Tab.PHONE, Tab.FILES, Tab.SETTINGS}) {
-            RuntimeEnvironment.setQualifiers("+notnight");
+            RuntimeEnvironment.setQualifiers(LIGHT);
             open(tab);
             int[][] lived = pictures(dark(true), "theme-" + tab + "-lived");
-            RuntimeEnvironment.setQualifiers("+night");
+            RuntimeEnvironment.setQualifiers(DARK);
             int[][] built = built(tab, "theme-" + tab + "-built");
             int[][] again = built(tab, "theme-" + tab + "-again"); // the measure: a tab that never looks the same twice says nothing
             for (int i = 0; i < 2; i++) {
