@@ -39,6 +39,7 @@ def tap_tab(name):
     time.sleep(3)
 
 
+sh("mkdir -p /data/local/tmp/lab")  # where the lab's screen reader writes
 for which, apk in (("v0.2.353", sys.argv[2]), ("this branch", sys.argv[3])):
     sh("dumpsys battery unplug; settings put global low_power 0; cmd uimode night no; pm uninstall " + PKG)
     print(which, "install:", adb.install(apk)[-60:])
@@ -48,7 +49,7 @@ for which, apk in (("v0.2.353", sys.argv[2]), ("this branch", sys.argv[3])):
     adb.push("cfg.tmp", "/data/local/tmp/cfg.tmp")
     sh("mkdir -p /data/data/{0}/shared_prefs; cp /data/local/tmp/cfg.tmp /data/data/{0}/shared_prefs/cfg.xml; chown -R {1}:{1} /data/data/{0}/shared_prefs; chmod 771 /data/data/{0}/shared_prefs; "
        "chmod 660 /data/data/{0}/shared_prefs/cfg.xml; restorecon -R /data/data/{0}".format(PKG, uid))
-    sh("input keyevent 224; wm dismiss-keyguard; am start -W -n %s/.MainActivity" % PKG, 90)
+    print(sh("input keyevent 224; wm dismiss-keyguard; am start -W -n %s/.MainActivity" % PKG, 90).strip().replace("\n", " | ")[-200:])
     time.sleep(8)
     print(which, "first screen:", words()[:12])
     tap_tab("Files")

@@ -20,12 +20,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Without the change (the manifest of v0.2.353)
         run: |
+          set +e  # it is meant to fail here
           M=app/src/main/AndroidManifest.xml; cp $M /tmp/new.xml; git show v0.2.353:$M > $M; grep configChanges $M
           ./gradlew --no-daemon -p tools/uipreview :app:testDebugUnitTest --tests 'com.tj.linkmeter.ThemeSwitchPreviewTest' --console=plain > /tmp/old.log 2>&1; echo "RESULT without the change: exit $?"
           grep -E 'ThemeSwitchPreviewTest >|ok: |AssertionError|not compared|tests completed|BUILD|error:' /tmp/old.log | cut -c1-220 | head -60
           cp /tmp/new.xml $M
       - name: With the change
         run: |
+          set +e
           grep configChanges app/src/main/AndroidManifest.xml
           ./gradlew --no-daemon -p tools/uipreview :app:testDebugUnitTest --tests 'com.tj.linkmeter.ThemeSwitchPreviewTest' --console=plain > /tmp/new.log 2>&1; c=$?; echo "RESULT with the change: exit $c"
           grep -E 'ThemeSwitchPreviewTest >|ok: |AssertionError|not compared|tests completed|BUILD|error:|What went wrong' /tmp/new.log | cut -c1-220 | head -80
@@ -33,6 +35,7 @@ jobs:
           exit $c
       - name: The screen tests of the rounds before
         run: |
+          set +e
           ./gradlew --no-daemon -p tools/uipreview :app:testDebugUnitTest --tests 'com.tj.linkmeter.HoldAwakePreviewTest' --tests 'com.tj.linkmeter.AuditR69PreviewTest' --console=plain > /tmp/rest.log 2>&1; c=$?; echo "RESULT earlier rounds' screen tests: exit $c"
           grep -E 'PreviewTest >|AssertionError|tests completed|BUILD' /tmp/rest.log | cut -c1-200 | head -30
           exit $c
