@@ -50,7 +50,7 @@ public class ThemeSwitchPreviewTest {
     public void theTabStaysOnShow() throws Exception {
         MainActivity a = open(Tab.FILES);
         MainActivity b = dark(true);
-        HoldAwakePreviewTest.check(Tab.FILES.equals(b.shownTitle()), "Battery saver on: still on Files, not on " + b.shownTitle());
+        HoldAwakePreviewTest.check(Tab.FILES.equals(b.shownTitle()), "Battery saver on: the tab on show was Files and is " + b.shownTitle());
         HoldAwakePreviewTest.check(b == a && !a.isDestroyed(), "and it is the same screen, not a new one");
         b = dark(false);
         HoldAwakePreviewTest.check(b == a && Tab.FILES.equals(b.shownTitle()), "the charger is plugged in, Battery saver off: still the same");
@@ -94,39 +94,50 @@ public class ThemeSwitchPreviewTest {
         return n;
     }
 
-    /** The tab and a question on top of it. */
-    private static int[][] pictures(MainActivity a) throws Exception {
+    /** The tab and a question on top of it; also kept as files, to look at when they differ. */
+    private static int[][] pictures(MainActivity a, String name) throws Exception {
         PreviewTest.settle();
-        int[] tab = picture(a.getWindow().getDecorView());
+        View v = a.getWindow().getDecorView();
+        int[] tab = picture(v);
+        PreviewTest.save(v, name);
         FileDialogs.prompt(a, "Rename", "photo.jpg", "Rename", true, s -> { });
         PreviewTest.settle();
         AlertDialog d = (AlertDialog) ShadowDialog.getLatestDialog();
         int[] question = picture(d.getWindow().getDecorView());
+        PreviewTest.save(d.getWindow().getDecorView(), name + "-question");
         d.dismiss();
         return new int[][] {tab, question};
+    }
+
+    /** The same tab, built while the dark theme is on, and given as long as {@link #dark} gives the other one. */
+    private static int[][] built(String tab, String name) throws Exception {
+        MainActivity a = open(tab);
+        PreviewTest.settle();
+        return pictures(a, name);
     }
 
     /** What a rebuild would have been good for: nothing. A screen that lived through the switch looks exactly like one built after it. */
     @Test
     public void itLooksLikeAScreenBuiltInTheDark() throws Exception {
         int compared = 0;
+        String bad = "";
         for (String tab : new String[] {Tab.HOME, Tab.SPEED, Tab.SIGNAL, Tab.PHONE, Tab.FILES, Tab.SETTINGS}) {
             RuntimeEnvironment.setQualifiers("+notnight");
             open(tab);
-            int[][] lived = pictures(dark(true));
+            int[][] lived = pictures(dark(true), "theme-" + tab + "-lived");
             RuntimeEnvironment.setQualifiers("+night");
-            int[][] built = pictures(open(tab));
-            int[][] again = pictures(open(tab)); // the measure: a tab that never looks the same twice says nothing
+            int[][] built = built(tab, "theme-" + tab + "-built");
+            int[][] again = built(tab, "theme-" + tab + "-again"); // the measure: a tab that never looks the same twice says nothing
             for (int i = 0; i < 2; i++) {
                 String what = tab + (i == 0 ? "" : ", a question on top");
-                if (different(built[i], again[i]) != 0) {
-                    System.out.println("not compared, it never looks the same twice: " + what);
-                    continue;
-                }
-                compared++;
-                HoldAwakePreviewTest.check(different(lived[i], built[i]) == 0, "same picture: " + what + " (" + different(lived[i], built[i]) + " points differ)");
+                int apart = different(built[i], again[i]);
+                int n = different(lived[i], built[i]);
+                System.out.println((apart != 0 ? "not compared, it never looks the same twice (" + apart + " points): " : n == 0 ? "ok: same picture: " : "DIFFERENT, " + n + " points: ") + what);
+                compared += apart == 0 ? 1 : 0;
+                bad += apart == 0 && n != 0 ? " " + what : "";
             }
         }
+        HoldAwakePreviewTest.check(bad.isEmpty(), "no picture differs from one built in the dark:" + bad);
         HoldAwakePreviewTest.check(compared >= 8, "enough pictures compared: " + compared);
     }
 }
