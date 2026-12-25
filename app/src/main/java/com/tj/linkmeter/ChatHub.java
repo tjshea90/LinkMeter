@@ -50,6 +50,8 @@ final class ChatHub implements SmsApi.Chats {
     /** The buttons of this many conversations are kept. */
     private static final int MAX_BUTTONS = 200;
 
+    private static final long BOOT_SETTLE_MS = 5 * 60_000L;
+
     private static ChatHub hub;
 
     static synchronized ChatHub get(Context c) {
@@ -194,7 +196,7 @@ final class ChatHub implements SmsApi.Chats {
             } catch (RuntimeException e) {
                 // review R6: one odd notification must not end the phone's app (an uncaught error on this thread would)
             }
-            restIfAsleep();
+            settle(true);
         });
     }
 
@@ -202,14 +204,45 @@ final class ChatHub implements SmsApi.Chats {
         if (live == l) {
             live = null;
             looked = false;
+            use(); // round 71: not let go by us (release() forgets the listener first): ask for it again, or chats are missed
         }
     }
 
-    /** A message that came while the tablet is not looking must not leave the whole parsed log in memory until the next visit. */
-    private void restIfAsleep() {
+    /**
+     * Round 71 (pre-release review): text or chat is decided NOW, not at the tablet's next visit. Hours later the phone's owner may have
+     * deleted the text, and its notification's copy would then pass for a chat. The database's row can be a moment behind the
+     * notification, so what is still undecided gets one more look after {@link ChatMerge#DECIDE_MS}. On the worker thread.
+     */
+    private void settle(boolean lookAgain) {
+        try {
+            boolean open = false;
+            for (ChatLog.Entry e : entries()) {
+                open |= e.kind == ChatLog.KIND_UNKNOWN;
+            }
+            if (open && lookAgain) {
+                main.removeCallbacks(secondLook);
+                main.postDelayed(secondLook, ChatMerge.DECIDE_MS + RECHECK_MS);
+            }
+        } catch (RuntimeException e) {
+            // the tablet's visit decides then
+        }
+        restLater();
+    }
+
+    private final Runnable secondLook = () -> work.execute(() -> settle(false));
+
+    /** How long after the last notification the parsed log is let go (a busy group chat must not read and write it for every line). */
+    private static final long REST_AFTER_MS = 30_000;
+    private final Runnable restNow = () -> {
         if (!SmsService.textsAwake()) {
             rest();
         }
+    };
+
+    /** A message that came while the tablet is not looking must not leave the whole parsed log in memory until the next visit. */
+    private void restLater() {
+        main.removeCallbacks(restNow);
+        main.postDelayed(restNow, REST_AFTER_MS);
     }
 
     /** Everything the messaging app still shows (every unread chat), and what was read on the phone meanwhile. */
@@ -247,7 +280,10 @@ final class ChatHub implements SmsApi.Chats {
                 }
             }
         }
-        any |= log.syncActive(active);
+        // round 71: just after the phone started, the messaging app may not have put its notifications back: none is not "read"
+        if (SystemClock.elapsedRealtime() > BOOT_SETTLE_MS) {
+            any |= log.syncActive(active);
+        }
         if (live == l) {
             looked = true;
         }
@@ -276,12 +312,14 @@ final class ChatHub implements SmsApi.Chats {
                 if (n != null) {
                     if (log.take(n)) {
                         changed();
+                        settle(true);
+                        return;
                     }
                 }
             } catch (RuntimeException e) {
                 // review R6: passed over
             }
-            restIfAsleep();
+            restLater();
         });
     }
 
@@ -350,7 +388,7 @@ final class ChatHub implements SmsApi.Chats {
                 } catch (RuntimeException e) {
                     // review R6: passed over
                 }
-                restIfAsleep();
+                restLater();
             });
         }, GONE_GRACE_MS);
     }
@@ -605,7 +643,7 @@ final class ChatHub implements SmsApi.Chats {
         String text = "Texts switch: " + (Cfg.textsOn(ctx) ? "on" : "off") + "; notification access: " + (granted(ctx) ? "yes" : "NO")
                 + "; listening now: " + (live != null ? "yes" : "NO") + "; messages kept from notifications: " + all.size()
                 + (newest > 0 ? "; newest " + Math.max(0, (System.currentTimeMillis() - newest) / 60_000) + " min ago" : "");
-        restIfAsleep();
+        restLater();
         return text;
     }
 

@@ -2,7 +2,7 @@ package com.tj.linkmeter;
 
 /**
  * Round 56. No Android in here (tested in tools/test/ChatsTest.java). Is the tablet using Texts right now? The phone watches its messages
- * and contacts databases, and reads the messaging app's notifications, ONLY while it is: from the first /sms/* request until
+ * and contacts databases ONLY while it is (the chats' listener stays bound while the Texts switch is on, round 71: see ChatHub): from the first /sms/* request until
  * {@link #IDLE_MS} after the last one ended (the Texts tab holds a waiting request of at most 60 s at a time and a request in flight counts as use, so a tab on
  * screen is never idle). Then everything of Texts on the phone sleeps until the next request (Tj, 2026-12-20: "when I'm not using the texts tab,
  * it shouldn't be using the phone or tablet battery in the background").

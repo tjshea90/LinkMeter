@@ -60,6 +60,80 @@ public class ChatCatchPreviewTest {
         return out;
     }
 
+    /** Each test is a phone process of its own: the one hub of the last test goes. */
+    @org.junit.Before
+    public void freshProcess() throws Exception {
+        for (String[] f : new String[][] {{"com.tj.linkmeter.ChatHub", "hub"}, {"com.tj.linkmeter.SmsService", "backend"}}) {
+            java.lang.reflect.Field field = Class.forName(f[0]).getDeclaredField(f[1]);
+            field.setAccessible(true);
+            field.set(null, null);
+        }
+        new java.io.File(RuntimeEnvironment.getApplication().getFilesDir(), "chats/log.json").delete();
+    }
+
+    /** The phone's messages database: one received text while {@link #row} is set, none after it was deleted. */
+    public static final class Texts extends android.content.ContentProvider {
+        static volatile String row;
+
+        @Override
+        public boolean onCreate() {
+            return true;
+        }
+
+        @Override
+        public android.database.Cursor query(android.net.Uri uri, String[] projection, String selection, String[] args, String sort) {
+            android.database.MatrixCursor m = new android.database.MatrixCursor(new String[] {"_id", "body", "type"});
+            if ("sms".equals(uri.getAuthority()) && row != null) {
+                m.addRow(new Object[] {1, row, 1});
+            }
+            return m;
+        }
+
+        @Override
+        public String getType(android.net.Uri uri) {
+            return null;
+        }
+
+        @Override
+        public android.net.Uri insert(android.net.Uri uri, android.content.ContentValues values) {
+            return null;
+        }
+
+        @Override
+        public int delete(android.net.Uri uri, String s, String[] a) {
+            return 0;
+        }
+
+        @Override
+        public int update(android.net.Uri uri, android.content.ContentValues v, String s, String[] a) {
+            return 0;
+        }
+    }
+
+    /** A plain text whose notification is kept is known to be a text at once, so deleting it on the phone cannot turn it into a chat. */
+    @Test
+    public void aTextDeletedBeforeTheTabletLooksIsNotShownAsAChat() throws Exception {
+        android.content.Context c = RuntimeEnvironment.getApplication();
+        Cfg.setTextsOn(c, true);
+        Shadows.shadowOf((android.app.Application) c).grantPermissions(android.Manifest.permission.READ_SMS);
+        Robolectric.setupContentProvider(Texts.class, "sms");
+        Robolectric.setupContentProvider(Texts.class, "mms");
+        Texts.row = "a plain text";
+        ChatListener l = Robolectric.buildService(ChatListener.class).create().get();
+        l.onListenerConnected();
+        l.onNotificationPosted(chat(9, "Pat", "a plain text"));
+        Thread.sleep(1000);
+        Texts.row = null; // deleted on the phone
+        ShadowLooper.idleMainLooper(10, java.util.concurrent.TimeUnit.MINUTES);
+        for (ChatLog.Entry e : ChatHub.get(c).entries()) {
+            if (e.text.equals("a plain text")) {
+                assertEquals(ChatLog.KIND_SMS, e.kind);
+                return;
+            }
+        }
+        org.junit.Assert.fail("not kept");
+    }
+
     @Test
     public void chatsAreKeptWhileTheTabletIsNotLooking() throws Exception {
         android.content.Context c = RuntimeEnvironment.getApplication();
