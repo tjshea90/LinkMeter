@@ -534,3 +534,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-24T22:37:13Z docs: round 70 closed, v0.2.355 released and its APK checked against v0.2.353
 - 2026-12-25T02:42:06Z WORK IN PROGRESS (not finished, not built): round 71: chats listener stays bound while Texts is on (ChatCatchPreviewTest red then green; tests and build ok); next: one fresh reviewer, then release
 - 2026-12-25T02:49:59Z Texts: chat messages are now kept as they arrive on the phone, also when you read them there before opening Texts on the tablet (only the phone needs this update)
+- 2026-12-25T02:54:09Z docs: round 71 closed, v0.2.357 released
