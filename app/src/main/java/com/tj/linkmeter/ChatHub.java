@@ -32,10 +32,12 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Phone only, round 56. Chat (RCS) messages from the messaging app's notifications, for the tablet's Texts tab (see
- * docs/TEXTS_CHATS_R56.md). {@link ChatListener} is bound ONLY while the tablet uses Texts: the first /sms/* request asks Android to bind
- * it ({@link #use}); when the tablet stopped asking ({@link TextsIdle}) it lets go ({@link #sleep}, requestUnbind). Bound, it reads the
- * notifications still waiting (every unread chat is one) and the new ones as they come, and keeps them in {@link ChatLog}. Unbound, Android
- * does not call it at all. The reply and "Mark as read" buttons of the notifications are kept (in memory) so the tablet can use them.
+ * docs/TEXTS_CHATS_R56.md). {@link ChatListener} stays bound for as long as "Let the tablet use my texts" is on (round 71): a chat exists
+ * nowhere but in its notification, so one that was opened on the phone while nobody listened was never seen on the tablet. Android calls it
+ * only when a notification comes or goes; those of other apps are passed over at once. When the switch goes off, or the phone's service is
+ * stopped, it lets go ({@link #release}); when the tablet stops asking ({@link TextsIdle}) only the memory goes ({@link #rest}). Bound, it
+ * reads the notifications still waiting (every unread chat is one) and the new ones as they come, and keeps them in {@link ChatLog}. The
+ * reply and "Mark as read" buttons of the notifications are kept (in memory) so the tablet can use them.
  */
 final class ChatHub implements SmsApi.Chats {
     /** The messaging apps whose notifications are read. */
@@ -128,7 +130,7 @@ final class ChatHub implements SmsApi.Chats {
 
     @Override
     public void use() {
-        if (live != null) {
+        if (live != null || !Cfg.textsOn(ctx)) {
             return;
         }
         long now = SystemClock.elapsedRealtime();
@@ -143,15 +145,20 @@ final class ChatHub implements SmsApi.Chats {
         }
     }
 
-    /** The tablet stopped using Texts: the listener lets go (Android stops calling it), and so does the worker thread. */
-    void sleep() {
-        ChatListener l = live;
-        live = null;
+    /** The tablet stopped using Texts: what was read into memory is written and let go. The listener stays: messages keep coming. */
+    void rest() {
         try {
             log.unloadLater(); // round 58 (audit P2): written, and the parsed log let go while Texts sleeps (on the save thread: review R10)
         } catch (RuntimeException ignored) {
             // the file stays as it was
         }
+    }
+
+    /** Texts was switched off, or the phone's service stopped: the listener lets go (Android stops calling it). */
+    void release() {
+        ChatListener l = live;
+        live = null;
+        rest();
         looked = false;
         rebindAt = -1_000_000;
         synchronized (buttons) {
@@ -170,8 +177,8 @@ final class ChatHub implements SmsApi.Chats {
 
     /** Called by the listener when Android bound it. */
     void connected(final ChatListener l) {
-        if (!SmsService.textsAwake()) {
-            // bound by Android on its own (after a restart, or after access was given): Texts is not in use, so it lets go at once
+        if (!Cfg.textsOn(ctx)) {
+            // bound by Android on its own (after a restart, or after access was given) with Texts switched off: it lets go at once
             try {
                 l.requestUnbind();
             } catch (RuntimeException e) {
@@ -187,6 +194,7 @@ final class ChatHub implements SmsApi.Chats {
             } catch (RuntimeException e) {
                 // review R6: one odd notification must not end the phone's app (an uncaught error on this thread would)
             }
+            restIfAsleep();
         });
     }
 
@@ -194,6 +202,13 @@ final class ChatHub implements SmsApi.Chats {
         if (live == l) {
             live = null;
             looked = false;
+        }
+    }
+
+    /** A message that came while the tablet is not looking must not leave the whole parsed log in memory until the next visit. */
+    private void restIfAsleep() {
+        if (!SmsService.textsAwake()) {
+            rest();
         }
     }
 
@@ -242,7 +257,7 @@ final class ChatHub implements SmsApi.Chats {
     }
 
     void posted(final StatusBarNotification sbn) {
-        if (live == null) {
+        if (live == null || !Cfg.textsOn(ctx)) {
             return;
         }
         try {
@@ -266,6 +281,7 @@ final class ChatHub implements SmsApi.Chats {
             } catch (RuntimeException e) {
                 // review R6: passed over
             }
+            restIfAsleep();
         });
     }
 
@@ -334,6 +350,7 @@ final class ChatHub implements SmsApi.Chats {
                 } catch (RuntimeException e) {
                     // review R6: passed over
                 }
+                restIfAsleep();
             });
         }, GONE_GRACE_MS);
     }
@@ -576,6 +593,20 @@ final class ChatHub implements SmsApi.Chats {
             }
             buttons.put(conv, b);
         }
+    }
+
+    /** For "Probe phone": is the reader allowed and listening, and how old is the newest message it kept. No names, no words. */
+    String report() {
+        List<ChatLog.Entry> all = log.all();
+        long newest = 0;
+        for (ChatLog.Entry e : all) {
+            newest = Math.max(newest, e.time);
+        }
+        String text = "Texts switch: " + (Cfg.textsOn(ctx) ? "on" : "off") + "; notification access: " + (granted(ctx) ? "yes" : "NO")
+                + "; listening now: " + (live != null ? "yes" : "NO") + "; messages kept from notifications: " + all.size()
+                + (newest > 0 ? "; newest " + Math.max(0, (System.currentTimeMillis() - newest) / 60_000) + " min ago" : "");
+        restIfAsleep();
+        return text;
     }
 
     // ------------------------------------------------------------ SmsApi.Chats

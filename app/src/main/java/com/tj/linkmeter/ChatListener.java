@@ -5,8 +5,8 @@ import android.service.notification.StatusBarNotification;
 
 /**
  * Phone only, round 56: reads the messaging app's notifications for the tablet's Texts tab (chats, RCS, are never in Android's messages
- * database). Bound only while the tablet uses Texts (see {@link ChatHub}); every other app's notification is passed over at once. Needs
- * notification access, which the phone's Texts button (or the tablet's "Allow on the phone") gives through Shizuku.
+ * database). Bound while "Let the tablet use my texts" is on (see {@link ChatHub}); every other app's notification is passed over at once.
+ * Needs notification access, which the phone's Texts button (or the tablet's "Allow on the phone") gives through Shizuku.
  */
 public final class ChatListener extends NotificationListenerService {
     private static ChatHub hub() {
@@ -15,17 +15,9 @@ public final class ChatListener extends NotificationListenerService {
 
     @Override
     public void onListenerConnected() {
-        ChatHub h = hub();
-        if (h == null) {
-            // Texts was never used in this process (Android binds every allowed listener after a restart): let go at once
-            try {
-                requestUnbind();
-            } catch (RuntimeException e) {
-                // nothing to do
-            }
-            return;
-        }
-        h.connected(this);
+        // Android binds it after a restart of the phone or of this app, before the tablet asked for anything: it listens from then on if
+        // Texts is switched on, and lets go at once if not (ChatHub.connected)
+        ChatHub.get(this).connected(this);
     }
 
     @Override

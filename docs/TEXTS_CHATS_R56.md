@@ -95,3 +95,11 @@ works while Google Messages keeps its reply button usable (after that, the reply
 7. Tap the speech-bubble button at the top of the Texts list: the real Google Messages opens on the tablet (Run app).
 8. A one-time code text left unread on the phone shows once in the tablet's list, with no "Sensitive notification content hidden" bubble.
 9. Battery: leave the tablet on another tab, or close it, for an hour; Settings > Battery on the phone should show no extra LinkMeter use.
+
+## Round 71 (2026-12-25): the listener stays bound
+
+"Texts from 3 people on my phone, none on the tablet." The design above bound the listener only while the tablet used Texts, so a chat
+opened on the phone first was lost (section 3 said so as a limit; in real use it is the normal case). Now it is bound while the phone's
+"Let the tablet use my texts" switch is on. Sections 3 (points 2 and 4) and the "cannot" paragraph are out of date on this one point.
+Still not seen: chats that came before the listener was bound and were opened before it, and anything that makes no notification
+(a muted conversation, a chat open on the phone's screen while it arrives).

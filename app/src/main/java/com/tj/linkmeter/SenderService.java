@@ -93,6 +93,7 @@ public class SenderService extends Service {
                 part("BootAssist", () -> BootAssist.start(app)); // after a restart: wireless debugging on and the Shizuku notification, if the user switched Boot assist on
                 part("Radios", () -> Radios.watch(app)); // hears the hotspot go on and off, for the status
                 part("HotspotSaverOff", () -> HotspotSaverOff.onServiceStart(app)); // round 48: Android's Battery saver off while the hotspot is on
+                part("Chats", () -> ChatHub.get(app).use()); // round 71: the chats are read from now on (only with Texts switched on)
                 part("BtServer", () -> BtServer.start(app)); // the Bluetooth door: the tablet can reach the phone while the hotspot is off
                 part("FastRelay", () -> FastRelay.start(app)); // Fast Wi-Fi's relay: sleeps until the paired tablet uses it
                 part("FastDirect", () -> FastDirect.resume(app)); // and its own Wi-Fi Direct network, if that mode was on
@@ -314,7 +315,7 @@ public class SenderService extends Service {
         stopPart("the chats' listener", () -> { // round 58 (audit P6): the notification listener lets go with the service too
             ChatHub h = ChatHub.peek();
             if (h != null) {
-                h.sleep();
+                h.release();
             }
         });
         stopPart("the Bluetooth door", BtServer::stop);

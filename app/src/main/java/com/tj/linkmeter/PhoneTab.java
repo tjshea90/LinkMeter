@@ -152,6 +152,11 @@ final class PhoneTab extends Tab {
     private final CompoundButton.OnCheckedChangeListener screenListener = (v, on) -> Cfg.setScreenControl(act, on);
     private final CompoundButton.OnCheckedChangeListener textsListener = (v, on) -> {
         Cfg.setTextsOn(act, on);
+        if (on) {
+            ChatHub.get(act).use(); // round 71: the chats are read from now on, not only once the tablet looks
+        } else if (ChatHub.peek() != null) {
+            ChatHub.peek().release();
+        }
         if (on && !SmsAccess.missing(act).isEmpty()) {
             allowTexts();
         }

@@ -146,7 +146,7 @@ final class SmsService {
                 sleep(); // the observers of the texts and contacts and their thread
                 ChatHub h = ChatHub.peek();
                 if (h != null) {
-                    h.sleep(); // the notification listener lets go
+                    h.rest(); // the chats' memory goes; the listener stays (round 71: a message is only in its notification)
                 }
             }
         }

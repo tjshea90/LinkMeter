@@ -1053,7 +1053,8 @@ final class Actions {
             "dumpsys activity activities 2>&1 | grep -E 'topResumedActivity|ResumedActivity|Display #|mDisplayId|Task display' | cut -c1-260 | head -30",
         };
         StringBuilder sb = new StringBuilder();
-        // first, and without Shizuku: where LinkMeter's own processor time went
+        // first, and without Shizuku: whether chats are being caught, then where LinkMeter's own processor time went
+        sb.append("$ chats for the tablet\n").append(ChatHub.get(c).report()).append('\n');
         sb.append("$ LinkMeter's own power use\n");
         try {
             sb.append(PowerNow.report(c));
