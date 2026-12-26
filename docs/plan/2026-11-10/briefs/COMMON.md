@@ -1,6 +1,6 @@
 # LinkMeter: what every implementer on this task must know
 
-(Written for the agents that first ran the tracks. Since 2026-11-10 ONE session does the tracks itself, without agents:
+(Written for the agents that first ran the tracks. Since 2026-11-10 ONE session does the tracks itself, without agent workflows (subagents are allowed since 2026-12-26, `CLAUDE.md`):
 everything below applies to that session as it stands. "Your task" is the brief you are working on, your progress name
 is the brief's name, and "your answer" is what you write on the track's line in HANDOFF and in your notes.)
 

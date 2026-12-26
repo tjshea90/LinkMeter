@@ -5,7 +5,7 @@ Base: `main` after round 38 (v0.2.275, commit `280415e`, "Run app keyboard feels
 
 ## 0. Read this first (resume protocol)
 
-1. Follow `CLAUDE.md` exactly: no subagents or workflows, no third-party libraries, `minSdk 29` (tablet Android 10 Go, low RAM),
+1. Follow `CLAUDE.md` exactly: no agent workflows (subagents are allowed since 2026-12-26), no third-party libraries, `minSdk 29` (tablet Android 10 Go, low RAM),
    `targetSdk 34` on purpose, phone is a Galaxy A15 on Android 17 with Shizuku. Save often:
    `tools/progress.sh deck <notes>` every ~15 min, `WIP=1 tools/checkpoint.sh "..."` for half-done work,
    `NO_RELEASE=1 tools/checkpoint.sh "..."` for a finished step, plain `tools/checkpoint.sh "..."` at the END of each milestone (that

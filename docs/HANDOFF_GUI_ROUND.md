@@ -41,8 +41,8 @@ Build the GUI work that rounds 40 and 41 deferred for Run app on the tablet:
 
 - **Do not assume correctness.** Every review finding or earlier note is a claim. Check it against today's code and write the
   verdict with evidence before fixing anything.
-- **Review before every release.** Before the closing (releasing) save, ONE fresh-context reviewer (the one approved
-  subagent; otherwise no subagents) reviews the diff since v0.2.290. Findings go into `docs/PRERELEASE_REVIEW_v0.2.N.md`;
+- **Review before every release.** Before the closing (releasing) save, ONE fresh-context reviewer (a
+  subagent; others are allowed too since 2026-12-26) reviews the diff since v0.2.290. Findings go into `docs/PRERELEASE_REVIEW_v0.2.N.md`;
   every High and Medium is fixed (and rechecked) before release. See `CLAUDE.md`, "REVIEW BEFORE EVERY RELEASE".
 - **Novig stays on the phone's own screen**, with its safeguards unchanged, and the phone's screen size and density are never
   changed.

@@ -1,6 +1,6 @@
 # Progress notes
 
-Since 2026-11-10 one session does the tracks itself (no agents). It keeps notes here in the same way: one file per brief
+Since 2026-11-10 one session does the tracks itself (no agent workflows; subagents are allowed since 2026-12-26, `CLAUDE.md`). It keeps notes here in the same way: one file per brief
 it works on (`T2a.md`, ...), saved with `tools/progress.sh <name> <notes-file>`. What follows was written when agents
 did the work and still describes the files that are here.
 
