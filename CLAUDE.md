@@ -37,6 +37,7 @@ Rules for this project:
   with what was done about each. Every High or Medium finding is fixed and re-checked (tests, build, and the reviewer's
   point read again against the fix) BEFORE the release; a finding left open needs a written reason in that file. Until
   that file exists, save only with `NO_RELEASE=1` or `WIP=1`.
+- **Release check first, every time (Tj, 2026-12-26; rule 3 of "Standing rules for all work" in `CLAUDE.md`):** before the closing plain `tools/checkpoint.sh`, compare with the last released version. Nothing that worked may be broken, slower or gone, and no more battery, CPU or RAM than needed (look for battery leaks and races). Write what was tested, and what was not, into the handoff. It comes on top of the review above; "no subagents" stays as it is.
 - Three kinds of save, cheapest first; use them OFTEN, usage can run out in the middle of anything:
   - `tools/progress.sh <name> <notes-file>`: your notes only (what is done, what you are in the middle of, what is
     next). Seconds; nothing is built; commits only `docs/plan/progress/<name>.md`. About every 15 minutes while a step is
@@ -103,3 +104,7 @@ Added on top of every other rule in this file; it changes and removes none of th
 **4. Models and effort** (Tj, 2026-12-19, the model updated 2026-12-21): "claude code workers should be deployed at Opus 5.6 at Their maximum Effort level. Agents and subagents should be opus 5.6 max". This holds wherever a model or an effort can be chosen; a session that can't choose its own carries on with the one it has. The best code quality comes before time and usage.
 
 **5. Big Java jobs** (Tj, 2026-12-20): for a large job in Java code (many files, or a big round of changes), install the Java language server (jdtls) at the start of the session, so that the jdtls-lsp plugin catches errors while editing. Small jobs skip it, because the GitHub Actions build still catches compile errors.
+
+**6. Review findings** (Tj, 2026-12-12): "Do not assume correctness". Check every finding in the code before you fix it.
+
+**A new repository** gets all of these rules in its `CLAUDE.md`, and a `HANDOFF.md`, with its first commit.
