@@ -27,10 +27,14 @@ jobs:
           gh release download "v$OLD" -R "$GITHUB_REPOSITORY" -p "LinkMeter-$OLD.apk" -O w/old.apk
           GITHUB_RUN_NUMBER=$((100000 + GITHUB_RUN_NUMBER)) ./gradlew --no-daemon assembleRelease --console=plain 2>&1 | tail -15
           cp app/build/outputs/apk/release/app-release.apk w/new.apk
+          cp -r app w/app-src; python3 check/shell_priv.py
+          GITHUB_RUN_NUMBER=$((100000 + GITHUB_RUN_NUMBER)) ./gradlew --no-daemon assembleRelease --console=plain 2>&1 | tail -15
+          mkdir -p w/s; cp app/build/outputs/apk/release/app-release.apk w/s/shell.apk; rm -rf app; mv w/app-src app
+          check/probe/build.sh "$PWD/w/s/probe.jar"
           check/standin/build.sh "$PWD/w/standin"; mkdir -p w/s; cp w/standin/{warp,active,secure,dns}.apk w/s/
           sha256sum w/*.apk; ls -l w w/s
       - uses: actions/upload-artifact@v4
-        with: { name: apks, path: "w/*.apk\nw/s/*.apk", retention-days: 5 }
+        with: { name: apks, path: "w/*.apk\nw/s/*", retention-days: 5 }
   tablet:
     needs: build
     if: contains(needs.build.outputs.want, 'tablet')

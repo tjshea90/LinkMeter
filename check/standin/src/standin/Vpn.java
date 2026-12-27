@@ -17,15 +17,24 @@ public class Vpn extends VpnService {
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("v", "VPN", NotificationManager.IMPORTANCE_LOW));
         startForeground(1, new Notification.Builder(this, "v").setSmallIcon(android.R.drawable.ic_lock_lock).setContentTitle("stand-in").build());
-        boolean on = i != null && "on".equals(i.getAction());
+        String what = i == null || i.getAction() == null ? "" : i.getAction();
+        boolean on = what.startsWith("on");
         try {
             if (on && up == null) {
                 Thread.sleep(700); // a real one takes a moment
+                if (VpnService.prepare(this) != null) { // (also makes this app the owner of the phone's VPN place)
+                    Log.w("standin", "Android has not allowed the VPN");
+                }
                 Builder b = new Builder().setSession("stand-in").addAddress("172.16.0.2", 32).setMtu(1280);
                 if (getPackageName().endsWith("dns")) {
                     b.addRoute("1.1.1.1", 32).addDnsServer("1.1.1.1");
                 } else {
                     b.addRoute("0.0.0.0", 0);
+                    if (!what.equals("on-everything") && android.os.Build.VERSION.SDK_INT >= 33) { // as Cloudflare documents WARP: private networks stay out of it
+                        for (String net : new String[] {"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"}) {
+                            b.excludeRoute(new android.net.IpPrefix(java.net.InetAddress.getByName(net.split("/")[0]), Integer.parseInt(net.split("/")[1])));
+                        }
+                    }
                 }
                 up = b.establish();
             } else if (!on && up != null) {
@@ -35,7 +44,7 @@ public class Vpn extends VpnService {
         } catch (Exception e) {
             Log.e("standin", "vpn", e);
         }
-        Log.i("standin", getPackageName() + " asked " + (on ? "on" : "off") + ", vpn up: " + (up != null));
+        Log.i("standin", getPackageName() + " asked " + what + ", vpn up: " + (up != null));
         Tile.show(this);
         if (up == null) {
             stopForeground(STOP_FOREGROUND_REMOVE);

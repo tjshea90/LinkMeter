@@ -146,7 +146,7 @@ def press_case(which, name, phone, start_wifi, user_turns_wifi_on, starts, netwo
     pressed = now()
     joined = None
     turned = None
-    end = time.time() + 150
+    end = time.time() + 110
     seen = []
     while time.time() < end:
         t = now() - t0
@@ -176,9 +176,9 @@ def press_case(which, name, phone, start_wifi, user_turns_wifi_on, starts, netwo
     # does everything stop? Two minutes later nothing may be going on that was not before the press
     c1 = cpu()
     sh("input keyevent 3")
-    time.sleep(30)
+    time.sleep(20)
     c2 = cpu()
-    print("   settings left behind: %s | scans before/after: %s / %s | processor: %d ms from the press to the end, %d ms in the 30 s after leaving the app"
+    print("   settings left behind: %s | scans before/after: %s / %s | processor: %d ms from the press to the end, %d ms in the 20 s after leaving the app"
           % (bool(re.search(r"ActivityRecord\{\S+ \S+ com\.android\.settings", sh("dumpsys activity activities"))), s0, scans(), c1 - c0, c2 - c1))
     print("   " + " | ".join(x.strip() for x in sh("dumpsys power | grep -iE 'WAKE_LOCK.*linkmeter|LinkMeter'").splitlines())[:300])
 

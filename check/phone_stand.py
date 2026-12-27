@@ -4,7 +4,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-STATUS = {"bat": 80, "chg": False, "tmp": 25.0, "holds": [], "vc": 1, "vn": "stand-in", "priv": 2000, "eco": False, "ecoAuto": True, "psm": False, "ecoSys": False, "esys": False, "psmHs": "",
+STATUS = {"bat": 80, "chg": False, "tmp": 25.0, "holds": [], "vc": 1, "vn": "stand-in", "priv": 2, "eco": False, "ecoAuto": True, "psm": False, "ecoSys": False, "esys": False, "psmHs": "",
           "wifi": False, "air": False, "airlm": False, "loc": False, "deep": 1, "bt": "off", "lvl": 3, "net": "LTE", "dbm": -95, "warp": {"st": "off"}}
 
 

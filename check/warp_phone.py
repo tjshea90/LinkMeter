@@ -112,33 +112,32 @@ case("off", "warp off", False)
 print("\n--- only names go through it")
 case("dns only on", "warp on lab.standin.dns", True, "OK dns")
 case("dns only off", "warp off lab.standin.dns", False)
-print("\n--- a phone with a PIN, locked")
+print("\n--- a phone with a PIN, locked: the helper alone (the app does not get here with a locked phone)")
 print(sh("locksettings set-pin 1234").strip())
 sh("input keyevent 223"); time.sleep(4)
-sh("input keyevent 224"); time.sleep(2)
-print("locked:", sh("dumpsys window | grep -E 'mDreamingLockscreen|isKeyguardShowing|mShowingLockscreen' | head -3").replace("\n", " | "))
-case("on, locked, screen on", "warp on", True)
-case("off, locked, screen on", "warp off", False)
-sh("input keyevent 223"); time.sleep(4)
-case("on, locked, screen off", "warp on", True)
-case("off, locked, screen off", "warp off", False)
-case("active tile on, locked, screen off", "warp on lab.standin.active", True)
-case("active tile off, locked, screen off", "warp off lab.standin.active", False)
-case("a tile that asks for the PIN, locked", "warp on lab.standin.secure", False, "ERR")
+case("helper alone, on, locked, screen off", "warp on", False, "ERR")
 print(sh("input keyevent 224; locksettings clear --old 1234").strip()); time.sleep(2)
 sh("wm dismiss-keyguard"); time.sleep(2)
 
-print("\n--- the tablet on the hotspot, while the VPN takes everything")
+print("\n=== the whole way: the tablet on the hotspot asks LinkMeter on the phone (its shell commands go to a waiting shell here, not to Shizuku)")
 root()
+print("LinkMeter with a waiting shell:", adb.install(where + "/shell.apk")[-40:])
 cfg = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n    <string name=\"mode\">phone</string>\n    <set name=\"trusted\">\n        <string>%s</string>\n    </set>\n</map>\n" % SECRET
 with open("cfg.tmp", "w") as f:
     f.write(cfg)
 adb.push("cfg.tmp", "/data/local/tmp/cfg.tmp")
 u = uid(PKG)
-sh("mkdir -p /data/data/{0}/shared_prefs; cp /data/local/tmp/cfg.tmp /data/data/{0}/shared_prefs/cfg.xml; chown -R {1}:{1} /data/data/{0}/shared_prefs; chmod 771 /data/data/{0}/shared_prefs; "
+sh("am force-stop {0}; mkdir -p /data/data/{0}/shared_prefs; cp /data/local/tmp/cfg.tmp /data/data/{0}/shared_prefs/cfg.xml; chown -R {1}:{1} /data/data/{0}/shared_prefs; chmod 771 /data/data/{0}/shared_prefs; "
    "chmod 660 /data/data/{0}/shared_prefs/cfg.xml; restorecon -R /data/data/{0}; dumpsys deviceidle whitelist +{0}".format(PKG, u))
+adb.push(where + "/probe.jar", "/data/local/tmp/probe.jar")
+sh("ip addr add 198.51.100.10/32 dev lo; chmod 644 /data/local/tmp/probe.jar")
+sh("(su 2000 sh -c 'exec nc -s 127.0.0.1 -p 9977 -L sh' > /dev/null 2>&1 &); (CLASSPATH=/data/local/tmp/probe.jar nohup app_process /system/bin Probe echo 198.51.100.10 > /data/local/tmp/echo.log 2>&1 &); sleep 2")
+print("the waiting shell:", sh("ps -A -o USER,PID,LABEL,ARGS | grep 9977 | grep -v grep").strip())
 print(sh("am start -W -n %s/.MainActivity" % PKG, 90).strip().replace("\n", " | ")[-160:])
-time.sleep(8)
+time.sleep(4)
+print(sh("am start-foreground-service -n %s/.SenderService" % PKG).strip())
+
+
 def inside(cmd, t=30):
     """Runs a command as the device on the other end of the hotspot (its own network space)."""
     with open("ns.tmp", "w") as f:
@@ -152,45 +151,109 @@ ndc network interface add local vt0; ndc network route add local vt0 10.98.0.0/2
 (unshare -n sleep 100000 > /dev/null 2>&1 &) ; sleep 1; N=$(pidof sleep | cut -d' ' -f1); echo $N > /data/local/tmp/lab.ns
 ip link set vt1 netns $N""", 60))
 print(inside("ip addr add 10.98.0.2/24 dev vt1; ip link set vt1 up; ip link set lo up; ping -c 1 -W 2 10.98.0.1 | tail -2"))
-for i in range(45):
+for i in range(30):
     if parse.listening(sh("cat /proc/net/tcp /proc/net/tcp6"), 8765):
         break
     time.sleep(2)
 print("LinkMeter listens after", 2 * i, "s:", parse.listening(sh("cat /proc/net/tcp /proc/net/tcp6"), 8765))
 
 
-def ask(what, secs=12):
+def ask(what, secs=12, body=""):
     a = time.time()
-    r = inside("printf '%s HTTP/1.0\\r\\nX-Token: %s\\r\\nContent-Length: 0\\r\\n\\r\\n' | timeout %d nc 10.98.0.1 8765" % (what, SECRET, secs), secs + 10)
-    return r.split("\r\n\r\n")[-1].strip()[:4000] if "200" in r.split("\n")[0] or "409" in r.split("\n")[0] else "NO ANSWER " + r[:200], time.time() - a
+    r = inside("printf '%s HTTP/1.0\\r\\nX-Token: %s\\r\\nContent-Length: %d\\r\\n\\r\\n%s' | timeout %d nc 10.98.0.1 8765" % (what, SECRET, len(body), body, secs), secs + 10)
+    r = r.replace("\r", "")
+    return r.split("\n\n", 1)[-1].strip()[:6000] if re.match(r"HTTP/1\S+ (200|409)", r) else "NO ANSWER " + r[:200], time.time() - a
+
+
+def warp_now():
+    s, took = ask("GET /s")
+    m = re.search(r'"warp":(\{[^}]*\})', s)
+    return m.group(1) if m else "(no warp field)" if s.startswith("{") else s
 
 
 def warp_field(tag, want):
-    s, took = ask("GET /s")
-    m = re.search(r'"warp":(\{[^}]*\})', s)
-    got = m.group(1) if m else "(no warp field)" if s.startswith("{") else s
+    got = warp_now()
+    if want not in got:
+        time.sleep(2)
+        got = warp_now()  # (whose VPN it is comes with the look after the first)
     ok = want in got
     if not ok:
         bad.append(tag)
-    print("RESULT %s | %s | %s | %.1f s" % ("ok  " if ok else "BAD ", tag, got, took))
+    print("RESULT %s | %s | %s" % ("ok  " if ok else "BAD ", tag, got))
+
+
+def locked():
+    return "true" in sh("dumpsys trust | grep -o 'deviceLocked=[a-z]*' | head -1") or "deviceLocked=1" in sh("dumpsys trust")
+
+
+def press(tag, on, want_vpn, words="", dark=None, lock=None, limit=40):
+    sh("logcat -c")
+    before = (awake(), locked())
+    s, took = ask("POST /act?name=warp_" + ("on" if on else "off"))
+    a, got, looks = time.time(), "", 0
+    while time.time() - a < limit:
+        got = warp_now()
+        looks += 1
+        if '"busy"' not in got and "NO ANSWER" not in got:
+            break
+        time.sleep(1)
+    t = time.time() - a
+    time.sleep(3)
+    after = (awake(), locked())
+    ok = vpn() == want_vpn and words in got and after == (before if dark is None else (not dark, lock)) and "NO ANSWER" not in got
+    if not ok:
+        bad.append(tag)
+    print("RESULT %s | %s | answered in %.1f s: %s | settled %.1f s later (%d looks): %s | VPN up: %s | awake, locked: %s -> %s\n    app: %s" % (
+        "ok  " if ok else "BAD ", tag, took, s[:90], t, looks, got, vpn(), before, after, said()))
+
+
+def relay(tag, want=None):
+    r = inside("CLASSPATH=/data/local/tmp/probe.jar timeout 40 app_process /system/bin Probe ask 10.98.0.1 %s 198.51.100.10 2>&1 | tail -1" % SECRET, 60).strip()
+    ok = want is None or r == want
+    if not ok:
+        bad.append(tag)
+    print("RESULT %s | %s | %s" % ("ok  " if want and ok else "BAD " if not ok else "SEEN", tag, r))
 
 
 warp_field("status over the hotspot, WARP off", '"st":"off"')
-sh("am start-foreground-service -n %s/standin.Vpn -a on" % WARP); time.sleep(5)
-print("VPN up:", vpn())
-warp_field("status over the hotspot, WARP on (no Shizuku here: whose it is is not known)", '"st":"?"')
-r = sh("ip rule | grep -E 'tun|local_network' | head -12")
-print(r)
-s, took = ask("POST /act?name=warp_off")
-print("warp_off asked over the hotspot (no Shizuku: must say so):", s[:300], "%.1f s" % took)
-time.sleep(4)
-s, _ = ask("GET /s")
-print("status afterwards:", (re.search(r'"warp":\{[^}]*\}', s) or [s[:200]])[0])
-sh("am start-foreground-service -n %s/standin.Vpn -a off" % WARP); time.sleep(3)
-warp_field("status over the hotspot, WARP off again", '"st":"off"')
-sh("pm uninstall " + WARP); time.sleep(62)
+relay("Fast Wi-Fi's relay, no VPN", "TCP ok, UDP 4 of 4")
+press("the tablet switches WARP on, phone unlocked, screen on", True, True, "WARP is on.")
+warp_field("status over the hotspot, WARP on", '"st":"on"')
+print(sh("ip rule | head -24"))
+relay("Fast Wi-Fi's relay, the VPN leaves private networks out", "TCP ok, UDP 4 of 4")
+press("and off", False, False, "WARP is off.")
+sh("am start-foreground-service -n %s/standin.Vpn -a on-everything" % WARP); time.sleep(4)
+warp_field("status over the hotspot, a VPN that takes private networks too", '"st":"on"')
+relay("Fast Wi-Fi's relay, the VPN takes everything, private networks too")
+press("off, that VPN", False, False, "WARP is off.")
+sh("input keyevent 223"); time.sleep(3)
+press("on, screen dark, no lock", True, True, "WARP is on.")
+press("off, screen dark, no lock", False, False, "WARP is off.")
+
+print("\n--- locked with a PIN, none saved in LinkMeter")
+print(sh("input keyevent 224; locksettings set-pin 1234; input keyevent 223").strip()); time.sleep(4)
+print("locked:", locked(), "|", sh("dumpsys trust | head -12").replace("\n", " | ")[:300])
+press("on, locked, no PIN saved: said at once", True, False, "no PIN is saved", limit=8)
+print("\n--- the PIN saved in LinkMeter (the tablet's own way to save it)")
+print(ask("PUT /screen/pinsave", body="1234"), ask("GET /screen/pinstate"))
+press("on, locked, screen dark", True, True, "WARP is on.", True, True)
+press("on again: nothing to do, the phone is not opened", True, True, "WARP is on.", True, True)
+press("off, locked, screen dark", False, False, "WARP is off.", True, True)
+sh("input keyevent 224"); time.sleep(2)
+press("on, locked, screen lit", True, True, "WARP is on.", True, True)
+sh("input keyevent 223"); time.sleep(2)
+press("off again", False, False, "WARP is off.", True, True)
+print("\n--- a wrong PIN saved")
+print(ask("PUT /screen/pinsave", body="9999"))
+press("on, locked, wrong PIN", True, False, "still locked", True, True)
+print(ask("PUT /screen/pinsave", body="1234"))
+time.sleep(35)
+press("on once the PIN is right again", True, True, "WARP is on.", True, True)
+press("off", False, False, "WARP is off.", True, True)
+print(sh("input keyevent 224; locksettings clear --old 1234").strip()); time.sleep(2)
+sh("wm dismiss-keyguard; pm uninstall " + WARP); time.sleep(62)
 s, _ = ask("GET /s")
 print("RESULT %s | without the 1.1.1.1 app the status has no word of it" % ("ok  " if s.startswith("{") and '"warp"' not in s else "BAD "))
-print("crashes:", len(parse.crashes(sh("logcat -b crash -d"), PKG)))
+print("crashes:", len(parse.crashes(sh("logcat -b crash -d"), PKG)), [c["text"][:600] for c in parse.crashes(sh("logcat -b crash -d"), PKG)][:2])
 print("\nRESULT bad cases:", bad or "none")
 sys.exit(1 if bad else 0)
