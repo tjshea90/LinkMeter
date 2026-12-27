@@ -1,0 +1,83 @@
+name: check-r73
+# Proof for round 73, never merged: the Instrument look against the released 0.2.362 on simulated devices: speed, memory, processor time, and app-lab's ordinary tests.
+# This branch has no build-apk workflow on purpose: nothing here is merged or released.
+on:
+  push:
+    branches: ['claude/instrument-look-r73-check']
+permissions:
+  contents: read
+env:
+  OLD: '0.2.362'
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      want: ${{ steps.w.outputs.want }}
+    env: { GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - id: w
+        run: echo "want=$(tr -s ' \n' ',' < check/want.txt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - run: |
+          set -euo pipefail
+          mkdir -p w
+          gh release download "v$OLD" -R "$GITHUB_REPOSITORY" -p "LinkMeter-$OLD.apk" -O w/old.apk
+          GITHUB_RUN_NUMBER=$((100000 + GITHUB_RUN_NUMBER)) ./gradlew --no-daemon assembleRelease --console=plain 2>&1 | tail -15
+          cp app/build/outputs/apk/release/app-release.apk w/new.apk
+          sha256sum w/*.apk; ls -l w
+      - uses: actions/upload-artifact@v4
+        with: { name: apks, path: "w/*.apk", retention-days: 5 }
+  look:
+    needs: build
+    if: contains(needs.build.outputs.want, 'look')
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [tablet, phone]
+        machine: [1, 2, 3]
+    env: { ANDROID_AVD_HOME: /home/runner/avd }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: w }
+      - run: git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" lab-src
+      - name: The lab's simulated device
+        run: cd lab-src && lab/device.sh ${{ matrix.role }}
+      - name: Old against new
+        timeout-minutes: 60
+        run: PYTHONPATH=lab-src:check python3 -u check/look_speed.py ${{ matrix.role }} w/old.apk w/new.apk out
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "look-${{ matrix.role }}-${{ matrix.machine }}", path: out, retention-days: 5 }
+  lab:
+    needs: build
+    if: contains(needs.build.outputs.want, 'lab')
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [phone, tablet]
+        profile: [default, all-on, all-off]
+    env: { ANDROID_AVD_HOME: /home/runner/avd }
+    steps:
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - run: git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" .
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: w }
+      - run: lab/partner.sh && lab/device.sh ${{ matrix.role }}
+      - name: The test
+        timeout-minutes: 35
+        run: |
+          mkdir -p out
+          python3 -u -m lab.run --recipe recipes/linkmeter.json --role ${{ matrix.role }} --old "$OLD=w/old.apk" --new "candidate=w/new.apk" --profile ${{ matrix.profile }} --sabotage "" --out out --before w/before.json
+      - if: always()
+        run: cat out/result.json | head -c 30000
