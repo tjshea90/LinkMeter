@@ -62,13 +62,13 @@ public class AndroidSaverPreviewTest {
         throw new AssertionError("no value next to " + label);
     }
 
-    /** Is this choice button the selected one? A selected button has the dark text on the accent colour ({@link Ui.Choice#select}). */
+    /** Is this choice button the selected one? ({@link Ui#paintChoice}) */
     static boolean selected(MainActivity a, String label) {
         android.widget.Button b = findButton(a.getWindow().getDecorView(), label);
         if (b == null) {
             throw new AssertionError("no button " + label);
         }
-        return b.getCurrentTextColor() == Ui.ON_ACCENT;
+        return b.getCurrentTextColor() == Ui.FG; // (round 73: the choice that is on is white, the others are quieter)
     }
 
     // ------------------------------------------------------------------------------------------------ the tablet's Phone tab

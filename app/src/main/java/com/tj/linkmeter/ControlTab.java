@@ -147,7 +147,7 @@ final class ControlTab extends Tab {
 
         // Only shown when it has something to say.
         banner = Ui.card(act);
-        bannerTitle = Ui.heading(act, "");
+        bannerTitle = Ui.headline(act, "");
         banner.addView(bannerTitle);
         bannerText = Ui.hint(act, "");
         banner.addView(bannerText, Ui.lp(act, 2));

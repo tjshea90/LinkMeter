@@ -232,7 +232,7 @@ final class PhoneTab extends Tab {
 
         // only while something has to be done first
         attentionCard = Ui.card(act);
-        attentionHeading = Ui.heading(act, "");
+        attentionHeading = Ui.headline(act, "");
         attentionCard.addView(attentionHeading);
         attentionText = Ui.hint(act, "");
         attentionCard.addView(attentionText, Ui.lp(act, 2));
