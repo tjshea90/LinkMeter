@@ -238,7 +238,7 @@ public class PreviewTest {
                 return r;
             }
             if (target.startsWith("/act?name=hotspot") || target.startsWith("/act?name=standby") || target.startsWith("/act?name=wifi_")
-                    || target.startsWith("/act?name=reboot") || target.startsWith("/act?name=poweroff") || target.startsWith("/act?name=eco_android_")) {
+                    || target.startsWith("/act?name=reboot") || target.startsWith("/act?name=poweroff") || target.startsWith("/act?name=eco_android_") || target.startsWith("/act?name=warp_")) {
                 Client.Resp r = new Client.Resp();
                 r.code = actCode;
                 r.body = actReply;

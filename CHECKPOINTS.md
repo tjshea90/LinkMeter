@@ -539,3 +539,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-27T02:35:25Z WORK IN PROGRESS (not finished, not built): round 72: tablet half of the new Hotspot on (JoinRules, HotspotJoin), phone half quicker; tests not adapted yet
 - 2026-12-27T02:46:48Z WORK IN PROGRESS (not finished, not built): round 72: Hotspot on: tests on the real screens (WifiFollowPreviewTest), joining only a new network counts
 - 2026-12-27T02:57:43Z WORK IN PROGRESS (not finished, not built): round 72: WARP switch (Warp, WarpHelper, WarpRules, Home's line), its tests; tried on no device yet
+- 2026-12-27T03:03:52Z WORK IN PROGRESS (not finished, not built): round 72: WARP line passes its 5 tries on the real screens; glue breakages rewritten for the new code (tools/mutate_wifi_glue.py); emulator check on branch claude/hotspot-warp-r72-check
