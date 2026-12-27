@@ -626,7 +626,7 @@ final class HomeTab extends Tab {
             if (Boolean.TRUE.equals(hsNow)) {
                 join.phoneOn(); // there is something to join now
             }
-            if (!turningOn && !join.covers() && (Reach.WIFI.equals(s.via) && Net.wifi(act) != null || joinOnly && Boolean.FALSE.equals(hsNow))) {
+            if (join.active() && !turningOn && !join.covers() && (Reach.WIFI.equals(s.via) && Net.wifi(act) != null || joinOnly && Boolean.FALSE.equals(hsNow))) {
                 join.stop(JoinRules.End.NOTHING); // reached over its hotspot already, or that is off and nobody asked for it: the card says so
             }
         }
@@ -1095,6 +1095,9 @@ final class HomeTab extends Tab {
             // "Hotspot on" takes the phone longer from airplane mode (it ends that, waits for its radio, then starts the hotspot). Over Bluetooth
             // it answers "sent" only then, whatever the last status said.
             turnFromAirplane = turnFromAirplane || turningOn && sentOnly && Reach.BLUETOOTH.equals(Call.lastVia(act));
+            if (ok && TabletWifiRules.wishOf(action) == TabletWifiRules.Wish.OFF && !join.covers()) {
+                join.stop(JoinRules.End.NOTHING); // the hotspot goes off (or is off): nothing to join any more
+            }
             FollowUp f = sentOnly ? FollowUp.of(action, turnFromAirplane) : null;
             Handler h = bg;
             if (f != null && polling && h != null) {
@@ -1126,8 +1129,6 @@ final class HomeTab extends Tab {
                 if (!Reach.mayBeDone(text)) {
                     join.stop(JoinRules.End.REFUSED); // (a lost answer is no "no": the tablet goes on looking for its own time)
                 }
-            } else if (ok && TabletWifiRules.wishOf(action) == TabletWifiRules.Wish.OFF && !join.covers()) {
-                join.stop(JoinRules.End.NOTHING); // the hotspot went off: nothing to join any more
             }
             paintCard();
             paintSwitches();

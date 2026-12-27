@@ -73,19 +73,38 @@ final class WarpHelper {
 
     private static Now look(Context ctx, ConnectivityManager cm, int warp) throws IOException, InterruptedException {
         Now n = new Now();
-        for (Network net : cm.getAllNetworks()) {
-            NetworkCapabilities nc = cm.getNetworkCapabilities(net);
-            if (nc == null || !nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
-                continue;
-            }
+        Network net = vpn(cm);
+        NetworkCapabilities nc = net == null ? null : cm.getNetworkCapabilities(net);
+        if (nc != null) {
             LinkProperties lp = cm.getLinkProperties(net);
             n.network = net.getNetworkHandle();
             n.owner = owner(ctx, n.network, warp < 0 ? 0 : warp / 100_000);
             n.state = WarpRules.state(true, n.owner, warp, -2, WarpRules.takesTraffic(prefixes(lp)));
             n.shut = lp != null && !bypassable(nc) && WarpRules.shutsOut(types(lp));
-            break; // (one VPN per user; the shell sees its own user's)
         }
         return n;
+    }
+
+    /**
+     * The VPN network that is up, or null. The one this process itself is on comes first: Android names the networks of every user here, and a work
+     * profile can have a VPN of its own. Also used by the app ({@link Warp}).
+     */
+    static Network vpn(ConnectivityManager cm) {
+        Network mine = cm.getActiveNetwork();
+        if (isVpn(cm, mine)) {
+            return mine;
+        }
+        for (Network n : cm.getAllNetworks()) {
+            if (isVpn(cm, n)) {
+                return n;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isVpn(ConnectivityManager cm, Network n) {
+        NetworkCapabilities nc = n == null ? null : cm.getNetworkCapabilities(n);
+        return nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
     }
 
     /**

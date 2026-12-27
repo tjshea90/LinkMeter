@@ -10,7 +10,8 @@ package com.tj.linkmeter;
  * <ul>
  *   <li>{@link How#PAGE}: Android's own Wi-Fi settings are opened at the press. They hold the Wi-Fi switch (an app may not switch it on Android
  *       10) and look every 10 seconds, with no permission needed; LinkMeter closes them itself once the tablet has joined.</li>
- *   <li>{@link How#QUIET}: the Wi-Fi is on already and Android lets LinkMeter ask for looks: no screen at all.</li>
+ *   <li>{@link How#QUIET}: the Wi-Fi is on already and Android lets LinkMeter ask for looks: no screen at all, unless they do not find a hotspot that
+ *       the phone says is on ({@link #pageAfterAll}).</li>
  * </ul>
  * Battery: nothing here outlives {@link #LIMIT_MS}, a dark tablet screen, the join, or a phone that refused.
  */
@@ -57,6 +58,8 @@ final class JoinRules {
     static final long KEEP_LAST_MS = 60_000L;
     /** The phone has just said "on": no second look this soon after one (it is still running). */
     static final long LOOK_TAKES_MS = 3_000L;
+    /** A look and the joining after it take less than this, when the hotspot was there to be found. */
+    static final long FOUND_MS = 10_000L;
     /** After this long without a join, with every look spent or refused, Wi-Fi settings are offered on the card (a button, not opened by itself). */
     static final long OFFER_PAGE_MS = 25_000L;
 
@@ -90,6 +93,15 @@ final class JoinRules {
             return true;
         }
         return sinceLast >= (done == LOOKS - 1 && sincePhoneOn < 0 ? KEEP_LAST_MS : GAPS_MS[done]);
+    }
+
+    /**
+     * QUIET did not do it: are Android's Wi-Fi settings to be opened after all? They look every 10 seconds, LinkMeter only four times in two minutes. Only
+     * once the phone has said that its hotspot is on, and when a look of LinkMeter's own after that has had its time (or Android refuses such looks).
+     * sincePhoneOn: negative while the phone has not said so. sinceLook: time since the last look asked after that, negative when there was none.
+     */
+    static boolean pageAfterAll(boolean canLook, long sincePhoneOn, long sinceLook) {
+        return sincePhoneOn >= 0 && (!canLook || sinceLook >= FOUND_MS);
     }
 
     /** Is the looking over? null: go on. Joining is asked first: it counts even in the last second. */

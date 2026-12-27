@@ -744,6 +744,9 @@ WF = [
 JOIN_FILES = ["JoinRules.java"]
 JOIN_TEST = ROOT + "/tools/test/JoinRulesTest.java"
 JR = [
+ ("join: the settings open before the phone's hotspot is on", "JoinRules.java", "return sincePhoneOn >= 0 && (!canLook", "return (!canLook"),
+ ("join: the settings do not wait for LinkMeter's own look", "JoinRules.java", "(!canLook || sinceLook >= FOUND_MS);", "true;"),
+ ("join: the settings never take over", "JoinRules.java", "(!canLook || sinceLook >= FOUND_MS);", "!canLook;"),
  ("join: a tablet on another network is taken away from it", "JoinRules.java", "if (wifiOn == null || onNetwork) {", "if (wifiOn == null) {"),
  ("join: a Wi-Fi state not known is acted on", "JoinRules.java", "if (wifiOn == null || onNetwork) {", "if (onNetwork) {"),
  ("join: the user's setting is ignored with the Wi-Fi off", "JoinRules.java", "        if (!wifiOn) {\n            return follow ? How.PAGE : How.NONE;", "        if (!wifiOn) {\n            return How.PAGE;"),

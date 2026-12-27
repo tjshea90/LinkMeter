@@ -49,6 +49,8 @@ final class HotspotJoin {
     private boolean refusedLook;
     /** Android's Wi-Fi settings, opened from here, are (or are just coming) in front of LinkMeter. */
     private boolean covers;
+    /** They may be opened for this press (the user's setting), and have not been yet. */
+    private boolean mayOpen;
     /** They were opened so that LinkMeter can close them again ({@link MainActivity#REQ_JOIN}). */
     private boolean ours;
     /** What the card showed last (the Wi-Fi's state, whether the settings are offered): a tick repaints only when that changed. */
@@ -90,6 +92,7 @@ final class HotspotJoin {
         active = true;
         covers = false;
         ours = false;
+        mayOpen = follow;
         refusedLook = false;
         looks = 0;
         painted = "";
@@ -164,6 +167,8 @@ final class HotspotJoin {
         log("back in LinkMeter");
         if (Boolean.FALSE.equals(TabletWifi.on(act)) && Net.wifi(act) == null) {
             end(JoinRules.End.WIFI_STILL_OFF);
+        } else if (networkBefore != TabletWifiRules.NO_NETWORK && TabletWifi.network(act) == networkBefore) {
+            end(JoinRules.End.NOTHING); // still on the network it was on at the press: nothing to look for
         } else {
             changed();
         }
@@ -172,6 +177,7 @@ final class HotspotJoin {
     // ------------------------------------------------------------------------------------------------ Android's Wi-Fi settings
 
     private void openPage(final int g) {
+        mayOpen = false; // once per press: a user who has left them is not sent there again
         if (!act.inFront()) {
             end(JoinRules.End.LEFT); // Android 10 lets an app open a screen only while it is in front, and nobody would see it
             return;
@@ -268,6 +274,15 @@ final class HotspotJoin {
         if (over != null) {
             end(over);
             return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (mayOpen && !covers && act.inFront() && TabletWifi.network(act) == TabletWifiRules.NO_NETWORK && JoinRules.pageAfterAll(!refusedLook && canLook(act),
+                phoneOnAt < 0 ? -1 : now - phoneOnAt, looks > 0 && lastLookAt >= phoneOnAt ? now - lastLookAt : -1)) {
+            log("not found by LinkMeter's own look");
+            openPage(g);
+            if (!active || g != gen) {
+                return;
+            }
         }
         look();
         changed();
