@@ -573,3 +573,6 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-27T13:35:36Z WORK IN PROGRESS (not finished, not built): round 73: chosen lines stand out more; review file
 - 2026-12-27T13:42:12Z WORK IN PROGRESS (not finished, not built): round 73: screens and code compared again on the final code
 - 2026-12-27T13:42:59Z WORK IN PROGRESS (not finished, not built): round 73: handoff: reviewed, fixed, compared; last measurements running
+- 2026-12-27T14:07:48Z WORK IN PROGRESS (not finished, not built): round 73: numbers of the final code; the cold start is measured once more on its own
+- 2026-12-27T14:08:03Z WORK IN PROGRESS (not finished, not built): round 73: the review file has the final numbers
+- 2026-12-27T14:23:29Z WORK IN PROGRESS (not finished, not built): round 73: the tablet's cold start is a little slower with the look; no release before that is gone

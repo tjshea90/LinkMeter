@@ -23,23 +23,29 @@ Compared with: the released v0.2.362. How: `tools/lookcheck/README.md`.
 ## Is it as quick and as light?
 
 Simulated devices on GitHub (3 tablets with Android 10, 2 GB, low-memory mode; 3 phones with Android 17), each in the order old, new, new, old; branch
-`claude/instrument-look-r73-check`, run 52111253433. Middle values:
+`claude/instrument-look-r73-check`, run 52116545309 on the final code (7b82189). Middle values, lowest and highest in brackets:
 
 | | v0.2.362 | the look |
 | :- | :- | :- |
-| Tablet: a walk through all nine screens with scrolling, processor time | 14.3 s | 11.2 s |
-| Tablet: the same, frames that took too long | 1142 of 1759 | 923 of 1709 |
-| Tablet: the same, 95 of 100 frames within | 29 ms | 24 ms |
-| Tablet: cold start | 884 ms | 889 ms (no difference beyond noise) |
-| Tablet: memory after the walk | 41.4 MB | 42.5 MB (no difference beyond noise: 38 to 50 and 40 to 45) |
-| Tablet: Home left alone for 45 s | 9 frames, 145 ms | 9 frames, 120 ms |
-| Phone: a walk with scrolling, processor time | 1.6 s | 1.35 s |
-| Phone: cold start | 978 ms | 893 ms (no difference beyond noise) |
-| Phone: memory | 29.8 MB | 29.6 MB |
-| Both: behind another app, and with the screen dark, 40 s each | 0 to 10 ms | 0 to 10 ms |
+| Tablet: a walk through all nine screens with scrolling, processor time | 9.8 s (8.3 to 14.6) | 8.8 s (7.5 to 11.2) |
+| Tablet: the same, frames that took too long, of about 1540 | 671 (186 to 1191) | 244 (2 to 852) |
+| Tablet: the same, 95 of 100 frames within | 21 ms (18 to 30) | 19 ms (10 to 25) |
+| Tablet: memory after the walk | 42.7 MB (36.7 to 44.3) | 42.2 MB (39.8 to 43.5) |
+| Tablet: Home left alone for 45 s | 9 frames, 125 ms | 9 frames, 105 ms |
+| Phone: a walk with scrolling, processor time | 1.48 s (1.32 to 1.65) | 1.21 s (1.04 to 1.41) |
+| Phone: the same, frames that took too long, of about 200 | 21 (10 to 46) | 13 (11 to 35) |
+| Phone: memory after the walk | 29.9 MB | 29.6 MB |
+| Phone: Home left alone for 45 s | 22 frames, 195 ms | 22 frames, 150 ms |
+| Tablet and phone: behind another app, and with the screen dark, 40 s each | 0 to 10 ms | 0 to 10 ms |
+| Crashes, warnings in the log | 0 | 0 |
 
-(The first block on each machine starts slowly because the machine itself is still warming up; it is always the old version, so its start times are left out above.) It is
-lighter because outlines and lines cover far less of the screen than the filled boxes did. App-lab's six ordinary runs (starts, breaks, old settings kept, both roles, three sets of settings): all green, no crash.
+An earlier run (52111253433, before the review's fixes) said the same: tablets 14.3 s before and 11.2 s with the look, phones 1.6 s and 1.35 s.
+It is lighter because outlines and lines cover far less of the screen than the filled boxes did.
+
+START. STARTS_HERE
+
+App-lab's six ordinary runs (starts, breaks, old settings kept, both roles, three sets of settings) on the final code: all green, no crash. Pictures of every tab on the simulated
+tablet and phone were looked at (folder `shots/` on the check branch): everything as in the previews, the thin letters of the big numbers are there on plain Android 10 too.
 
 ## The review (one reviewer with a fresh context, the diff, the repo and the user's order)
 
