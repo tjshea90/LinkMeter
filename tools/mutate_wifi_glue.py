@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Deliberate breakages of the glue between the screens and the tablet's Wi-Fi and the WARP switch (HomeTab, HotspotJoin, MainActivity, TabletWifi,
-SettingsTab): each must make the NAMED scenario of WifiFollowPreviewTest or WarpPreviewTest (tools/uipreview) fail. The pure rules have their own:
+SettingsTab): each must make the NAMED scenario of WifiFollowPreviewTest or WarpPreviewTest (tools/uipreview) fail (or of JoinLinkPreviewTest, with the real Bluetooth link). The pure rules have their own:
 `python3 tools/mutate_link.py join wififollow warp`. Run it after changing that code or those tests, WITH EVERYTHING COMMITTED, from a git worktree
 (it restores each file with `git checkout -- <file>`, which would throw away uncommitted work in the main tree):
     git worktree add --detach /tmp/wt HEAD && python3 /tmp/wt/tools/mutate_wifi_glue.py; git worktree remove --force /tmp/wt
@@ -13,6 +13,7 @@ J = "app/src/main/java/com/tj/linkmeter/"
 GRADLE = "gradle" if shutil.which("gradle") else "../../gradlew"
 W = "WifiFollowPreviewTest#"
 V = "WarpPreviewTest#"
+L = "JoinLinkPreviewTest#"
 M = [
  ("the phone's final answer does not settle the Wi-Fi", J + "HomeTab.java",
   "            settleWifi(ok && !sentOnly, text);\n", "", W + "overBluetoothTheAnswerSwitchesTheWifiOff"),
@@ -34,7 +35,7 @@ M = [
  ("the tablet's half does not start with the press", J + "HomeTab.java",
   "        join.start(Cfg.wifiFollow(act), false, false);\n", "", W + "aWholePressFromTheFirstMoment"),
  ("a phone that refused is waited for", J + "HomeTab.java",
-  "                join.stop(JoinRules.End.REFUSED);\n", "", W + "aPhoneThatRefusesClosesTheSettings"),
+  "if (!Reach.mayBeDone(text)) {", "if (false) {", W + "aPhoneThatRefusesClosesTheSettings"),
  ("the button waits for the phone's first answer again", J + "HomeTab.java",
   ": BtLink.ready(act) || Net.wifi(act) != null);", ": false);", W + "aWholePressFromTheFirstMoment"),
  ("a press of Switch Wi-Fi on leaves a pending Wi-Fi off", J + "HomeTab.java",
@@ -64,12 +65,34 @@ M = [
   "        act.joinOver();\n", "", W + "nothingGoesOnBehindForgottenSettings"),
  ("Home destroyed behind the settings goes on", J + "MainActivity.java",
   "            outOfSight(); // destroyed behind", "            // destroyed behind", W + "theSettingsLookAloneAndADestroyEndsIt"),
+ ("the late end of the looking cuts the Bluetooth link of another app's job", J + "MainActivity.java",
+  "            if (late) {", "            if (false) {", L + "thePocketReturnAfterAHotspotPress"),
+ ("the same, TikLive's", J + "MainActivity.java",
+  "            if (late) {", "            if (false) {", L + "theTikLiveWakeWhileTheTabletJoins"),
+ ("the tablet looks for a hotspot that the phone says is off", J + "HomeTab.java",
+  "|| joinOnly && Boolean.FALSE.equals(hsNow)", "", W + "backFromTheSettingsThePhoneIsAskedAtOnce"),
+ ("Hotspot on is ended by a status that still says off", J + "HomeTab.java",
+  "|| joinOnly && Boolean.FALSE.equals(hsNow)", "|| Boolean.FALSE.equals(hsNow)", W + "backFromTheSettingsThePhoneIsAskedAtOnce"),
+ ("a press of Hotspot on after the card's Wi-Fi button counts as that button's", J + "HomeTab.java",
+  "        joinOnly = false;\n", "", W + "backFromTheSettingsThePhoneIsAskedAtOnce"),
+ ("on the hotspot already, and still looking", J + "HomeTab.java",
+  "Reach.WIFI.equals(s.via) && Net.wifi(act) != null || ", "", W + "onTheHotspotAlreadyTheLookingEndsWithTheAnswer"),
+ ("Hotspot off does not end the looking", J + "HomeTab.java",
+  "TabletWifiRules.wishOf(action) == TabletWifiRules.Wish.OFF && !join.covers()", "false", W + "hotspotOffEndsTheLooking"),
+ ("back from the settings the phone is not asked", J + "HomeTab.java",
+  "                    back.post(pollTask);\n", "", W + "backFromTheSettingsThePhoneIsAskedAtOnce"),
+ ("a lost answer counts as a refusal", J + "HomeTab.java",
+  "if (!Reach.mayBeDone(text)) {", "if (true) {", W + "aLostAnswerIsNotARefusal"),
+ ("any network is called the hotspot", J + "HomeTab.java",
+  "? JoinRules.JOINED_LINE :", "? \"Tablet: on the hotspot.\" :", W + "anotherNetworkIsNotCalledTheHotspot"),
  ("an opened panel is called done", J + "TabletWifi.java",
   "shown ? TabletWifiRules.Way.ASKED", "shown ? TabletWifiRules.Way.DONE", W + "hotspotOffOpensAndroidsSwitchWhenAndroidRefuses"),
  ("the switch in Settings stores nothing", J + "SettingsTab.java",
   "(b, on) -> Cfg.setWifiFollow(act, on));", "(b, on) -> { });", W + "theSettingsSwitch"),
  ("WARP: the switch does not go back after a press that came to nothing", J + "HomeTab.java",
-  "if (!warping) {\n            warp.show(", "if (false) {\n            warp.show(", V + "aPressThatCameToNothingGoesBack"),
+  "        if (warping) {\n            warp.show(", "        if (warping || warpWanted) {\n            warp.show(", V + "aPressThatCameToNothingGoesBack"),
+ ("WARP: a tab change forgets the press", J + "HomeTab.java",
+  "        if (warping) {\n            warp.show(", "        if (false) {\n            warp.show(", V + "aTabChangeKeepsThePress"),
  ("WARP: shown before the phone says it has the app", J + "HomeTab.java",
   "warp.view.setVisibility(w == null ? View.GONE : View.VISIBLE);", "warp.view.setVisibility(View.VISIBLE);", V + "nothingWithoutTheApp"),
  ("WARP: off again until the next status", J + "HomeTab.java",

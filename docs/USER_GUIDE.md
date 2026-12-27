@@ -42,7 +42,7 @@ always.
   The settings look for networks every few seconds, so the tablet joins as soon as the hotspot is up, and **they close by themselves the moment it has joined**.
   If the tablet's Wi-Fi is on already and LinkMeter may look for networks (location permission given and the tablet's location on), no settings open: LinkMeter
   looks by itself. The card shows how far both are; **Stop** ends the looking (the phone's hotspot stays as it is). The looking also ends by itself when the phone
-  refuses, when the tablet's screen goes dark, when you leave LinkMeter, or after two minutes, so it never goes on using the battery.
+  refuses, when the tablet's screen goes dark, when you leave LinkMeter, or after two minutes (that long at most if you left through Android's settings with the Home key), so it never goes on using the battery.
 - **The tablet's own Wi-Fi goes off with the hotspot** (Settings > This tablet > "Switch the tablet's Wi-Fi with the hotspot", on unless you switch it off): after
   **Hotspot off** or **Standby**, once the phone has said the switch worked, LinkMeter opens Android's Wi-Fi switch for one tap, so that the tablet does not keep
   searching. A tablet on another Wi-Fi network (the one at home) keeps its Wi-Fi. The same setting switched off also keeps "Hotspot on" from opening the settings.
@@ -50,7 +50,8 @@ always.
   is on but has not joined the hotspot, the card has **Wi-Fi settings**.
 - **WARP on the phone** (Home > Switches; only there when the phone has Cloudflare's 1.1.1.1 app): switches that app's WARP on and off, and shows what is really on.
   LinkMeter presses the app's own button in the phone's quick settings, because Android has no other way, so: connect WARP **once by hand** in the 1.1.1.1 app first;
-  the phone's screen may light up for a moment; Shizuku must run on the phone. WARP covers the phone's own internet and this tablet's **Fast Wi-Fi**; the
+  the phone's screen may light up for some seconds; Shizuku must run on the phone. If the phone is **locked with a PIN**, LinkMeter unlocks it for this with the PIN saved in the
+  tablet's Settings and locks it again; without a saved PIN it says so. WARP covers the phone's own internet and this tablet's **Fast Wi-Fi**; the
   tablet's plain hotspot internet does not go through it (Android sends that out directly). The connection to the tablet drops for a second or two when WARP
   comes on or goes off. Android has room for one VPN: while the phone's Activity Log runs, WARP is refused with that reason.
 - **Phone tab:** the battery saver (**Automatic** switches off background scanning and the always-on display and shortens the
