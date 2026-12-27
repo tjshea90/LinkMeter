@@ -192,6 +192,15 @@ def locked():
     return "true" in sh("dumpsys trust | grep -o 'deviceLocked=[a-z]*' | head -1") or "deviceLocked=1" in sh("dumpsys trust")
 
 
+def dark_and_locked():
+    sh("input keyevent 223")
+    for _ in range(20):
+        time.sleep(1)
+        if locked():
+            return
+    print("RESULT BAD  the phone does not lock")
+
+
 def press(tag, on, want_vpn, words="", dark=None, lock=None, limit=40):
     sh("logcat -c")
     before = (awake(), locked())
@@ -205,6 +214,9 @@ def press(tag, on, want_vpn, words="", dark=None, lock=None, limit=40):
         time.sleep(1)
     t = time.time() - a
     time.sleep(3)
+    end = time.time() + 14  # a phone that went dark is locked by Android some seconds later (its own delay)
+    while lock and not locked() and time.time() < end:
+        time.sleep(1)
     after = (awake(), locked())
     ok = vpn() == want_vpn and words in got and after == (before if dark is None else (not dark, lock)) and "NO ANSWER" not in got
     if not ok:
@@ -240,7 +252,7 @@ warp_field("the link is there again", '"st":"off"')
 relay("Fast Wi-Fi's relay afterwards", "TCP ok, UDP 4 of 4")
 
 print("\n--- locked with a PIN, none saved in LinkMeter")
-print(sh("input keyevent 224; locksettings set-pin 1234; input keyevent 223").strip()); time.sleep(4)
+print(sh("input keyevent 224; locksettings set-pin 1234; ").strip()); dark_and_locked()
 print("locked:", locked(), "|", sh("dumpsys trust | head -12").replace("\n", " | ")[:300])
 press("on, locked, no PIN saved: said at once", True, False, "no PIN is saved", limit=8)
 print("\n--- the PIN saved in LinkMeter (the tablet's own way to save it)")
@@ -250,13 +262,22 @@ press("on again: nothing to do, the phone is not opened", True, True, "WARP is o
 press("off, locked, screen dark", False, False, "WARP is off.", True, True)
 sh("input keyevent 224"); time.sleep(2)
 press("on, locked, screen lit", True, True, "WARP is on.", True, True)
-sh("input keyevent 223"); time.sleep(2)
+dark_and_locked()
 press("off again", False, False, "WARP is off.", True, True)
+print("\n--- dark for a moment only, not locked yet; a VPN that takes everything: taken back although the phone has locked itself meanwhile")
+sh("input keyevent 224; touch /data/local/tmp/everything; chmod 644 /data/local/tmp/everything; locksettings clear --old 1234; wm dismiss-keyguard; locksettings set-pin 1234"); time.sleep(3)
+sh("input keyevent 223"); time.sleep(0.5)
+print("locked:", locked())
+press("on, dark, not locked yet, a VPN that takes everything", True, False, "switched off again", True, True, 60)
+sh("rm /data/local/tmp/everything")
+warp_field("the link is there again", '"st":"off"')
+dark_and_locked()
 print("\n--- a wrong PIN saved")
 print(ask("PUT /screen/pinsave", body="9999"))
 press("on, locked, wrong PIN", True, False, "still locked", True, True)
 print(ask("PUT /screen/pinsave", body="1234"))
 time.sleep(35)
+dark_and_locked()
 press("on once the PIN is right again", True, True, "WARP is on.", True, True)
 press("off", False, False, "WARP is off.", True, True)
 print(sh("input keyevent 224; locksettings clear --old 1234").strip()); time.sleep(2)

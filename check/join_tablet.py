@@ -139,7 +139,10 @@ def press_case(which, name, phone, start_wifi, user_turns_wifi_on, starts, netwo
     phone.reset(starts)
     sh("am force-stop %s; am force-stop com.android.settings; input keyevent 224; wm dismiss-keyguard" % PKG)
     if network_down:
+        wifi(False)  # as after the phone's hotspot went off: no network, and Android has not just looked for one either
+        time.sleep(2)
         ap(False)
+        time.sleep(2)
     wifi(start_wifi)
     time.sleep(6)
     for _ in range(40):  # the tablet has to have noticed that the network is gone
@@ -215,6 +218,7 @@ times = {}
 for turn in (1, 2):
     for which, apk in (("v0.2.357", sys.argv[1]), ("this branch", sys.argv[2])):
         install(which, apk)
+        sh("pm revoke %s android.permission.ACCESS_FINE_LOCATION; pm revoke %s android.permission.ACCESS_COARSE_LOCATION" % (PKG, PKG))
         press_case(which, "Wi-Fi off, the network comes up 9 s after the press, switched on by hand after 3 s", phone, False, 3.0, 9.0, True)
         press_case(which, "Wi-Fi on, the network comes up 9 s after the press, no permission to look", phone, True, None, 9.0, True)
         press_case(which, "the same, 40 s after the press", phone, True, None, 40.0, True)
