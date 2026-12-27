@@ -45,6 +45,8 @@ final class HotspotJoin {
     private long phoneOnAt = -1;
     private int looks;
     private long lastLookAt;
+    /** The first look asked after the phone said that its hotspot is on, or -1. */
+    private long lookedSinceOnAt = -1;
     /** Android refused a look that LinkMeter asked for: none is asked again for this press. */
     private boolean refusedLook;
     /** Android's Wi-Fi settings, opened from here, are (or are just coming) in front of LinkMeter. */
@@ -98,6 +100,7 @@ final class HotspotJoin {
         painted = "";
         since = SystemClock.elapsedRealtime();
         lastLookAt = since;
+        lookedSinceOnAt = -1;
         networkBefore = TabletWifi.network(act);
         phoneOnAt = phoneOn ? since : -1;
         last = "the tablet's Wi-Fi " + (Boolean.TRUE.equals(TabletWifi.on(act)) ? "on" : "off") + " at the press" + (phoneOn ? ", the phone's hotspot on" : "");
@@ -246,6 +249,9 @@ final class HotspotJoin {
         }
         looks++;
         lastLookAt = now;
+        if (phoneOnAt >= 0 && lookedSinceOnAt < 0) {
+            lookedSinceOnAt = now;
+        }
         boolean taken = false;
         try {
             WifiManager wm = (WifiManager) act.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
@@ -276,8 +282,8 @@ final class HotspotJoin {
             return;
         }
         long now = SystemClock.elapsedRealtime();
-        if (mayOpen && !covers && act.inFront() && TabletWifi.network(act) == TabletWifiRules.NO_NETWORK && JoinRules.pageAfterAll(!refusedLook && canLook(act),
-                phoneOnAt < 0 ? -1 : now - phoneOnAt, looks > 0 && lastLookAt >= phoneOnAt ? now - lastLookAt : -1)) {
+        if (mayOpen && phoneOnAt >= 0 && !covers && network == TabletWifiRules.NO_NETWORK && act.inFront() && JoinRules.pageAfterAll(!refusedLook && canLook(act), looks, true,
+                lookedSinceOnAt < 0 ? -1 : now - lookedSinceOnAt)) {
             log("not found by LinkMeter's own look");
             openPage(g);
             if (!active || g != gen) {

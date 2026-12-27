@@ -58,7 +58,7 @@ final class JoinRules {
     static final long KEEP_LAST_MS = 60_000L;
     /** The phone has just said "on": no second look this soon after one (it is still running). */
     static final long LOOK_TAKES_MS = 3_000L;
-    /** A look and the joining after it take less than this, when the hotspot was there to be found. */
+    /** LinkMeter's looks since the phone said "on" (two of them in this time) and the joining after them take less than this, if the hotspot was found. */
     static final long FOUND_MS = 10_000L;
     /** After this long without a join, with every look spent or refused, Wi-Fi settings are offered on the card (a button, not opened by itself). */
     static final long OFFER_PAGE_MS = 25_000L;
@@ -97,11 +97,11 @@ final class JoinRules {
 
     /**
      * QUIET did not do it: are Android's Wi-Fi settings to be opened after all? They look every 10 seconds, LinkMeter only four times in two minutes. Only
-     * once the phone has said that its hotspot is on, and when a look of LinkMeter's own after that has had its time (or Android refuses such looks).
-     * sincePhoneOn: negative while the phone has not said so. sinceLook: time since the last look asked after that, negative when there was none.
+     * once the phone has said that its hotspot is on, and when LinkMeter's own looks since then have had their time, or it has none left to ask for (done:
+     * looks asked so far). sinceFirst: time since the first look asked after the phone's word, negative when there was none.
      */
-    static boolean pageAfterAll(boolean canLook, long sincePhoneOn, long sinceLook) {
-        return sincePhoneOn >= 0 && (!canLook || sinceLook >= FOUND_MS);
+    static boolean pageAfterAll(boolean canLook, int done, boolean phoneOn, long sinceFirst) {
+        return phoneOn && (sinceFirst >= FOUND_MS || !canLook || sinceFirst < 0 && done >= LOOKS);
     }
 
     /** Is the looking over? null: go on. Joining is asked first: it counts even in the last second. */

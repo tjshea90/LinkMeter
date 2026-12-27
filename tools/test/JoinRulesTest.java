@@ -90,10 +90,12 @@ public final class JoinRulesTest {
         for (int n = JoinRules.LOOKS; n < 9; n++) {
             yes(!JoinRules.lookNow(n, 9_000_000L, 0, true), "never more than Android grants: " + n);
         }
-        yes(!JoinRules.pageAfterAll(true, -1, -1) && !JoinRules.pageAfterAll(false, -1, -1), "no settings before the phone's hotspot is on: there is nothing to find");
-        yes(!JoinRules.pageAfterAll(true, 500, -1) && !JoinRules.pageAfterAll(true, 60_000, JoinRules.FOUND_MS - 1), "LinkMeter's own look comes first and has its time");
-        yes(JoinRules.pageAfterAll(true, 60_000, JoinRules.FOUND_MS), "then the settings, which look every 10 s");
-        yes(JoinRules.pageAfterAll(false, 0, -1), "at once when Android refuses LinkMeter's looks");
+        yes(!JoinRules.pageAfterAll(true, 4, false, -1) && !JoinRules.pageAfterAll(false, 0, false, -1), "no settings before the phone's hotspot is on: there is nothing to find");
+        yes(!JoinRules.pageAfterAll(true, 1, true, -1) && !JoinRules.pageAfterAll(true, 4, true, JoinRules.FOUND_MS - 1), "LinkMeter's own looks come first and have their time");
+        yes(JoinRules.pageAfterAll(true, 2, true, JoinRules.FOUND_MS), "then the settings, which look every 10 s");
+        yes(JoinRules.pageAfterAll(false, 0, true, -1), "at once when Android refuses LinkMeter's looks");
+        yes(JoinRules.pageAfterAll(true, JoinRules.LOOKS, true, -1), "and when all of them were spent before the hotspot was up");
+        yes(JoinRules.lookNow(1, JoinRules.FOUND_MS - 4_000, JoinRules.FOUND_MS - 4_000, false), "two looks of LinkMeter's own fit into that time");
         int last = JoinRules.LOOKS - 1;
         yes(!JoinRules.lookNow(last, JoinRules.KEEP_LAST_MS - 1, -1, true), "the last look is kept for the phone's news");
         yes(JoinRules.lookNow(last, JoinRules.LOOK_TAKES_MS, 0, true), "and spent on it");
