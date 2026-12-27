@@ -57,3 +57,10 @@
 ## 2026-12-27 ~06:35Z
 - F1-F9 of the recheck fixed + the settings take over after LinkMeter's own looks (JoinRules.pageAfterAll). New WarpPhonePreviewTest (10 cases) + stand-in Shizuku class for all previews.
 - Emulator run 52068004332 (tablet phone lab) on the candidate 9790a5d is running. All previews + breakages running locally (rob/wall/all.txt, rob/mutd1..3.txt).
+
+## 2026-12-27 ~07:10Z, last emulator runs
+- Run 52068004332 (candidate 9790a5d): app-lab's 6 jobs green (phone and tablet, default / all-on / all-off). TABLET (Android 10, each case twice, v0.2.357 against this branch, seconds from the press to being on the network; the simulated access point needs about 19 s after it comes up before anything can join it):
+  Wi-Fi off at the press, hotspot up after 9 s: 29.1 and 28.0 (old), 28.1 and 28.0 (new). Wi-Fi on, up after 9 s: 70.5 and 71.6 (old), 35.1 and 35.0 (new, settings at once), 34.9 and 34.8 (new, own looks, settings take over at 20 s).
+  Wi-Fi on, up after 40 s: 71.3 and NOT within 100 (old), 65.1 and 65.0 (new, settings), 68.4 and 68.1 (new, own looks first). Settings closed by themselves and LinkMeter in front again 0.2 to 0.9 s after the join every time; old version leaves its panel open. No crash. 20 to 40 ms of processor time in the 20 s after leaving.
+- Run 52069832559 (phone, Android 17): every case ok, no crash. The wrong PIN "failure" of the run before was the test: the phone had not locked yet, so no PIN was needed.
+- All 52 glue breakages caught, 48/48 WifiFollow, 10/10 WarpPhone, 6/6 Warp, 2/2 JoinLink, all other previews as in v0.2.357 (three known fails).
