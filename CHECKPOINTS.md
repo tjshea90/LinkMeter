@@ -549,3 +549,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-27T04:23:14Z WORK IN PROGRESS (not finished, not built): round 72: the review's R1-R5, R7-R9 fixed with tests; WARP opens a locked phone with the saved PIN; next: emulator checks, docs
 - 2026-12-27T04:25:01Z WORK IN PROGRESS (not finished, not built): round 72: no PIN typed while screen control is off on the phone; next: emulator checks
 - 2026-12-27T04:27:56Z WORK IN PROGRESS (not finished, not built): round 72: docs corrected after the review (R6, R10), 11 more deliberate breakages; next: run them, emulator checks
+- 2026-12-27T04:38:44Z WORK IN PROGRESS (not finished, not built): round 72: the breakage run: two of 42 were not caught, the test now sees them

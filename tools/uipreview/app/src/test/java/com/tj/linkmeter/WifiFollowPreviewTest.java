@@ -1135,8 +1135,13 @@ public class WifiFollowPreviewTest {
         press(a, "Turn the hotspot on");
         settle();
         check(a.join.active(), "\"Hotspot on\" itself looks, whatever the phone's last status said");
+        PreviewTest.lastTablet.pause();
+        later(1100);
+        PreviewTest.lastTablet.resume(); // back from the settings again, before the tablet has joined
+        settle();
+        check(!a.join.covers(), "LinkMeter is in front");
         later(3100);
-        check(a.join.active(), "and is not ended by a status that still says off");
+        check(a.join.active(), "and it is not ended by a status that still says off: " + HotspotJoin.last);
     }
 
     /** R2: the tablet is on the phone's hotspot already; a look into the Wi-Fi settings and Back must not start two minutes of looking. */
