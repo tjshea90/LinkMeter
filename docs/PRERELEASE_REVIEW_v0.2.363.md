@@ -40,6 +40,24 @@ exception that the user would have read. Now LinkMeter looks before it presses a
 
 Each fix has a deliberate breakage in `tools/mutate_wifi_glue.py` or `tools/mutate_link.py`; all are caught.
 
+## The recheck of those fixes (a second fresh reviewer, 48c673e): no High, no Medium, nine Low
+
+| # | What | Done | Test |
+|---|---|---|---|
+| F1 | "Hotspot off" in its usual form is only answered "Sent", and the tablet went on looking | Fixed as proposed (`HomeTab.send`) | `theDeepHotspotOffEndsTheLookingToo` |
+| F2 | On the hotspot, but the phone answers over Bluetooth only; Wi-Fi settings, Back: two minutes of looking for nothing | Fixed as proposed (`HotspotJoin.resumed`) | `backOnTheSameNetworkNothingIsLookedFor` |
+| F3 | A finger or a Wake that opened the phone while WARP was at work: the phone went dark afterwards | Fixed as proposed (`Warp.openLock`) | `WarpPhonePreviewTest` `aFingerThatOpensThePhoneKeepsIt`, `aWakeThatWasOnItsWayStays` |
+| F4 | During a call the PIN would have been typed into the call's screen | Fixed as proposed: refused with the reason | `duringACallThePinIsNotTyped` |
+| F5 | A phone that locks itself while "on" is being taken back | Fixed as proposed (`Warp.takeBack`) | `aVpnThatShutsTheTabletOutIsTakenBackFromALockedPhone`; also on the simulated phone |
+| F6 | LinkMeter left out of the VPN by the user: "on" was taken back without need | Fixed as proposed (`Warp.underVpn`) | `aVpnThatLeavesLinkMeterOutStaysOn` |
+| F7 | A work profile's VPN could be taken for the user's own | Fixed as proposed: the network the process itself is on comes first (`WarpHelper.vpn`) | read |
+| F8 | The Wi-Fi was asked about at every status, also when nobody looks | Fixed as proposed (`HomeTab.show`) | read |
+| F9 | `JoinLinkPreviewTest`: one test's job ran into the next one | Fixed: it waits for the end of the job | 2/2 |
+
+**Added after the recheck, from the simulated tablet's times:** with the Wi-Fi on, LinkMeter's own four looks could be spent before the tablet had joined, and then nobody looked for a long time
+(65 s, or not within 100 s; v0.2.357 did the same). Now Android's Wi-Fi settings take over 10 seconds after the first look that followed the phone's "on" (`JoinRules.pageAfterAll`), once per
+press and only with the setting "Switch the tablet's Wi-Fi with the hotspot" on (`aLookThatFindsNothingOpensTheSettings`, `withTheSettingOffTheSettingsAreOnlyOffered`, `aRefusedLookOpensTheSettings`).
+
 ## Checked and found right
 
 - **HotspotJoin / JoinRules:** double taps, the quiet thread, Stop, tab change, dark screen, activity destroyed, Back, settings that do not come up; the request-code numbers do not clash.

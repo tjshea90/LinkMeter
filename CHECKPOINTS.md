@@ -555,3 +555,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-27T05:06:09Z WORK IN PROGRESS (not finished, not built): round 72: after unlocking, wait until Android calls the phone unlocked; next: phone emulator run 5, tablet run 3
 - 2026-12-27T06:13:46Z WORK IN PROGRESS (not finished, not built): round 72: the recheck's nine small findings fixed; the tablet's own looks hand over to Android's Wi-Fi settings when they find nothing
 - 2026-12-27T06:18:51Z WORK IN PROGRESS (not finished, not built): round 72: the phone's half of the WARP switch is tested against a pretend phone (10 cases); settings take over after two looks
+- 2026-12-27T06:20:19Z WORK IN PROGRESS (not finished, not built): round 72: handoff, docs and review file brought up to date

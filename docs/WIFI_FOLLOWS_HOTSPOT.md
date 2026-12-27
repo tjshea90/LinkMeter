@@ -142,15 +142,15 @@ press starts both halves at once: the request to the phone (which waits for the 
 | At the press the tablet's Wi-Fi is | How the tablet looks |
 |---|---|
 | off (the usual case after "Hotspot off") | Android's own Wi-Fi settings open **at the press**. They hold the switch (an app may not flip it on Android 10) and look every 10 s |
-| on, and Android lets LinkMeter look (location permission given, location on) | no screen: LinkMeter asks for looks itself, at most four in two minutes (Android's own limit), one of them kept for the moment the phone says "on" |
+| on, and Android lets LinkMeter look (location permission given, location on) | no screen at first: LinkMeter asks for looks itself, at most four in two minutes (Android's own limit), one of them kept for the moment the phone says "on". If the tablet has not joined 10 seconds after the first look that followed that word (`JoinRules.pageAfterAll`), or Android refuses the looks, Android's Wi-Fi settings take over, which look every 10 s: once per press, and not when the setting is off |
 | on, but LinkMeter may not look | the settings, as in the first line |
 | on a network already | nothing to do |
 
 - **It ends at once when the tablet has joined** a network that it was not on at the press: LinkMeter closes the settings it opened
   (`startActivityForResult`, `finishActivity(REQ_JOIN)`; Android 10 closes a screen of another app that was started for a result) and is in front again.
 - It also ends (`JoinRules.End`): the phone refused or was not reached; "Stop" on the card; the tablet's screen goes dark; back from the settings with the
-  Wi-Fi still off; LinkMeter is left; the phone answers over its hotspot, says it is off (for the card's own Wi-Fi buttons), or was told "Hotspot off"; two minutes
-  are over. Nothing looks after that: no timer, no scan, no wake lock was ever held. A lost answer of the phone ("may or may not have done it") is not a refusal.
+  Wi-Fi still off; LinkMeter is left; the phone answers over its hotspot, says it is off (for the card's own Wi-Fi buttons), or was told "Hotspot off" (also in its usual form, which is only
+  answered "Sent"); back from the settings on the same network as at the press; two minutes are over. Nothing looks after that: no timer, no scan, no wake lock was ever held. A lost answer of the phone ("may or may not have done it") is not a refusal.
 - Leaving Android's settings with the Home key looks the same to LinkMeter as staying in them, so the phone is then asked for up to two minutes more (or until the
   tablet has joined or its screen goes dark). The Bluetooth connection is closed only after a request that is on it (`BtLink.closeWhenFree`): a pocket return of the
   Launcher or TikLive's wake may be using it.
@@ -158,14 +158,15 @@ press starts both halves at once: the request to the phone (which waits for the 
   call that switches the hotspot on; when the looking is over and LinkMeter is not back in front, they get their usual end (`joinOver`).
 - If the settings do not come up within 2.5 s, the small panels are tried as before (`TabletWifi.showSwitch`).
 - The card shows both halves (the phone: being asked, starting, on; the tablet: Wi-Fi off, looking, joined), a Stop button, and "Wi-Fi settings" when
-  LinkMeter's own looks did not help.
+  nobody looks for the tablet any more (LinkMeter's own looks did not help and the settings were left again, or the setting is off).
 - The phone's part: "Sent" is answered 0.3 s after the request (was 0.8), and the wait for the radio after airplane mode looks every 0.25 s (was 1 s).
 - The Screen tab's Information box has a line `Last "Hotspot on" from this tablet` with the times of the last press.
 
 **Why not LinkMeter's own scanning only, as the user suggested?** The settings screen is needed for the Wi-Fi switch anyway, it looks more often than
 Android allows an app (every 10 s against four times in two minutes) and needs no location permission. Where the Wi-Fi is on already and LinkMeter may look,
-it does so without any screen, which is the suggestion.
+it does so without any screen, which is the suggestion; the settings follow only if that did not find the hotspot (seen on a simulated Android 10 tablet: once
+LinkMeter's looks were spent, Android's own came so rarely that the tablet joined after 65 s or not at all within 100 s).
 
 **Tests:** `tools/test/JoinRulesTest.java` (also a small model of Android 10's looks: the worst wait for a hotspot that just came up is 82 s with Android alone,
-12 s with the settings, 6 s with LinkMeter's looks), `WifiFollowPreviewTest` (44 scenarios on the real screens), `JoinLinkPreviewTest` (the real Bluetooth link), `python3 tools/mutate_link.py join wififollow`,
+12 s with the settings, 6 s with LinkMeter's looks), `WifiFollowPreviewTest` (48 scenarios on the real screens), `JoinLinkPreviewTest` (the real Bluetooth link), `python3 tools/mutate_link.py join wififollow`,
 `tools/mutate_wifi_glue.py`. **On a simulated Android 10 tablet:** see `docs/PRERELEASE_REVIEW` of this round's version and HANDOFF.
