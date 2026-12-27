@@ -536,3 +536,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-25T02:49:59Z Texts: chat messages are now kept as they arrive on the phone, also when you read them there before opening Texts on the tablet (only the phone needs this update)
 - 2026-12-25T02:54:09Z docs: round 71 closed, v0.2.357 released
 - 2026-12-27T02:08:51Z WORK IN PROGRESS (not finished, not built): round 72 claimed: hotspot button speed, WARP switch, design pictures; nothing built yet
+- 2026-12-27T02:35:25Z WORK IN PROGRESS (not finished, not built): round 72: tablet half of the new Hotspot on (JoinRules, HotspotJoin), phone half quicker; tests not adapted yet

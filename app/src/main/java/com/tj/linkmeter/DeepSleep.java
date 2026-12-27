@@ -135,7 +135,7 @@ final class DeepSleep implements DeepSleepRules.Phone {
 
     @Override
     public void waitForRadio() {
-        Actions.waitRadioState(app, 30);
+        Actions.waitRadioState(app, 30, 250);
     }
 
     @Override

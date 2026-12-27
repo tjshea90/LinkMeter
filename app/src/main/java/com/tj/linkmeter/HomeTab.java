@@ -99,25 +99,24 @@ final class HomeTab extends Tab {
      */
     private TabletWifiRules.Wish wifiWish = TabletWifiRules.Wish.NONE;
     private long wifiNetworkAtPress = TabletWifiRules.NO_NETWORK;
-    /** The tablet's Wi-Fi is being switched on (Shizuku can take a few seconds). */
-    private boolean wifiBusy;
     /**
-     * The card's main button is "Switch Wi-Fi on". It waits while a request to the phone is on its way: Android's Wi-Fi switch would
-     * pause the app, which closes the Bluetooth connection that request is using ({@link #wifiFree}).
+     * Round 72: the tablet's half of "Hotspot on", from the press until the tablet has joined ({@link HotspotJoin}). The card under the title
+     * shows it together with the phone's half, which is on its way while {@link #turningOn}.
      */
-    private boolean bannerWifi;
+    private final HotspotJoin join;
+    /** "Hotspot on" was pressed and the phone has not settled it yet; whether it has taken the request; whether it comes out of airplane mode. */
+    private boolean turningOn;
+    private boolean turnSent;
+    private boolean turnFromAirplane;
+    /** When the hotspot was last asked for (or joined) from here: a look begun before that says nothing about it. */
+    private long turnedAt;
+    /** The last look, for the card; null until the phone was asked once since this screen was opened. */
+    private Snap lastSnap;
     /** A line right under the card's words, for what the card's own button just did (the result strip further down is out of sight). */
     private TextView bannerNote;
     /** When the line was written (elapsedRealtime): it goes away by itself after {@link #NOTE_MS}. */
     private long bannerNoteAt;
     private static final long NOTE_MS = 45000L;
-    /**
-     * Until this time (elapsedRealtime) a pause of the app is Android's Wi-Fi switch that LinkMeter has just opened: a follow-up that
-     * is running then goes on when the screen is back, instead of ending as "the screen was left". 0: no such pause is expected.
-     */
-    private long keepFollowUntil;
-    /** How soon after Android's Wi-Fi switch was opened the app's pause must come to count as that switch's. */
-    private static final long PANEL_PAUSE_MS = 3000L;
 
     /** What one poll found. Built on the worker thread, shown on the UI thread. */
     private static final class Snap {
@@ -229,6 +228,18 @@ final class HomeTab extends Tab {
 
     HomeTab(MainActivity a) {
         super(a);
+        join = new HotspotJoin(a, new HotspotJoin.Host() {
+            @Override
+            public void joinChanged() {
+                paintCard();
+            }
+
+            @Override
+            public void joinEnded(JoinRules.End why) {
+                joinOver(why);
+            }
+        });
+        a.join = join;
     }
 
     @Override
@@ -269,14 +280,13 @@ final class HomeTab extends Tab {
         banner.addView(Ui.row(act, bannerMain, bannerOther), Ui.lp(act, 8));
         banner.setVisibility(View.GONE);
         bannerSends = false; // a new, empty card
-        bannerWifi = false;
         col.addView(banner, Ui.lp(act, 10));
 
         // Hotspot or Fast Wi-Fi (docs/FAST_WIFI.md): the card's "Turn the hotspot on" is this screen's own, with its follow-up
         if (fast != null) {
             fast.onHide(); // the old card's speed ticker must not outlive its views
         }
-        fast = new FastCard(act, () -> send("hotspot_on", "Switching the hotspot on", 45000));
+        fast = new FastCard(act, this::turnOn);
         if (lastPhone != null) {
             fast.phone(lastPhone);
         }
@@ -339,7 +349,9 @@ final class HomeTab extends Tab {
                 + " tab."), Ui.lp(act, 6));
         col.addView(sw, Ui.lp(act, 10));
 
+        lastSnap = null;
         paintPhone(lastPhone == null);
+        paintCard();
         paintSwitches();
         return Ui.scroll(act, col);
     }
@@ -361,6 +373,13 @@ final class HomeTab extends Tab {
         lastOverHotspot = false;
         lastTouch = SystemClock.elapsedRealtime();
         bg.post(pollTask);
+        if (Net.wifi(act) == null) {
+            // what the card and the switches say is from before: "Hotspot on" can be pressed now, not only after the phone has answered over
+            // Bluetooth (on the hotspot the answer is here before a finger is: nothing is repainted for that)
+            lastSnap = null;
+            paintCard();
+            paintSwitches();
+        }
         WifiBack.add(act, wifiBack); // round 55 (T4): the hotspot coming back is seen at once, not at the next look (up to a minute, or never)
         if (fast != null) {
             fast.onShow();
@@ -369,6 +388,7 @@ final class HomeTab extends Tab {
 
     @Override
     void onHide() {
+        join.stop(JoinRules.End.LEFT); // (Android's Wi-Fi settings that it opened itself do not end up here: MainActivity.onPause)
         polling = false;
         reachable = false;
         WifiBack.remove(wifiBack);
@@ -384,9 +404,7 @@ final class HomeTab extends Tab {
             worker.quitSafely();
             worker = null;
         }
-        boolean ownPanel = SystemClock.elapsedRealtime() <= keepFollowUntil;
-        keepFollowUntil = 0;
-        if (follow != null && !ownPanel) {
+        if (follow != null) {
             // nobody is looking any more: the phone is not asked on, and nothing is claimed about the switch (nor about the
             // lines above: they are the last answer, and after "Hotspot off" the phone may not be reachable for a new one).
             // Nothing was confirmed, so the tablet's own Wi-Fi is left as it is.
@@ -394,33 +412,6 @@ final class HomeTab extends Tab {
             wifiNetworkAtPress = TabletWifiRules.NO_NETWORK;
             endFollow("Sent. LinkMeter stopped looking for the result when this screen was left. The lines above show the "
                     + "phone's latest answer, which may be from before the switch.", true);
-        }
-        // (Android's Wi-Fi switch that LinkMeter just opened covers the screen: the follow-up stays and goes on when the screen is
-        // back, its time counted from the press as always; the phone is not asked meanwhile)
-    }
-
-    /**
-     * May Android's Wi-Fi switch be opened now? Not while a request to the phone is on its way: the switch pauses the app, and that
-     * closes the Bluetooth connection the request is using. A follow-up only reads the phone's status, so it does not hold it back.
-     */
-    private boolean wifiFree() {
-        return !wifiBusy && !(busy && !following);
-    }
-
-    /**
-     * Android's Wi-Fi screen is about to be started: the pause it causes comes before the answer that tells {@link #panelOpened}, so the
-     * window is opened now (the same {@link #PANEL_PAUSE_MS}, counted from here).
-     */
-    private void armPanelPause() {
-        keepFollowUntil = SystemClock.elapsedRealtime() + PANEL_PAUSE_MS;
-    }
-
-    /** Android's Wi-Fi switch was just opened (way ASKED): the pause it causes is not "the screen was left". */
-    private void panelOpened(TabletWifiRules.Way way) {
-        if (way == TabletWifiRules.Way.ASKED) {
-            keepFollowUntil = SystemClock.elapsedRealtime() + PANEL_PAUSE_MS;
-        } else {
-            keepFollowUntil = 0; // no screen came up ({@link #armPanelPause} opened the window for nothing)
         }
     }
 
@@ -610,17 +601,24 @@ final class HomeTab extends Tab {
             tStatus.setTextColor(Ui.AMBER);
         }
         // (before the card and the buttons are painted: when this look settles a switch, they are free again)
+        if (s.phone != null && s.began >= turnedAt && Boolean.TRUE.equals(Call.flag(s.phone, "hs"))) {
+            join.phoneOn(); // there is something to join now
+        }
         if (follow != null && !s.justPaired && s.began >= followSince) {
             FollowUp.Outcome o = follow.look(Call.seen(s.phone));
             if (o == null && SystemClock.elapsedRealtime() - followSince >= follow.giveUpMs()) {
                 o = follow.giveUp();
             }
             if (o != null) {
+                if (turningOn && !o.ok) {
+                    note(o.text); // (the tablet goes on looking for its own time: the phone may only have been out of reach)
+                }
                 endFollow(o.text, o.ok);
                 settleWifi(o.ok, o.text); // (a follow-up that gave up says ok = false: the tablet's Wi-Fi is left alone then)
             }
         }
-        paintBanner(s);
+        lastSnap = s;
+        paintCard();
         paintSwitches();
     }
 
@@ -653,11 +651,68 @@ final class HomeTab extends Tab {
                 && FastRules.LINK_DIRECT.equals(Cfg.fastLink(act));
     }
 
-    /** The card under the title: only when it has something to say. */
-    private void paintBanner(Snap s) {
+    /** The card under the title: "Hotspot on" at work, else what the last look says, else (nothing asked yet) the button to press at once. */
+    private void paintCard() {
+        if (banner == null) {
+            return;
+        }
         bannerSends = false;
-        bannerWifi = false;
+        if (turningOn || join.active()) {
+            paintTurning();
+        } else if (lastSnap != null) {
+            paintBanner(lastSnap);
+        } else {
+            paintUnasked();
+        }
+        if (bannerSends) {
+            bannerMain.setEnabled(canTurnOn());
+        }
+    }
+
+    /** Both halves of "Hotspot on" while they are at work: the phone's (the request and its result), the tablet's (joining). */
+    private void paintTurning() {
         showNote(false);
+        boolean phoneOn = join.phoneIsOn(); // (every press begins without it: HotspotJoin.start)
+        String phone = turningOn || phoneOn ? JoinRules.phoneLine(turnSent, phoneOn, turnFromAirplane) : "";
+        String tablet = join.active() ? join.tabletLine() : Net.wifi(act) != null ? "Tablet: on the hotspot." : "";
+        banner.setVisibility(View.VISIBLE);
+        bannerTitle.setText(turningOn ? "Turning the hotspot on" : "Joining the phone's hotspot");
+        bannerText.setText(phone.isEmpty() || tablet.isEmpty() ? phone + tablet : phone + "\n" + tablet);
+        if (join.offersPage()) {
+            bannerMain.setText("Wi-Fi settings");
+            bannerMain.setOnClickListener(v -> join.again(false));
+            bannerMain.setEnabled(true);
+        } else {
+            bannerMain.setText(turningOn ? "Turning on…" : "Joining…");
+            bannerMain.setEnabled(false);
+        }
+        bannerOther.setText("Stop");
+        bannerOther.setOnClickListener(v -> join.stop(JoinRules.End.STOPPED));
+        bannerOther.setVisibility(join.active() ? View.VISIBLE : View.GONE);
+    }
+
+    /**
+     * The phone was not asked yet since this screen was opened. Over Bluetooth its answer takes some seconds, and a tablet that is on no Wi-Fi
+     * network was most likely picked up to turn the hotspot on: the button is there at once, and the press waits for the link by itself.
+     */
+    private void paintUnasked() {
+        showNote(true);
+        if (!BtLink.ready(act) || Net.wifi(act) != null) {
+            banner.setVisibility(View.GONE); // the hotspot route answers at once
+            return;
+        }
+        banner.setVisibility(View.VISIBLE);
+        bannerTitle.setText("The tablet is not on the phone's hotspot");
+        bannerText.setText("The phone is being called over Bluetooth.");
+        bannerMain.setText("Turn the hotspot on");
+        bannerMain.setOnClickListener(v -> turnOn());
+        bannerSends = true;
+        bannerOther.setVisibility(View.GONE);
+    }
+
+    /** What the last look says, when it has something to say. */
+    private void paintBanner(Snap s) {
+        showNote(s.phone == null || !Reach.WIFI.equals(s.via));
         if (s.phone != null && Reach.BLUETOOTH.equals(s.via) && joiningFastNetwork(s.phone)) {
             // Fast Wi-Fi's own network replaced the hotspot on purpose: not "the hotspot is off, turn it on"
             banner.setVisibility(View.VISIBLE);
@@ -666,7 +721,7 @@ final class HomeTab extends Tab {
                     + FastRules.FAST_NET + "). The tablet joins it by itself within a few seconds (if Android asks \"Allow suggested "
                     + "Wi-Fi networks?\", tap Yes); until then the phone is reached over Bluetooth.");
             bannerMain.setText("Wi-Fi settings");
-            bannerMain.setOnClickListener(v -> openWifiSettings());
+            bannerMain.setOnClickListener(v -> joinHotspot(true));
             bannerMain.setEnabled(true);
             bannerOther.setVisibility(View.VISIBLE);
             bannerOther.setText("Ask again");
@@ -682,10 +737,8 @@ final class HomeTab extends Tab {
                 bannerText.setText("The tablet cannot join the phone's hotspot while its own Wi-Fi is off. Until it is on, the phone is "
                         + "reached over Bluetooth, which carries the switches and the status but no internet, files or screen.");
                 bannerMain.setText("Switch Wi-Fi on");
-                bannerMain.setOnClickListener(v -> switchWifiOn());
-                bannerWifi = true; // greyed and freed by paintSwitches while a request to the phone is on its way
-                bannerMain.setEnabled(wifiFree());
-                showNote(true);
+                bannerMain.setOnClickListener(v -> joinHotspot(false));
+                bannerMain.setEnabled(true);
                 bannerOther.setVisibility(View.GONE);
             } else if (hs != null && hs) {
                 // On a Wi-Fi network (very likely the hotspot itself) it is only this question that did not get through there:
@@ -703,7 +756,7 @@ final class HomeTab extends Tab {
                 bannerMain.setEnabled(true);
                 bannerOther.setVisibility(View.VISIBLE);
                 bannerOther.setText("Wi-Fi settings");
-                bannerOther.setOnClickListener(v -> openWifiSettings());
+                bannerOther.setOnClickListener(v -> joinHotspot(true));
             } else {
                 String need = needs(s.phone);
                 boolean asleep = hs != null && Boolean.TRUE.equals(Call.flag(s.phone, "air"));
@@ -719,7 +772,7 @@ final class HomeTab extends Tab {
                         : "The phone is reached over Bluetooth, which carries the switches and the status but no internet, "
                         + "files or screen.") + (need.isEmpty() ? "" : " " + need));
                 bannerMain.setText("Turn the hotspot on");
-                bannerMain.setOnClickListener(v -> send("hotspot_on", "Switching the hotspot on", 45000));
+                bannerMain.setOnClickListener(v -> turnOn());
                 bannerSends = true; // greyed and freed by paintSwitches, together with the other switches
                 // over Bluetooth the tablet asks seldom, and stops by itself: the button to ask now is always at hand
                 bannerOther.setVisibility(View.VISIBLE);
@@ -738,10 +791,8 @@ final class HomeTab extends Tab {
                 bannerTitle.setText(Trouble.WIFI_OFF_TITLE);
                 bannerText.setText(Trouble.wifiOffText(k, s.btTried, linkOk ? "" : linkWords()));
                 bannerMain.setText("Switch Wi-Fi on");
-                bannerMain.setOnClickListener(v -> switchWifiOn());
-                bannerWifi = true; // greyed and freed by paintSwitches while a request to the phone is on its way
-                bannerMain.setEnabled(wifiFree());
-                showNote(true);
+                bannerMain.setOnClickListener(v -> joinHotspot(false));
+                bannerMain.setEnabled(true);
                 bannerOther.setVisibility(View.VISIBLE);
                 bannerOther.setText("Ask again");
                 bannerOther.setOnClickListener(v -> askNow()); // a press: this one may switch the tablet's Bluetooth on
@@ -898,26 +949,33 @@ final class HomeTab extends Tab {
         // Not known (a newer phone app that cannot tell): both hotspot buttons. An older app: the old guess, on when the
         // phone is reached through a network.
         boolean both = hs == null && newApp;
-        hotspotButtonTurnsOff = !both && (hs != null ? hs : p != null && !Reach.BLUETOOTH.equals(lastVia));
+        // (a tablet that is on no Wi-Fi network and has not reached the phone: what the phone said last is old, and "on" is what is wanted)
+        boolean cutOff = !reachable && Net.wifi(act) == null;
+        hotspotButtonTurnsOff = !both && !cutOff && (hs != null ? hs : p != null && !Reach.BLUETOOTH.equals(lastVia));
         boolean screenOn = scr == null || scr;
-        bHotspot.setText(hotspotButtonTurnsOff ? "Hotspot off" : "Hotspot on");
+        bHotspot.setText(turningOn ? "Turning on…" : hotspotButtonTurnsOff ? "Hotspot off" : "Hotspot on");
         unknownRow.setVisibility(both ? View.VISIBLE : View.GONE);
         bScreen.setText(screenOn ? "Sleep screen" : "Wake screen");
         String need = p == null ? "" : needs(p);
         boolean can = reachable && !busy && p != null && need.isEmpty();
         if (bannerSends) {
-            bannerMain.setEnabled(can);
+            bannerMain.setEnabled(canTurnOn());
         }
-        if (bannerWifi) {
-            bannerMain.setEnabled(wifiFree());
-        }
-        bHotspot.setEnabled(can);
+        bHotspot.setEnabled(hotspotButtonTurnsOff ? can : canTurnOn());
         bHotspotOff.setEnabled(can);
         bScreen.setEnabled(can);
         bStandby.setEnabled(can && (hs == null || hs || screenOn));
         // Made from the status every time, not kept as a message: it goes away by itself once Shizuku is running again.
         tNeed.setText(need);
         tNeed.setVisibility(reachable && !need.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    /**
+     * May "Hotspot on" be pressed? Also while the phone has not answered yet (or not this time), as long as there is a way to it: the request
+     * then waits for the link, instead of the user. A phone that answers but cannot switch (no Shizuku) says so beside the greyed button.
+     */
+    private boolean canTurnOn() {
+        return !busy && (reachable ? lastPhone != null && needs(lastPhone).isEmpty() : BtLink.ready(act) || Net.wifi(act) != null);
     }
 
     private void setAction(String s, boolean ok) {
@@ -932,17 +990,31 @@ final class HomeTab extends Tab {
 
     // ------------------------------------------------------------------------------------------------ the switches
 
+    /** "Hotspot on", from every button of this screen. The phone's half and the tablet's ({@link HotspotJoin}) start together. */
+    private void turnOn() {
+        if (busy) {
+            return;
+        }
+        turningOn = true;
+        turnSent = false;
+        turnedAt = SystemClock.elapsedRealtime();
+        turnFromAirplane = lastPhone != null && lastPhone.optBoolean("air", false);
+        bannerNoteAt = turnedAt - NOTE_MS; // an older line on the card is not about this press
+        send("hotspot_on", "Switching the hotspot on", 45000);
+        join.start(Cfg.wifiFollow(act), false, false);
+        paintCard();
+    }
+
     private void send(final String action, String label, int readMs) {
         if (busy) {
             return; // one switch at a time: the one on its way (or the Bluetooth check before one) is named on the screen
         }
         touched();
         busy = true;
-        // "Hotspot on" from airplane mode takes the phone longer (it ends airplane mode, waits for the radio, then starts the hotspot)
-        final boolean fromAirplane = lastPhone != null && lastPhone.optBoolean("air", false);
-        // Does the tablet's own Wi-Fi go with this switch (TabletWifiRules)? Decided now, from what is true now; done only once the
-        // phone's switch is settled. If the phone answered over the Wi-Fi at the last look, the network the tablet is on IS its hotspot.
-        wifiWish = TabletWifiRules.atPress(Cfg.wifiFollow(act), action, TabletWifi.on(act));
+        // Does the tablet's own Wi-Fi go OFF with this switch (TabletWifiRules; on is HotspotJoin's)? Decided now, from what is true now; done
+        // only once the phone's switch is settled. If the phone answered over the Wi-Fi at the last look, the network the tablet is on IS its
+        // hotspot.
+        wifiWish = turningOn ? TabletWifiRules.Wish.NONE : TabletWifiRules.atPress(Cfg.wifiFollow(act), action, TabletWifi.on(act));
         wifiNetworkAtPress = Reach.WIFI.equals(lastVia) ? TabletWifi.network(act) : TabletWifiRules.NO_NETWORK;
         paintSwitches();
         setAction(label + "…", true);
@@ -950,23 +1022,36 @@ final class HomeTab extends Tab {
             // "later": the phone answered BEFORE acting, because the action takes away the link it was asked over. That answer
             // only means "sent"; what became of the switch is read from the status.
             boolean sentOnly = ok && json != null && json.optBoolean("later", false);
-            FollowUp f = sentOnly ? FollowUp.of(action, fromAirplane) : null;
+            // "Hotspot on" takes the phone longer from airplane mode (it ends that, waits for its radio, then starts the hotspot). Over Bluetooth
+            // it answers "sent" only then, whatever the last status said.
+            turnFromAirplane = turnFromAirplane || turningOn && sentOnly && Reach.BLUETOOTH.equals(Call.lastVia(act));
+            FollowUp f = sentOnly ? FollowUp.of(action, turnFromAirplane) : null;
             Handler h = bg;
             if (f != null && polling && h != null) {
                 follow = f;
                 followSince = SystemClock.elapsedRealtime();
                 following = true;
+                turnSent = true;
                 setAction("Sent. Looking at the phone's status to see what it did…", true);
                 synchronized (chain) {
                     h.removeCallbacks(pollTask);
                     h.postDelayed(pollTask, FollowUp.EVERY_MS);
                 }
-                paintSwitches(); // the call is over: only the status is read now, so the card's Wi-Fi button is free again
-                wifiAtSent();
+                paintCard();
+                paintSwitches(); // the call is over: only the status is read now
                 return;
             }
+            boolean wasOn = turningOn;
             busy = false;
+            turningOn = false;
             setAction(text, ok); // a switch that did not move comes back as an error: shown in the warning colour
+            if (wasOn && ok && !sentOnly) {
+                join.phoneOn();
+            } else if (wasOn && !ok) {
+                note(text); // on the card, where the button is
+                join.stop(JoinRules.End.REFUSED);
+            }
+            paintCard();
             paintSwitches();
             // look again now and a little later: a hotspot takes a few seconds to come up or go down
             askNow();
@@ -977,11 +1062,27 @@ final class HomeTab extends Tab {
         });
     }
 
+    /** The tablet stopped looking for the hotspot: joined, or why not. */
+    private void joinOver(JoinRules.End why) {
+        String said = JoinRules.endWords(why);
+        if (!said.isEmpty()) {
+            note(said);
+        }
+        if (why == JoinRules.End.JOINED) {
+            // the phone can be asked over its hotspot now, once the two have settled: the card stays as it is until that answer
+            act.ui.postDelayed(this::askNow, WifiBackRules.SETTLE_MS);
+            paintTurning();
+            return;
+        }
+        paintCard();
+    }
+
     /** The follow-up of a "sent" switch is over: its last word. */
     private void endFollow(String text, boolean ok) {
         follow = null;
         following = false;
         busy = false;
+        turningOn = false;
         setAction(text, ok);
         paintSwitches();
     }
@@ -1008,106 +1109,40 @@ final class HomeTab extends Tab {
             addWifiWords(phoneSaid, TabletWifiRules.words(v, TabletWifiRules.Way.DONE), true);
             return;
         }
-        final boolean on = v == TabletWifiRules.Verdict.SWITCH_ON;
         // (the panel opens only while the app is in front: Android 10 lets an app open a screen only then, and nobody would see it)
-        TabletWifi.set(act, on, act::inFront, way -> {
-            panelOpened(way);
-            addWifiWords(phoneSaid, TabletWifiRules.words(v, way), TabletWifiRules.good(true, way));
-            if (on) {
-                // the tablet needs a few seconds to find the hotspot and join it: look again when it has had them
-                act.ui.postDelayed(this::askNow, 10000);
-            }
-        });
+        TabletWifi.set(act, false, act::inFront,
+                way -> addWifiWords(phoneSaid, TabletWifiRules.words(v, way), TabletWifiRules.good(true, way)));
     }
 
     /**
-     * The phone took the switch and answered "Sent" (it acts after the answer: "Hotspot on" to a phone in airplane mode is one). If
-     * the switch wants the tablet's Wi-Fi ON, that is done now (TabletWifiRules.atSent): the call is over, and the tablet needs its
-     * Wi-Fi to see the hotspot at all. The follow-up goes on behind Android's Wi-Fi switch. OFF waits for the confirmation, as before.
+     * The card's "Switch Wi-Fi on" and "Wi-Fi settings": the tablet's half alone, for a hotspot that is on (or that cannot be asked about).
+     * page: Android's Wi-Fi settings are what was asked for, whatever else would do.
      */
-    private void wifiAtSent() {
-        final TabletWifiRules.Verdict v = TabletWifiRules.atSent(wifiWish, TabletWifi.on(act));
-        if (v != TabletWifiRules.Verdict.SWITCH_ON) {
-            return;
-        }
-        wifiWish = TabletWifiRules.Wish.NONE; // done here: the end of the follow-up has nothing left to do for the Wi-Fi
-        wifiNetworkAtPress = TabletWifiRules.NO_NETWORK;
-        final String said = actionMsg;
-        wifiBusy = true;
-        paintSwitches();
-        TabletWifi.set(act, true, act::inFront, this::armPanelPause, way -> {
-            wifiBusy = false;
-            panelOpened(way);
-            paintSwitches();
-            addWifiWords(said, TabletWifiRules.words(v, way), TabletWifiRules.good(true, way));
-        });
-    }
-
-    /**
-     * The card's "Switch Wi-Fi on": the same switch as after "Hotspot on", for a tablet whose Wi-Fi is off while the phone's hotspot
-     * is on or cannot be asked about. It works while a follow-up is running (that only reads the status, and goes on behind Android's
-     * Wi-Fi switch); only a request to the phone that is on its way holds it back, and then the button is greyed.
-     */
-    private void switchWifiOn() {
-        if (!wifiFree()) {
-            note("Wait a moment: the phone is still answering the switch you pressed. Then press Switch Wi-Fi on again.");
-            return; // greyed: a request to the phone is on its way (Android's Wi-Fi switch would pause the app and end that call)
-        }
+    private void joinHotspot(boolean page) {
         touched();
-        wifiBusy = true;
         // the user's own press wins over an automatic step that still waits for the phone (a Hotspot off's "Wi-Fi off")
         wifiWish = TabletWifiRules.Wish.NONE;
         wifiNetworkAtPress = TabletWifiRules.NO_NETWORK;
-        bannerMain.setEnabled(false);
-        bannerMain.setText("Opening…");
-        note("Switching the tablet's Wi-Fi on…");
-        setAction("Switching the tablet's Wi-Fi on…", true);
-        TabletWifi.set(act, true, act::inFront, this::armPanelPause, way -> {
-            wifiBusy = false;
-            panelOpened(way);
-            if (bannerWifi) {
-                bannerMain.setText("Switch Wi-Fi on"); // the card is repainted by the next look; until then it says what it did
-            }
-            paintSwitches();
-            String said = TabletWifiRules.words(TabletWifiRules.Verdict.SWITCH_ON, way);
-            setAction(said, TabletWifiRules.good(true, way));
-            note(said);
-            askNow();
-            act.ui.postDelayed(this::askNow, 10000); // the tablet needs a few seconds to find the hotspot and join it
-        });
+        bannerNoteAt = SystemClock.elapsedRealtime() - NOTE_MS;
+        turnedAt = SystemClock.elapsedRealtime();
+        join.start(true, lastSnap != null && lastSnap.phone != null && Boolean.TRUE.equals(Call.flag(lastSnap.phone, "hs")), page);
     }
 
-    /** Writes the line under the card's words (see {@link #bannerNote}) and shows it, when the card is the Wi-Fi one. */
+    /** Writes the line under the card's words (see {@link #bannerNote}); the card shows it when it is painted next. */
     private void note(String s) {
-        if (bannerNote == null) {
-            return;
+        if (bannerNote != null) {
+            bannerNote.setText(s);
+            bannerNoteAt = SystemClock.elapsedRealtime();
         }
-        bannerNote.setText(s);
-        bannerNoteAt = SystemClock.elapsedRealtime();
-        showNote(bannerWifi);
     }
 
-    /** Shows or hides the line under the card's words: only on the Wi-Fi card, and only while it is recent. */
-    private void showNote(boolean wifiCard) {
+    /** Shows or hides the line under the card's words: only on a card it can be about, and only while it is recent. */
+    private void showNote(boolean here) {
         if (bannerNote == null) {
             return;
         }
         boolean fresh = SystemClock.elapsedRealtime() - bannerNoteAt < NOTE_MS && bannerNote.getText().length() > 0;
-        bannerNote.setVisibility(wifiCard && fresh ? View.VISIBLE : View.GONE);
-    }
-
-    /** The card's "Wi-Fi settings": Android's own Wi-Fi switch and networks, for a tablet that has not joined the phone's hotspot. */
-    private void openWifiSettings() {
-        if (!wifiFree()) {
-            setAction("Wi-Fi settings can be opened once the phone has answered the switch on its way.", true);
-            return;
-        }
-        touched();
-        if (TabletWifi.openSwitch(act)) {
-            panelOpened(TabletWifiRules.Way.ASKED);
-        } else {
-            setAction("The tablet's Wi-Fi settings could not be opened. Use Android's quick settings.", false);
-        }
+        bannerNote.setVisibility(here && fresh ? View.VISIBLE : View.GONE);
     }
 
     /** Adds the Wi-Fi sentence to the phone's result line, unless a newer line has taken its place meanwhile. */
@@ -1122,7 +1157,7 @@ final class HomeTab extends Tab {
         if (hotspotButtonTurnsOff) {
             confirmOff(false);
         } else {
-            send("hotspot_on", "Switching the hotspot on", 45000);
+            turnOn();
         }
     }
 

@@ -50,6 +50,31 @@ final class Net {
     }
 
     /**
+     * Is the tablet on a Wi-Fi network it can use, that is, one that has given it an address and a way out? {@link #wifi} is there a moment
+     * earlier, while the two still agree on the password and the address, and may go away again then.
+     */
+    static boolean joined(Context c) {
+        Network n = wifi(c);
+        if (n == null) {
+            return false;
+        }
+        try {
+            LinkProperties lp = c.getApplicationContext().getSystemService(ConnectivityManager.class).getLinkProperties(n);
+            if (lp == null) {
+                return true; // Android names no details: the network counts as it is
+            }
+            for (RouteInfo r : lp.getRoutes()) {
+                if (r.isDefaultRoute() && r.getGateway() instanceof Inet4Address) {
+                    return true;
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // no connectivity information available
+        }
+        return false;
+    }
+
+    /**
      * The phone's address: the typed one, else the default route of the Wi-Fi network (the
      * phone, while on its hotspot), else the gateway from the Wi-Fi manager. Empty if unknown.
      */

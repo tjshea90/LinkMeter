@@ -67,7 +67,7 @@ final class Actions {
         Awake.work(app, hold, awakeMs(name)); // the phone may be asleep, and the link that kept it awake is about to go
         new Thread(() -> {
             try {
-                Thread.sleep(800);
+                Thread.sleep(answerMs(name));
                 perform(app, name, viaBluetooth);
             } catch (IOException | InterruptedException | RuntimeException e) {
                 // The tablet has already lost the link; nothing to report to (but a radio restart records how it went, unless
@@ -79,6 +79,14 @@ final class Actions {
                 Awake.workDone(hold); // done, or given up: the phone may sleep again (a Standby should not sit awake for 90 s)
             }
         }, "linkmeter-delayed").start();
+    }
+
+    /**
+     * How long the answer ("Sent") is given to leave before the action starts. "Hotspot on" begins with steps that take longer than that
+     * themselves before they touch any link (the helper's start, or airplane mode going off), and somebody is waiting for it.
+     */
+    private static long answerMs(String name) {
+        return name.equals("hotspot_on") || name.equals("boot_hotspot_on") ? 300 : 800;
     }
 
     /**
@@ -668,10 +676,15 @@ final class Actions {
 
     /** Polls for up to `seconds` while the radio is definitely off; returns the last state (see radioState). */
     static int waitRadioState(Context app, int seconds) {
+        return waitRadioState(app, seconds, 2000);
+    }
+
+    /** The same, looking every `everyMs` (reading the state costs next to nothing: for somebody who is waiting, look more often). */
+    static int waitRadioState(Context app, int seconds, long everyMs) {
         int st = radioState(app);
-        for (int i = 0; i < seconds / 2 && st == 0; i++) {
+        for (long i = 0; i < seconds * 1000L / everyMs && st == 0; i++) {
             try {
-                Thread.sleep(2000);
+                Thread.sleep(everyMs);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 break;

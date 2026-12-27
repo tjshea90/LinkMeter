@@ -44,6 +44,8 @@ public class MainActivity extends Activity {
     static final int REQ_BLUETOOTH = 9;
     private static final int REQ_UNLOCK = 10;
     private static final int REQ_CALLS = 11;
+    /** Android's Wi-Fi settings, opened by {@link HotspotJoin} so that it can close them again. Nothing is done with their answer. */
+    static final int REQ_JOIN = 13;
 
     /** Shared with the tabs. */
     final Handler ui = new Handler(Looper.getMainLooper());
@@ -87,6 +89,39 @@ public class MainActivity extends Activity {
         return pauses;
     }
 
+    /**
+     * Round 72: the tablet's half of "Hotspot on", shown by Home (docs/WIFI_FOLLOWS_HOTSPOT.md). Set by Home; null on the phone. Asked here
+     * because LinkMeter is out of sight, but still at work, while Android's Wi-Fi settings that it opened are in front.
+     */
+    HotspotJoin join;
+    /** The last pause was left without its usual end of work (Home stopped, Bluetooth closed), because of {@link #join}. */
+    private boolean heldOverPause;
+    /** Android needs a moment to bring LinkMeter back once the Wi-Fi settings were closed. */
+    private static final long BACK_MS = 2_500L;
+
+    /** The looking for the hotspot is over: if LinkMeter does not come back in front now, the pause gets its usual end. */
+    void joinOver() {
+        if (heldOverPause) {
+            ui.postDelayed(() -> {
+                if (heldOverPause && !resumed && (join == null || !join.covers())) {
+                    outOfSight();
+                }
+            }, BACK_MS);
+        }
+    }
+
+    /** What a pause ends: the tab on show, and the Bluetooth connection. */
+    private void outOfSight() {
+        heldOverPause = false;
+        if (cur != null) {
+            cur.onHide();
+        }
+        if (Cfg.TABLET.equals(Cfg.mode(this))) {
+            // no Bluetooth connection is kept while the app is out of sight (a run that goes on in the background opens a new one)
+            BtLink.closeSoon();
+        }
+    }
+
     /** Set by the Fast Wi-Fi tile when Android's VPN question still has to be asked (it needs a screen). */
     static final String EXTRA_FAST = "fast";
 
@@ -116,6 +151,10 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        heldOverPause = false;
+        if (join != null) {
+            join.resumed(); // back from Android's Wi-Fi settings, if they were open
+        }
         afterShow();
         ActivityLogView.resumeOpen(); // an Activity Log left open asks again at once
         updateWatches();
@@ -142,14 +181,12 @@ public class MainActivity extends Activity {
             callBanner.pause(); // battery audit 2026-12-21 (LM-T3): no 1 s repaint of a strip nobody sees; onResume's refresh() starts it again
         }
         ActivityLogView.pauseOpen(); // battery audit 2026-12-21 (LM-T1): an open Activity Log stops asking while the app is out of sight
-        if (cur != null) {
-            cur.onHide();
+        if (join != null && join.covers()) {
+            heldOverPause = true; // Android's Wi-Fi settings, opened by "Hotspot on": Home and the call to the phone go on behind them (joinOver)
+        } else {
+            outOfSight();
         }
         updateWatches();
-        if (Cfg.TABLET.equals(Cfg.mode(this))) {
-            // no Bluetooth connection is kept while the app is out of sight (a run that goes on in the background opens a new one)
-            BtLink.closeSoon();
-        }
         super.onPause();
     }
 
@@ -267,6 +304,12 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         AppStream.activityGone(this); // round 57 review R3: a Run app window left open ends with the activity
         ActivityLogView.closeOpen(); // an Activity Log viewer left open ends with the activity (its polling with it)
+        if (join != null) {
+            join.stop(JoinRules.End.LEFT);
+        }
+        if (heldOverPause) {
+            outOfSight(); // destroyed behind Android's Wi-Fi settings: nothing of Home may go on
+        }
         holdLock(false);
         releaseWatch();
         dropWatchListener(); // the watch lives on in the process (the floating phone uses it): it must not keep this screen
@@ -378,6 +421,7 @@ public class MainActivity extends Activity {
         if (cur != null) {
             cur.onHide();
         }
+        join = null; // Home's (stopped with it); a new Home brings its own
         if (tabs != null) {
             for (Tab t : tabs) {
                 t.watchWhileHidden(false); // these tabs are going: so is their watch
