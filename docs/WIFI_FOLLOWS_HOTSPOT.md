@@ -3,8 +3,8 @@
 **The user's request (2026-11-11):** "When I press turn Hotspot on from my tablet to turn the phone Hotspot on, automatically turn on my
 tablet wifi. When I turn the phone Hotspot off from the tablet, automatically turn off my tablet wifi."
 
-**Status:** written, tested offline (rules, 26 deliberate breakages, the screens against a pretend phone and a pretend Wi-Fi manager),
-**not tried on the tablet**. Notes of the work: `tools/progress.sh --show wifi`.
+**Status:** Hotspot OFF works as described here. Hotspot ON was built anew in round 72 (2026-12-27): **the last section of this page is what
+holds for it**; what the older sections say about ON (after the phone's answer, the panel, `atSent`) is history.
 
 ## The fact that shapes it (from the code and the Android sources, not measured on the tablet)
 
@@ -18,7 +18,7 @@ read back.
 
 | The user presses | The tablet's Wi-Fi |
 |---|---|
-| **Hotspot on** (Home: the card's "Turn the hotspot on", or the Switches card's "Hotspot on") | wanted ON, after the phone has said its hotspot is on |
+| **Hotspot on** (Home: the card's "Turn the hotspot on", or the Switches card's "Hotspot on") | wanted ON **from the press on**, and looking for the hotspot until it has joined (round 72, last section) |
 | **Hotspot off**, or **Standby** (the hotspot goes off with the screen) | wanted OFF, after the phone has said its hotspot is off (or its status showed it) |
 | anything else (Screen, the phone's own Wi-Fi, Restart hotspot, power) | not touched |
 
@@ -53,7 +53,7 @@ could be opened (for example the app was not in front: Android 10 lets an app op
   "The tablet's Wi-Fi was left on: the tablet is on another network."
 - The setting `Cfg.wifiFollow` (Settings > This tablet > "Switch the tablet's Wi-Fi with the hotspot") is the master switch, on by default.
 
-## Why the panel opens AFTER the phone's answer, not at the press
+## Why the panel opens AFTER the phone's answer, not at the press (for OFF; for ON until round 72)
 
 Pausing the app (the panel covers it) runs `MainActivity.onPause`, which closes the Bluetooth socket (`BtLink.closeSoon`). Opening the
 panel while the Bluetooth call that switches the hotspot is still on its way would kill that call, although the phone may already have
@@ -81,8 +81,8 @@ hotspot once the phone has switched it on.
   leaves it alone (phone refused, setting off, already on, app out of sight); Hotspot off and Standby switch it off; another network, a
   screen that was left, a "Sent" answer after the screen was left and a follow-up that gave up leave it alone; the new card, the meter and
   the Settings switch. Pictures: `tools/uipreview/out/state-home-wifi-*.png`, `state-settings-wifi-follow.png`.
-- `python3 tools/mutate_wifi_glue.py`: 10 deliberate breakages of `HomeTab`, `TabletWifi` and `SettingsTab` (run with everything committed),
-  each must make a named scenario above fail.
+- `python3 tools/mutate_wifi_glue.py`: deliberate breakages of `HomeTab`, `HotspotJoin`, `MainActivity`, `TabletWifi` and `SettingsTab` (run with
+  everything committed), each must make a named scenario above fail.
 
 ## Not built (ask the user first)
 
@@ -119,3 +119,49 @@ not-joined card, your own press wins) and the deep-sleep scenario updated; 10 mo
 Wi-Fi" "at Sent" "Wi-Fi card"`) and 9 more glue breakages (`tools/mutate_wifi_glue.py`, run from a git worktree), all caught.
 NOT KNOWN until the devices try it: how long this phone takes to come out of airplane mode and start its hotspot, and whether the
 tablet then joins the hotspot by itself once its Wi-Fi is on (it should: the network is saved).
+
+## 2026-12-27 (round 72): "simplify and speed up the turn on hotspot button"
+
+**The user's words:** "Right now, I press the button and it is slow to respond, the tablet WiFi settings only comes up sometimes, and then it takes a
+long time for the tablet to join the hotspot unless I have the tablet WiFi settings open and scanning for networks." And: "maybe the tablet should
+continually scan for WiFi networks when I press the button, but then stop scanning immediately after it joins the hotspot so it doesn't waste battery".
+
+**Three causes (read in the code and in Android 10's sources).**
+1. *Slow to respond:* both hotspot buttons were greyed until the phone had answered once. With the hotspot off that answer comes over Bluetooth, 1 to 14
+   seconds after LinkMeter was opened (longer when the phone is asleep).
+2. *Settings only sometimes:* they were opened only after the phone had taken the request, and only if the tablet's Wi-Fi was off at that moment; when the
+   request took long, or the Wi-Fi was on without a network, nothing opened.
+3. *Joins late:* while the tablet is on no network, Android 10 looks for saved ones 20, 40, 80 and then 160 seconds apart
+   (`WifiConnectivityManager.periodicScan`). A hotspot that comes up just after a look is found up to 160 s later. Android's Wi-Fi settings, while they are
+   on show, look every 10 seconds (`WifiTracker.WIFI_RESCAN_INTERVAL_MS`), which is what the user saw.
+
+**What happens now.** The button works from the first moment there is a way to the phone (`HomeTab.canTurnOn`), says "Turning on…" at the press, and the
+press starts both halves at once: the request to the phone (which waits for the Bluetooth link by itself) and the tablet's half (`HotspotJoin`, rules in
+`JoinRules`, pure):
+
+| At the press the tablet's Wi-Fi is | How the tablet looks |
+|---|---|
+| off (the usual case after "Hotspot off") | Android's own Wi-Fi settings open **at the press**. They hold the switch (an app may not flip it on Android 10) and look every 10 s |
+| on, and Android lets LinkMeter look (location permission given, location on) | no screen: LinkMeter asks for looks itself, at most four in two minutes (Android's own limit), one of them kept for the moment the phone says "on" |
+| on, but LinkMeter may not look | the settings, as in the first line |
+| on a network already | nothing to do |
+
+- **It ends at once when the tablet has joined** a network that it was not on at the press: LinkMeter closes the settings it opened
+  (`startActivityForResult`, `finishActivity(REQ_JOIN)`; Android 10 closes a screen of another app that was started for a result) and is in front again.
+- It also ends (`JoinRules.End`): the phone refused or was not reached; "Stop" on the card; the tablet's screen goes dark; back from the settings with the
+  Wi-Fi still off; the app is left; two minutes are over. Nothing looks after that: no timer, no scan, no wake lock was ever held.
+- While the settings cover LinkMeter, Home and the Bluetooth connection stay at work (`MainActivity.heldOverPause`), otherwise the pause would cut the very
+  call that switches the hotspot on; when the looking is over and LinkMeter is not back in front, they get their usual end (`joinOver`).
+- If the settings do not come up within 2.5 s, the small panels are tried as before (`TabletWifi.showSwitch`).
+- The card shows both halves (the phone: being asked, starting, on; the tablet: Wi-Fi off, looking, on the hotspot), a Stop button, and "Wi-Fi settings" when
+  LinkMeter's own looks did not help.
+- The phone's part: "Sent" is answered 0.3 s after the request (was 0.8), and the wait for the radio after airplane mode looks every 0.25 s (was 1 s).
+- The Screen tab's Information box has a line `Last "Hotspot on" from this tablet` with the times of the last press.
+
+**Why not LinkMeter's own scanning only, as the user suggested?** The settings screen is needed for the Wi-Fi switch anyway, it looks more often than
+Android allows an app (every 10 s against four times in two minutes) and needs no location permission. Where the Wi-Fi is on already and LinkMeter may look,
+it does so without any screen, which is the suggestion.
+
+**Tests:** `tools/test/JoinRulesTest.java` (also a small model of Android 10's looks: the worst wait for a hotspot that just came up is 82 s with Android alone,
+12 s with the settings, 6 s with LinkMeter's looks), `WifiFollowPreviewTest` (34 scenarios on the real screens), `python3 tools/mutate_link.py join wififollow`,
+`tools/mutate_wifi_glue.py`. **On a simulated Android 10 tablet:** see `docs/PRERELEASE_REVIEW` of this round's version and HANDOFF.

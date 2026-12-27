@@ -359,9 +359,9 @@ final class SettingsTab extends Tab {
     private void buildTablet(LinearLayout col) {
         LinearLayout card = Ui.card(act, "This tablet", null);
         Ui.Toggle follow = new Ui.Toggle(act, "Switch the tablet's Wi-Fi with the hotspot",
-                "\"Hotspot on\" switches this tablet's Wi-Fi on; \"Hotspot off\" and Standby switch it off. Android does not let an app "
-                + "do that by itself: LinkMeter opens Android's Wi-Fi switch and you tap it. A tablet that is on another Wi-Fi "
-                + "network keeps its Wi-Fi.",
+                "\"Hotspot on\" opens this tablet's Wi-Fi settings, where you tap the switch; they close by themselves once the tablet has "
+                + "joined. \"Hotspot off\" and Standby open Android's Wi-Fi switch to turn it off. (Android does not let an app do that by "
+                + "itself.) A tablet that is on another Wi-Fi network keeps its Wi-Fi.",
                 Cfg.wifiFollow(act), (b, on) -> Cfg.setWifiFollow(act, on));
         card.addView(follow.view, Ui.lp(act, 6));
         Ui.Toggle deep = new Ui.Toggle(act, "Hotspot off also puts the phone to sleep",
