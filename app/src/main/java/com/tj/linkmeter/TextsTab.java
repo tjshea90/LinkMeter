@@ -1758,7 +1758,7 @@ final class TextsTab extends Tab {
             Sms.Thread t = it.t;
             boolean sel = selected.contains(t.key);
             boolean current = wide && t.key.equals(openKey);
-            row.setBackgroundColor(sel ? Ui.CARD_HI : current ? Ui.CARD : 0);
+            row.setBackgroundColor(sel || current ? Ui.CARD_HI : 0);
             TextsViews.bindAvatar(avatar, ThreadListRules.title(t), t.key, sel);
             name.setText(ThreadListRules.title(t));
             name.setTypeface(it.unread ? Look.MEDIUM : Look.REGULAR);

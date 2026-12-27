@@ -91,8 +91,8 @@ final class Look {
     /** The switch: a white track with a black knob when on, an outline with a grey knob when off. The widget and its behaviour stay Android's. */
     static void dress(Switch sw) {
         Context c = sw.getContext();
-        int h = Ui.dp(c, 26);
-        int w = Ui.dp(c, 46);
+        int h = Ui.dp(c, 28);
+        int w = Ui.dp(c, 50);
         sw.setTrackTintList(null);
         sw.setThumbTintList(null);
         StateListDrawable track = new StateListDrawable();

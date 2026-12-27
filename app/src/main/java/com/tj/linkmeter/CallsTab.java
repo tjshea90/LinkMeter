@@ -423,7 +423,8 @@ final class CallsTab extends Tab {
         if (n == null) {
             return;
         }
-        LinearLayout card = Ui.card(act, n.title, null);
+        LinearLayout card = Ui.card(act);
+        card.addView(Ui.headline(act, n.title));
         card.addView(Ui.body(act, n.line), Ui.lp(act, 4));
         if (!n.button.isEmpty()) {
             final boolean allow = n.action.equals("allow");

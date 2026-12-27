@@ -442,7 +442,8 @@ final class HeadsetPanel extends LinearLayout {
                     + "would play on the phone itself. LinkMeter then asks whether to connect the headset first.", Cfg.callsHeadsetAsk(act),
                     (b, on) -> Cfg.setCallsHeadsetAsk(act, on)).view, Ui.lp(act, 12));
         }
-        LinearLayout status = Ui.card(act, v.title.isEmpty() ? "Headset" : v.title, null);
+        LinearLayout status = Ui.card(act);
+        status.addView(Ui.headline(act, v.title.isEmpty() ? "Headset" : v.title));
         if (!v.line.isEmpty()) {
             TextView line = Ui.body(act, v.line);
             line.setTextColor(v.tone == HeadsetRules.Tone.GOOD ? Ui.GREEN : v.tone == HeadsetRules.Tone.WARN ? Ui.AMBER : Ui.FG);

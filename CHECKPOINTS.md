@@ -567,3 +567,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-27T12:34:27Z WORK IN PROGRESS (not finished, not built): round 73: colours of the Texts, Calls, Files, floating cards, battery (Instrument look, in progress)
 - 2026-12-27T12:40:58Z WORK IN PROGRESS (not finished, not built): round 73: choices underlined everywhere, dialogs' colours, switch size (Instrument look, in progress)
 - 2026-12-27T12:46:30Z WORK IN PROGRESS (not finished, not built): round 73: state headlines, a preview check follows the new look of a choice (Instrument look, in progress)
+- 2026-12-27T12:51:22Z WORK IN PROGRESS (not finished, not built): round 73: comparison with 0.2.362 begins (Instrument look)
