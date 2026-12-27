@@ -23,7 +23,7 @@ import android.widget.Switch;
  */
 final class Look {
     /** The outline of a button and of a switch that is off. */
-    static final int EDGE = 0xFF555A5C;
+    static final int EDGE = 0xFF62676A;
     /** The same around something that cannot be pressed now. */
     private static final int EDGE_OFF = 0xFF2E3234;
     /** The part of a ring, a meter or a row of bars that is not lit. */
@@ -108,6 +108,7 @@ final class Look {
         sw.setThumbDrawable(thumb);
         sw.setSwitchMinWidth(w);
         sw.setThumbTextPadding(0);
+        sw.setSplitTrack(false);
     }
 
     private static Drawable track(Context c, int w, int h, int fill, int edge) {

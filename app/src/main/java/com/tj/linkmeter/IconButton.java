@@ -2,6 +2,7 @@ package com.tj.linkmeter;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -83,9 +84,9 @@ final class IconButton extends View {
         }
     }
 
-    /** Is it a coloured round button (the press then darkens it) rather than an icon on its own (the press then lights a disc)? */
-    boolean hasBackground() {
-        return background != 0;
+    /** Is it a coloured or white round button (the press then darkens it) rather than a dark one or an icon on its own (the press then lights a disc)? */
+    boolean hasColor() {
+        return background != 0 && Color.luminance(background) > 0.05f;
     }
 
     void set(Icons.Kind kind, int ink, int background) {

@@ -106,10 +106,7 @@ final class AppDrawer extends FrameLayout {
         search.setHintTextColor(Ui.DIM);
         search.setTextSize(15);
         search.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
-        GradientDrawable sb = new GradientDrawable();
-        sb.setColor(Ui.CARD);
-        sb.setCornerRadius(Ui.dp(c, 20));
-        search.setBackground(sb);
+        search.setBackground(Look.outlined(c, Ui.CARD_HI, Look.EDGE, Ui.dp(c, 20)));
         search.setPadding(Ui.dp(c, 16), Ui.dp(c, 8), Ui.dp(c, 16), Ui.dp(c, 8));
         top.addView(search, new LinearLayout.LayoutParams(0, Ui.dp(c, 44), 1f));
         TextView close = Ui.text(c, "Close", 15, Ui.FG, true);
@@ -422,11 +419,9 @@ final class AppDrawer extends FrameLayout {
     private static Drawable pressable(Context c, int color) {
         StateListDrawable s = new StateListDrawable();
         GradientDrawable on = new GradientDrawable();
-        on.setColor(Ui.CARD_HI);
+        on.setColor(Ui.PRESS);
         on.setCornerRadius(Ui.dp(c, 22));
-        GradientDrawable off = new GradientDrawable();
-        off.setColor(color);
-        off.setCornerRadius(Ui.dp(c, 22));
+        GradientDrawable off = Look.outlined(c, color, color == 0 ? 0 : Look.EDGE, Ui.dp(c, 22));
         s.addState(new int[] {android.R.attr.state_pressed}, on);
         s.addState(new int[0], off);
         return s;

@@ -14,8 +14,9 @@ def read(p):
         d,cls,st,txt=a[0],a[1],a[2],a[3]; size=a[-1]; fields=a[-2]; desc='|'.join(a[4:-2])
         if cls in NEWVIEWS: continue
         cut=re.search(r' @cut=(\d+)',l); txt=re.sub(r' @cut=\d+','',txt); desc=re.sub(r' @cut=\d+','',desc); fields=re.sub(r'\btab=\w+ ','',fields) if cls=='BarButton' else fields
+        if cls=='TextView' and desc==txt: desc=''  # a heading says its own words to a screen reader (it is drawn in capitals)
         if cls in('LinearLayout','FrameLayout','View') and 'click' not in st and not txt and not desc: continue
-        r.append(dict(key=norm('|'.join([cls,st.strip(),txt,desc,fields if cls not in('MeterView','SpeedView') else ''])),st=st,cls=cls,size=size,cut=int(cut[1]) if cut else 0,name=(txt or desc)[:60]))
+        r.append(dict(key=norm('|'.join([cls,st.strip(),txt,desc,fields])),st=st,cls=cls,size=size,cut=int(cut[1]) if cut else 0,name=(txt or desc)[:60]))
     return r
 o=set(os.listdir(old)); n=set(os.listdir(new)); both=sorted(o&n)
 print(len(both),'screens in both; only old:',sorted(o-n),'only new:',sorted(n-o))

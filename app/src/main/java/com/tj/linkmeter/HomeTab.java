@@ -720,7 +720,7 @@ final class HomeTab extends Tab {
             dial.set("--", p == null ? "waiting for the phone" : "not known", 0f, Ui.DIM, false);
             return;
         }
-        String how = !reachable ? "when last seen" : Reach.WIFI.equals(lastVia) ? "tablet connected"
+        String how = !reachable ? "when last seen" : Reach.WIFI.equals(lastVia) ? hs ? "tablet connected" : "reached over Wi-Fi"
                 : !hs && Boolean.TRUE.equals(Call.flag(p, "air")) ? "phone in airplane mode" : "reached over Bluetooth";
         dial.set(hs ? "On" : "Off", how, hs ? 1f : 0f, Ui.GREEN, reachable);
     }

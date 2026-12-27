@@ -94,6 +94,7 @@ final class Ui {
     static TextView heading(Context c, String s) {
         TextView t = text(c, s, 12, DIM, true);
         t.setAllCaps(true);
+        t.setContentDescription(s); // (a screen reader would get the capitals)
         t.setLetterSpacing(0.08f);
         return t;
     }
@@ -196,6 +197,11 @@ final class Ui {
 
     static LinearLayout.LayoutParams weight() {
         return new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+    }
+
+    /** The same for choices side by side: all as tall as the tallest (one with two lines of words), so the lines under them are at one height. */
+    static LinearLayout.LayoutParams weightTall() {
+        return new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
     }
 
     /** Views side by side, each as wide as the others. */
@@ -338,7 +344,7 @@ final class Ui {
                     select(idx);
                     onPick.picked(idx);
                 });
-                view.addView(buttons[i], weight());
+                view.addView(buttons[i], weightTall());
             }
             select(initial);
         }

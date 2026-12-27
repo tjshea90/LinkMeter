@@ -131,7 +131,7 @@ final class AdvancedPanel {
             b.setPadding(0, 0, 0, 0);
             Ui.paintChoice(b, i == selected);
             bs[i] = b;
-            row.addView(b, Ui.weight());
+            row.addView(b, Ui.weightTall());
         }
         return row;
     }
@@ -511,7 +511,7 @@ final class AdvancedPanel {
         info.setTypeface(Typeface.MONOSPACE);
         info.setTextIsSelectable(true);
         info.setPadding(Ui.dp(c, 10), Ui.dp(c, 10), Ui.dp(c, 10), Ui.dp(c, 10));
-        info.setBackgroundColor(Ui.CARD);
+        info.setBackground(Look.outlined(c, 0, Ui.LINE, Ui.dp(c, 8)));
         col.addView(info);
         LinearLayout last = new LinearLayout(c);
         last.setOrientation(LinearLayout.HORIZONTAL);
