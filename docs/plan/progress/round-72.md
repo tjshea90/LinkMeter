@@ -35,3 +35,8 @@
 - Location permission + location on -> the tablet looks by itself (startScan, 4 per 2 min) with no page; Wi-Fi off then uses Android's small "turn on Wi-Fi?" question. Otherwise the page (it scans every 10 s).
 - New: JoinRules (pure, tested), HotspotJoin (glue), HomeTab uses them for "hotspot_on". Ends at: joined, phone refused, 2 minutes, screen off, Stop, another switch.
 - Zero taps would need the Launcher (target 28) to switch the Wi-Fi on when LinkMeter asks: a Launcher release, Tj's decision. Tell him in one line.
+
+## 2026-12-27, emulator check run 1 (branch claude/hotspot-warp-r72-check, run 52047941615)
+- Android 17 phone: FOUND A REAL FAULT: every "warp"/"vpn-owner" helper call failed: "SecurityException: Package android does not belong to 2000" (ConnectivityManager keeps the system context). Fixed: its mContext is set to the shell's context (WarpHelper.run). Second run on its way.
+- Previews on the whole tree: all pass but the ones that fail on v0.2.357 too (typingFieldAllowsGlide, typingFieldFollowsAnyKeyboard, theTextsButtonCountsNewTexts).
+- glue breakages: rewritten (tools/mutate_wifi_glue.py, --part i/n, PREVIEW_RUN=script); gaps found by it closed with 6 new scenarios.
