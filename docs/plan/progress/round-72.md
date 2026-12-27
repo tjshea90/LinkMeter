@@ -13,3 +13,16 @@
 - `WifiServiceImpl.reconnect` -> `forceConnectivityScan`: a full scan at once, NO throttle, NO location. Allowed for target < 29, device owner, OR an app that may draw over other apps (SYSTEM_ALERT_WINDOW app-op). LinkMeter targets 34, so it needs that app-op; Android 10 Go does not let the user give it, adb can: `adb shell appops set com.tj.linkmeter SYSTEM_ALERT_WINDOW allow`.
 - `setWifiEnabled`: only target < 29 / device owner / system. SYSTEM_ALERT_WINDOW does not help. The Launcher (target 28) can do it, LinkMeter cannot.
 - Settings `InternetConnectivityPanel` = Wi-Fi slice; `WifiScanWorker` runs a WifiTracker while the panel is on screen (scan every 10 s, not throttled, no permission). `SettingsPanelActivity` is singleInstance.
+## Causes of the three complaints (read in code; not measured on the devices), 02:50Z
+1. "slow to respond": the hotspot buttons are disabled until the phone has answered a status (over Bluetooth: a connect of 1-5 s, up to 14 s); at the press the button only goes grey, its words do not change, and the
+   "Switching the hotspot on..." line is written at the bottom of the Switches card, out of sight. Phone: 0.8 s pause, airplane off, then `waitRadioState` asks a NEW helper process every 2 s, then another new helper process for the start.
+2. "the Wi-Fi settings only come up sometimes": by design they open only when the tablet's Wi-Fi was OFF at the press, and only after the phone has answered; a phone that answers late or not at all = they never open.
+3. "takes a long time to join": nothing scans. Android's own look-outs back off to 160 s.
+## Plan for the fix
+- Tablet: button pressable at once, says "Turning on..." at the press, progress in the card itself. The tablet's half starts AT the press, beside the phone's: Wi-Fi off -> Android's panel at once (one tap). Then look for the hotspot
+  until joined: reconnect() (if allowed) > startScan (location permission + location on; 4 per 2 min) > Android's Internet panel (it scans every 10 s). Joined -> stop at once, LinkMeter comes back in front by itself. Hard end after 2 minutes.
+- Android's own panel only covers (pause, not stop): Home and the Bluetooth link keep going behind it.
+- Phone: one helper process that watches the radio every 0.25 s and starts the hotspot the moment it is up.
+## WARP (so far)
+- The 1.1.1.1 app has had a Quick Settings tile since Feb 2019 (Cloudflare community thread 61029). Shell (Shizuku) can press a tile: `cmd statusbar add-tile/click-tile <component>`. The component is found at run time (QS_TILE services of com.cloudflare.onedotonedotonedotone), nothing guessed.
+- Phone has one VPN slot: WARP and LinkMeter's Activity Log on the phone exclude each other.
