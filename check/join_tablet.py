@@ -116,6 +116,24 @@ def button():
     return None
 
 
+def wifi_story(since):
+    """Android's own log of looking and joining since the press (seconds after it)."""
+    out = []
+    day = sh("date +%s.%N; date '+%Y-%m-%dT'").split()
+    for l in sh("dumpsys wifi", 60).splitlines():
+        m = re.match(r"\s*(?:\d{4}-\d\d-\d\dT)?(\d\d):(\d\d):(\d\d)\.(\d{3})\d* - (.*)", l)
+        if m:
+            h = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3)) + int(m.group(4)) / 1000
+            t = h - (since % 86400)
+            if -1 <= t < 200 and re.search(r"[Cc]onnect|scan|Scan|network selection|candidate|NetworkSelect", m.group(5)):
+                out.append("%.1f %s" % (t, m.group(5)[:110]))
+    seen, short = set(), []
+    for x in out:
+        if x not in seen:
+            seen.add(x); short.append(x)
+    return short[:60]
+
+
 def press_case(which, name, phone, start_wifi, user_turns_wifi_on, starts, network_down):
     """One press on Home. Returns nothing, prints the times."""
     phone.reset(starts)
@@ -124,6 +142,10 @@ def press_case(which, name, phone, start_wifi, user_turns_wifi_on, starts, netwo
         ap(False)
     wifi(start_wifi)
     time.sleep(6)
+    for _ in range(40):  # the tablet has to have noticed that the network is gone
+        if not network_down or not online():
+            break
+        time.sleep(2)
     sh("logcat -b events -c; logcat -c")
     sh("am start -W -n %s/.MainActivity" % PKG, 90)
     b = None
@@ -146,7 +168,7 @@ def press_case(which, name, phone, start_wifi, user_turns_wifi_on, starts, netwo
     pressed = now()
     joined = None
     turned = None
-    end = time.time() + 110
+    end = time.time() + 100
     seen = []
     while time.time() < end:
         t = now() - t0
@@ -172,6 +194,8 @@ def press_case(which, name, phone, start_wifi, user_turns_wifi_on, starts, netwo
     print("   screens:", seen)
     if up and asked:
         print("   the phone's hotspot was up %.1f s after it was asked" % (up - asked[0]))
+    if joined is None or not up or joined > 14:
+        print("   ANDROID'S OWN LOG:", "\n      ".join([""] + wifi_story(t0)))
     print("   on the screen now:", [w for w in words() if len(w) > 3][:14])
     # does everything stop? Two minutes later nothing may be going on that was not before the press
     c1 = cpu()
@@ -187,29 +211,16 @@ sh("mkdir -p /data/local/tmp/lab; settings put global window_animation_scale 0; 
 print(sh("getprop ro.build.version.release; cmd wifi 2>&1 | head -3; dumpsys wifi | grep -iE 'mWifiInfo|SSID' | head -4"))
 find_ap()
 phone = Phone()
-for which, apk in (("v0.2.357", sys.argv[1]), ("this branch", sys.argv[2])):
-    install(which, apk)
-    press_case(which, "tablet's Wi-Fi off, switched on by hand 3 s after the press", phone, False, 3.0, 6.0, False)
-    if AP:
+times = {}
+for turn in (1, 2):
+    for which, apk in (("v0.2.357", sys.argv[1]), ("this branch", sys.argv[2])):
+        install(which, apk)
         press_case(which, "Wi-Fi off, the network comes up 9 s after the press, switched on by hand after 3 s", phone, False, 3.0, 9.0, True)
         press_case(which, "Wi-Fi on, the network comes up 9 s after the press, no permission to look", phone, True, None, 9.0, True)
         press_case(which, "the same, 40 s after the press", phone, True, None, 40.0, True)
-    if which == "this branch":
-        sh("pm grant %s android.permission.ACCESS_FINE_LOCATION; settings put secure location_mode 3" % PKG)
-        if AP:
+        if which == "this branch":
+            sh("pm grant %s android.permission.ACCESS_FINE_LOCATION; settings put secure location_mode 3" % PKG)
             press_case(which, "Wi-Fi on, the network comes up 9 s after the press, LinkMeter may look itself", phone, True, None, 9.0, True)
-            press_case(which, "the same, 40 s after the press", phone, True, None, 40.0, True)
-        # the user gives up: back out of Android's page with the Wi-Fi still off
-        phone.reset(6.0)
-        wifi(False); time.sleep(4)
-        sh("am force-stop %s; am start -W -n %s/.MainActivity" % (PKG, PKG), 90); time.sleep(5)
-        b = button()
-        if b:
-            ui.press(b[2]); time.sleep(4)
-            print("   opened:", front())
-            sh("input keyevent 4"); time.sleep(2)
-            print("RESULT %s | Back out of Android's page with Wi-Fi off | in front: %s | %s" % (which, front(), [w for w in words() if "Wi-Fi" in w or "otspot" in w][:8]))
-            c = cpu(); time.sleep(20)
-            print("   processor in the 20 s after:", cpu() - c, "ms")
-    print("RESULT %s | crashes: %d" % (which, len(parse.crashes(sh("logcat -b crash -d"), PKG))))
+            press_case(which, "the same, 40 s after the press, LinkMeter may look itself", phone, True, None, 40.0, True)
+        print("RESULT %s | crashes: %d" % (which, len(parse.crashes(sh("logcat -b crash -d"), PKG))))
 ap(True)

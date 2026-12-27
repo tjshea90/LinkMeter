@@ -39,7 +39,7 @@ jobs:
     needs: build
     if: contains(needs.build.outputs.want, 'tablet')
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 75
     env: { ANDROID_AVD_HOME: /home/runner/avd }
     steps: &device
       - uses: actions/checkout@v4
@@ -51,7 +51,7 @@ jobs:
       - name: The lab's simulated device
         run: cd lab-src && lab/device.sh ${{ github.job }}
       - name: What happens
-        timeout-minutes: 40
+        timeout-minutes: 60
         run: |
           if [ "${{ github.job }}" = tablet ]; then PYTHONPATH=lab-src:check python3 -u check/join_tablet.py w/old.apk w/new.apk
           else PYTHONPATH=lab-src python3 -u check/warp_phone.py w/new.apk w/s; fi
@@ -59,7 +59,7 @@ jobs:
     needs: build
     if: contains(needs.build.outputs.want, 'phone')
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 75
     env: { ANDROID_AVD_HOME: /home/runner/avd }
     steps: *device
   lab:
