@@ -350,9 +350,64 @@ public class WifiFollowPreviewTest {
         check(!a.join.active(), "and nothing looks any more");
     }
 
-    /** Android refuses the look after all (its count for this app is spent): asked once, not again and again, and the settings are offered at once. */
+    /** The phone's hotspot is on and LinkMeter's own look has not brought the tablet there: the settings take over, once, and look every 10 seconds. */
     @Test
-    public void aRefusedLookOffersTheSettings() throws Exception {
+    public void aLookThatFindsNothingOpensTheSettings() throws Exception {
+        looksAllowed();
+        Pretend p = asleepOverBluetooth();
+        likeTheTablet();
+        wifiIs(true);
+        MainActivity a = tablet();
+        settle();
+        press(a, "Hotspot on");
+        settle();
+        p.status = Pretend.status(true, false);
+        later(3100);
+        check(record("a look"), "LinkMeter looks first: " + HotspotJoin.last);
+        for (int i = 0; i < 8; i++) {
+            later(1000);
+        }
+        check(nothingWasOpened(a), "and gives that look its time: " + HotspotJoin.last);
+        for (int i = 0; i < 4; i++) {
+            later(1000);
+        }
+        check(settingsWereOpened(a), "then the settings: " + HotspotJoin.last);
+        PreviewTest.lastTablet.pause();
+        later(1100);
+        PreviewTest.lastTablet.resume(); // the user does not want them
+        settle();
+        for (int i = 0; i < 30; i++) {
+            later(1000);
+        }
+        check(a.join.active() && nothingWasOpened(a), "not a second time: " + HotspotJoin.last);
+    }
+
+    /** The same with the user's setting off: no screen is opened by itself, the button is there. */
+    @Test
+    public void withTheSettingOffTheSettingsAreOnlyOffered() throws Exception {
+        looksAllowed();
+        Cfg.setWifiFollow(app(), false);
+        Pretend p = asleepOverBluetooth();
+        likeTheTablet();
+        wifiIs(true);
+        MainActivity a = tablet();
+        settle();
+        press(a, "Hotspot on");
+        settle();
+        p.status = Pretend.status(true, false);
+        for (int i = 0; i < 28; i++) {
+            later(1000);
+        }
+        check(nothingWasOpened(a), "offered, not opened: " + HotspotJoin.last);
+        mustShow(a, "Wi-Fi settings");
+    }
+
+    /**
+     * Android refuses the look after all (its count for this app is spent): asked once, not again and again. The settings open as soon as the phone's
+     * hotspot is on, because nobody else looks.
+     */
+    @Test
+    public void aRefusedLookOpensTheSettings() throws Exception {
         looksAllowed();
         shadowOf(wifi()).setStartScanSucceeds(false);
         Pretend p = hotspotOffOverBluetooth();
@@ -367,8 +422,7 @@ public class WifiFollowPreviewTest {
             later(1000);
         }
         check(HotspotJoin.last.split("a look refused").length - 1 == 1, "asked once: " + HotspotJoin.last);
-        mustShow(a, "Wi-Fi settings");
-        check(nothingWasOpened(a), "offered, not opened");
+        check(settingsWereOpened(a), "opened: " + HotspotJoin.last);
     }
 
     /** With Android's Wi-Fi settings open nobody else looks, and LinkMeter destroyed behind them leaves nothing going on. */
@@ -396,6 +450,7 @@ public class WifiFollowPreviewTest {
     @Test
     public void theLookingEndsByItself() throws Exception {
         looksAllowed();
+        Cfg.setWifiFollow(app(), false); // (no settings by themselves: LinkMeter's own looks to the end)
         Pretend p = hotspotOffOverBluetooth();
         likeTheTablet();
         wifiIs(true);
@@ -1260,5 +1315,56 @@ public class WifiFollowPreviewTest {
         joinedTheHotspot(p, 100);
         later(1100);
         check(record("joined after") && settingsWereClosed(), "and the tablet joined it: " + HotspotJoin.last);
+    }
+
+    // ------------------------------------------------------------------------------------------------ the recheck of the fixes
+
+    /** The usual Hotspot off (the phone goes to sleep with it) is only answered "Sent": the looking ends with that answer, not two minutes later. */
+    @Test
+    public void theDeepHotspotOffEndsTheLookingToo() throws Exception {
+        looksAllowed();
+        likeTheTablet();
+        Pretend p = hotspotOffOverBluetooth();
+        p.status = DeepSleepPreviewTest.status(false, true, false, Boolean.FALSE, true);
+        wifiIs(true);
+        MainActivity a = tablet();
+        settle();
+        p.actReply = "{\"ok\":true,\"out\":\"The hotspot is on.\"}";
+        p.status = DeepSleepPreviewTest.status(true, true, false, Boolean.FALSE, true);
+        press(a, "Turn the hotspot on");
+        settle();
+        check(a.join.active() && a.join.phoneIsOn(), "the tablet looks for it");
+        p.actReply = LATER;
+        press(a, "Hotspot off");
+        settle();
+        ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        settle();
+        check(p.asked("/act?name=hotspot_off_deep"), "asked");
+        check(!a.join.active(), "nothing to look for: " + HotspotJoin.last);
+        mustNotShow(a, "Phone: its hotspot is on.");
+    }
+
+    /** On the hotspot, but the phone answers over Bluetooth only: back from the Wi-Fi settings on the same network, nothing is looked for. */
+    @Test
+    public void backOnTheSameNetworkNothingIsLookedFor() throws Exception {
+        likeTheTablet();
+        Pretend p = new Pretend();
+        p.via = "bt";
+        p.status = Pretend.status(true, true);
+        p.install();
+        linkProved();
+        noNetworks();
+        wifiIs(true);
+        addWifiNetwork(100);
+        MainActivity a = tablet();
+        settle();
+        press(a, "Wi-Fi settings");
+        settle();
+        PreviewTest.lastTablet.pause();
+        later(1100);
+        PreviewTest.lastTablet.resume();
+        settle();
+        check(!a.join.active(), "over: " + HotspotJoin.last);
+        mustNotShow(a, "Joining the phone's hotspot");
     }
 }

@@ -45,10 +45,14 @@ final class HotspotJoin {
     private long phoneOnAt = -1;
     private int looks;
     private long lastLookAt;
+    /** The first look asked after the phone said that its hotspot is on, or -1. */
+    private long lookedSinceOnAt = -1;
     /** Android refused a look that LinkMeter asked for: none is asked again for this press. */
     private boolean refusedLook;
     /** Android's Wi-Fi settings, opened from here, are (or are just coming) in front of LinkMeter. */
     private boolean covers;
+    /** They may be opened for this press (the user's setting), and have not been yet. */
+    private boolean mayOpen;
     /** They were opened so that LinkMeter can close them again ({@link MainActivity#REQ_JOIN}). */
     private boolean ours;
     /** What the card showed last (the Wi-Fi's state, whether the settings are offered): a tick repaints only when that changed. */
@@ -90,11 +94,13 @@ final class HotspotJoin {
         active = true;
         covers = false;
         ours = false;
+        mayOpen = follow;
         refusedLook = false;
         looks = 0;
         painted = "";
         since = SystemClock.elapsedRealtime();
         lastLookAt = since;
+        lookedSinceOnAt = -1;
         networkBefore = TabletWifi.network(act);
         phoneOnAt = phoneOn ? since : -1;
         last = "the tablet's Wi-Fi " + (Boolean.TRUE.equals(TabletWifi.on(act)) ? "on" : "off") + " at the press" + (phoneOn ? ", the phone's hotspot on" : "");
@@ -164,6 +170,8 @@ final class HotspotJoin {
         log("back in LinkMeter");
         if (Boolean.FALSE.equals(TabletWifi.on(act)) && Net.wifi(act) == null) {
             end(JoinRules.End.WIFI_STILL_OFF);
+        } else if (networkBefore != TabletWifiRules.NO_NETWORK && TabletWifi.network(act) == networkBefore) {
+            end(JoinRules.End.NOTHING); // still on the network it was on at the press: nothing to look for
         } else {
             changed();
         }
@@ -172,6 +180,7 @@ final class HotspotJoin {
     // ------------------------------------------------------------------------------------------------ Android's Wi-Fi settings
 
     private void openPage(final int g) {
+        mayOpen = false; // once per press: a user who has left them is not sent there again
         if (!act.inFront()) {
             end(JoinRules.End.LEFT); // Android 10 lets an app open a screen only while it is in front, and nobody would see it
             return;
@@ -240,6 +249,9 @@ final class HotspotJoin {
         }
         looks++;
         lastLookAt = now;
+        if (phoneOnAt >= 0 && lookedSinceOnAt < 0) {
+            lookedSinceOnAt = now;
+        }
         boolean taken = false;
         try {
             WifiManager wm = (WifiManager) act.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
@@ -268,6 +280,15 @@ final class HotspotJoin {
         if (over != null) {
             end(over);
             return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (mayOpen && phoneOnAt >= 0 && !covers && network == TabletWifiRules.NO_NETWORK && act.inFront() && JoinRules.pageAfterAll(!refusedLook && canLook(act), looks, true,
+                lookedSinceOnAt < 0 ? -1 : now - lookedSinceOnAt)) {
+            log("not found by LinkMeter's own look");
+            openPage(g);
+            if (!active || g != gen) {
+                return;
+            }
         }
         look();
         changed();

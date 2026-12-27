@@ -3,6 +3,7 @@ package com.tj.linkmeter;
 import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -76,16 +77,15 @@ final class Warp {
     private static String state(Context c, int warp) {
         try {
             ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
-            for (Network n : cm.getAllNetworks()) {
-                NetworkCapabilities nc = cm.getNetworkCapabilities(n);
-                if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
-                    int me = Process.myUid();
-                    boolean ours = Build.VERSION.SDK_INT >= 30 && nc.getOwnerUid() == me; // (of other apps' VPNs Android says nothing here)
-                    return WarpRules.state(true, ours ? me : owner(c, n.getNetworkHandle()), warp, me,
-                            WarpRules.takesTraffic(WarpHelper.prefixes(cm.getLinkProperties(n))));
-                }
+            Network n = WarpHelper.vpn(cm);
+            NetworkCapabilities nc = n == null ? null : cm.getNetworkCapabilities(n);
+            if (nc == null) {
+                return WarpRules.OFF;
             }
-            return WarpRules.OFF;
+            int me = Process.myUid();
+            boolean ours = Build.VERSION.SDK_INT >= 30 && nc.getOwnerUid() == me; // (of other apps' VPNs Android says nothing here)
+            return WarpRules.state(true, ours ? me : owner(c, n.getNetworkHandle()), warp, me,
+                    WarpRules.takesTraffic(WarpHelper.prefixes(cm.getLinkProperties(n))));
         } catch (RuntimeException e) {
             return WarpRules.NOT_KNOWN;
         }
@@ -153,10 +153,9 @@ final class Warp {
     static synchronized String set(Context c, boolean on, boolean viaBluetooth) throws IOException {
         aboutToSwitch();
         String words = "";
-        PowerManager pm = c.getSystemService(PowerManager.class);
         KeyguardManager km = c.getSystemService(KeyguardManager.class);
         final int uses = Screen.uses();
-        boolean sleepAgain = false;
+        boolean[] sleepAgain = {false};
         try {
             int warp = uidOf(c);
             if (warp < 0) {
@@ -166,35 +165,21 @@ final class Warp {
                 // the phone has room for one VPN: 1.1.1.1 would end the log without a word
                 throw new Actions.NotDone("The phone's Activity Log is on, and Android has room for one VPN. Switch the log off on the phone first, then WARP on.");
             }
-            boolean shown = km.isKeyguardSecure() && km.isKeyguardLocked();
-            WarpRules.Lock lock = WarpRules.lock(Boolean.TRUE.equals(WarpRules.reached(on, state(c, warp))), shown, km.isDeviceLocked(),
-                    Cfg.screenControl(c) && PhonePin.mayType(c)); // (screen control off on the phone: nobody types on it from the tablet)
-            if (lock != WarpRules.Lock.LEAVE) {
-                String typed = "";
-                if (lock == WarpRules.Lock.OPEN) {
-                    boolean dark = !pm.isInteractive();
-                    typed = Screen.unlockIfSaved(c);
-                    sleepAgain = dark || !km.isKeyguardLocked(); // as it was: dark, and locked
-                    // (the lock screen is gone a moment before Android calls the phone unlocked)
-                    long end = SystemClock.elapsedRealtime() + SETTLE_MS;
-                    while (!km.isKeyguardLocked() && km.isDeviceLocked() && SystemClock.elapsedRealtime() < end) {
-                        SystemClock.sleep(50);
-                    }
-                }
-                if (km.isKeyguardLocked() && km.isDeviceLocked()) {
-                    throw new Actions.NotDone("WARP could not be switched " + (on ? "on." : "off.") + Screen.lockedNote(c, typed));
-                }
-            }
+            openLock(c, on, Boolean.TRUE.equals(WarpRules.reached(on, state(c, warp))), sleepAgain);
             String line = SwitchWords.resultLine(Cells.shellMain(c, "warp " + (on ? "on" : "off")).out);
             know(line, 2);
+            boolean shut = line.endsWith(" " + WarpRules.SHUT);
+            if (shut && !underVpn(c)) {
+                shut = false; // LinkMeter is left out of that VPN: nothing changes for the tablet
+                line = line.substring(0, line.length() - WarpRules.SHUT.length() - 1);
+            }
             SwitchWords.Said s = WarpRules.said(on, line);
             if (!s.done) {
                 throw new Actions.NotDone(s.text + (km.isDeviceLocked() ? " The phone is locked: unlock it and try again." : ""));
             }
-            if (on && !viaBluetooth && line.endsWith(" " + WarpRules.SHUT)) {
+            if (on && shut && !viaBluetooth) {
                 // the tablet could not even ask for "off" any more: taken back at once, and said
-                SwitchWords.Said back = WarpRules.said(false, SwitchWords.resultLine(Cells.shellMain(c, "warp off").out));
-                throw new Actions.NotDone(WarpRules.takenBack(back.done));
+                throw new Actions.NotDone(WarpRules.takenBack(takeBack(c, sleepAgain)));
             }
             words = s.text;
             return words;
@@ -204,13 +189,66 @@ final class Warp {
         } finally {
             said = words;
             busy = false; // (what the switch came to is known: the tablet need not wait for the phone to go dark)
-            if (sleepAgain && Screen.uses() == uses) { // not when the phone's screen was asked for meanwhile (a Wake, an app)
+            if (sleepAgain[0] && Screen.uses() == uses) { // not when the phone's screen was asked for meanwhile (a Wake, an app)
                 try {
                     Screen.powerNow(c, false, false);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
             }
+        }
+    }
+
+    /** Does LinkMeter's own traffic go through the VPN that is up? (An app can be left out of a VPN; it then hears the hotspot as always.) */
+    private static boolean underVpn(Context c) {
+        try {
+            ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
+            NetworkCapabilities nc = cm.getNetworkCapabilities(cm.getActiveNetwork());
+            return nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+        } catch (RuntimeException e) {
+            return true;
+        }
+    }
+
+    /** Switches WARP off again right after "on". The phone may have locked itself meanwhile, so the lock is looked at once more. */
+    private static boolean takeBack(Context c, boolean[] sleepAgain) throws IOException {
+        try {
+            openLock(c, false, false, sleepAgain);
+        } catch (Actions.NotDone locked) {
+            return false;
+        }
+        return WarpRules.said(false, SwitchWords.resultLine(Cells.shellMain(c, "warp off").out)).done;
+    }
+
+    /**
+     * No press reaches a tile on a phone locked with a PIN (seen on Android 17), so such a phone is unlocked first with the PIN saved for LinkMeter; or the
+     * reason why not is thrown. there: nothing has to be pressed. sleepAgain[0] is set when this has opened or lit the phone: it is to be put
+     * back to sleep, which locks it, afterwards. Not when somebody else opened it meanwhile (a Wake that was still typing the PIN, a finger).
+     */
+    private static void openLock(Context c, boolean on, boolean there, boolean[] sleepAgain) throws Actions.NotDone {
+        KeyguardManager km = c.getSystemService(KeyguardManager.class);
+        WarpRules.Lock lock = WarpRules.lock(there, km.isKeyguardSecure() && km.isKeyguardLocked(), km.isDeviceLocked(),
+                Cfg.screenControl(c) && PhonePin.mayType(c)); // (screen control off on the phone: nobody types on it from the tablet)
+        if (lock == WarpRules.Lock.LEAVE) {
+            return;
+        }
+        String no = "WARP could not be switched " + (on ? "on" : "off");
+        String typed = "";
+        if (lock == WarpRules.Lock.OPEN) {
+            if (c.getSystemService(AudioManager.class).getMode() != AudioManager.MODE_NORMAL) {
+                throw new Actions.NotDone(no + ": the phone is locked and a call is on. Try again after the call."); // the PIN would be typed into the call's screen
+            }
+            boolean dark = !c.getSystemService(PowerManager.class).isInteractive();
+            typed = Screen.unlockIfSaved(c);
+            sleepAgain[0] |= typed.startsWith("Unlocked") || dark && km.isKeyguardLocked();
+            // (the lock screen is gone a moment before Android calls the phone unlocked)
+            long end = SystemClock.elapsedRealtime() + SETTLE_MS;
+            while (!km.isKeyguardLocked() && km.isDeviceLocked() && SystemClock.elapsedRealtime() < end) {
+                SystemClock.sleep(50);
+            }
+        }
+        if (km.isKeyguardLocked() && km.isDeviceLocked()) {
+            throw new Actions.NotDone(no + "." + Screen.lockedNote(c, typed));
         }
     }
 }

@@ -122,6 +122,7 @@ public class JoinLinkPreviewTest {
                             if (r.path.equals("/s")) {
                                 Http.json(out, 200, status);
                             } else if (name.equals("hotspot_on")) {
+                                status = PreviewTest.Pretend.status(true, false);
                                 Http.json(out, 200, "{\"ok\":true,\"later\":true,\"out\":\"Sent. The phone will do it in a moment.\"}");
                             } else if (name.equals("hotspot_off_deep")) {
                                 Http.json(out, 200, "{\"ok\":true,\"later\":true,\"out\":\"Sent. The phone will do it in a moment.\"}");
@@ -233,11 +234,22 @@ public class JoinLinkPreviewTest {
             Thread.sleep(500);
             org.robolectric.shadows.ShadowLooper.idleMainLooper();
         }
+        // the job ends before the next test begins: they share the one Bluetooth connection of the process
+        for (int i = 0; i < 400 && !jobIsOver(); i++) {
+            Thread.sleep(250);
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(1000));
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        }
+        WifiFollowPreviewTest.check(jobIsOver(), "the job is over");
         log("TIKLIVE WAKE: " + TikLiveWakeJob.snapshot()[0] + "  " + TikLiveWakeJob.snapshot()[1]);
         WifiFollowPreviewTest.check(HotspotJoin.last.contains("joined after"), "the looking ended meanwhile: " + HotspotJoin.last);
         WifiFollowPreviewTest.check(!TikLiveWakeJob.snapshot()[1].contains("closed on this tablet"), "the wake kept its link: " + TikLiveWakeJob.snapshot()[1]);
         TabletWifi.refusedForTest = false;
         TabletWifi.assumeShownForTest = false;
         Call.reach = null;
+    }
+
+    private static boolean jobIsOver() {
+        return Thread.getAllStackTraces().keySet().stream().noneMatch(t -> t.getName().equals("linkmeter-tiklive"));
     }
 }
