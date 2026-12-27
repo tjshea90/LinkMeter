@@ -1159,7 +1159,7 @@ public class WifiFollowPreviewTest {
         check(PreviewTest.findButton(a.getWindow().getDecorView(), "Switch Wi-Fi on") == null, "no Wi-Fi switch on the card");
     }
 
-    // ------------------------------------------------------------------------------------------------ the fresh review of v0.2.363
+    // ------------------------------------------------------------------------------------------------ the fresh review of v0.2.362
 
     /**
      * R2, R3: the phone was not reached at first; the card's "Switch Wi-Fi on", then back with the Wi-Fi on. The phone is asked at once, and when it
@@ -1199,10 +1199,14 @@ public class WifiFollowPreviewTest {
         check(a.join.active(), "and it is not ended by a status that still says off: " + HotspotJoin.last);
     }
 
-    /** R2: the tablet is on the phone's hotspot already; a look into the Wi-Fi settings and Back must not start two minutes of looking. */
+    /**
+     * R2: the tablet is on the phone's hotspot already; Wi-Fi settings that did not come up must not leave two minutes of looking behind (settings that did,
+     * and Back: {@link #backOnTheSameNetworkNothingIsLookedFor}).
+     */
     @Test
     public void onTheHotspotAlreadyTheLookingEndsWithTheAnswer() throws Exception {
         likeTheTablet();
+        TabletWifi.assumeShownForTest = false;
         Pretend p = new Pretend();
         p.via = "bt";
         p.status = Pretend.status(true, true);
@@ -1215,12 +1219,15 @@ public class WifiFollowPreviewTest {
         settle();
         press(a, "Wi-Fi settings");
         settle();
-        PreviewTest.lastTablet.pause();
-        later(1100);
+        later(JoinRules.PAGE_MS + 100);
+        later(TabletWifi.SHOW_FIRST_MS + 100);
+        later(TabletWifi.SHOW_NEXT_MS + 100);
+        later(TabletWifi.SHOW_NEXT_MS + 100);
         p.via = "wifi"; // the phone answers over its hotspot
-        PreviewTest.lastTablet.resume();
-        settle();
-        check(!a.join.active(), "over with the phone's first answer: " + HotspotJoin.last);
+        for (int i = 0; i < 25 && a.join.active(); i++) {
+            later(3100);
+        }
+        check(!a.join.active() && !record("time after"), "over with the phone's first answer: " + HotspotJoin.last);
         mustNotShow(a, "Joining the phone's hotspot");
     }
 

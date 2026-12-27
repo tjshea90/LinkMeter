@@ -84,7 +84,7 @@ M = [
  ("WARP: the PIN is typed into a call", J + "Warp.java",
   ".getMode() != AudioManager.MODE_NORMAL) {", ".getMode() == 99) {", "WarpPhonePreviewTest#duringACallThePinIsNotTyped"),
  ("WARP: taken back without a look at the lock", J + "Warp.java",
-  "            openLock(c, false, false, sleepAgain);\n", "", "WarpPhonePreviewTest#aVpnThatShutsTheTabletOutIsTakenBackFromALockedPhone"),
+  "            openLock(c, false, false, sleepAgain);\n", "            openLock(c, false, true, sleepAgain);\n", "WarpPhonePreviewTest#aVpnThatShutsTheTabletOutIsTakenBackFromALockedPhone"),
  ("WARP: taken back although LinkMeter is left out of the VPN", J + "Warp.java",
   "if (shut && !underVpn(c)) {", "if (false) {", "WarpPhonePreviewTest#aVpnThatLeavesLinkMeterOutStaysOn"),
  ("WARP: the phone stays open after the press", J + "Warp.java",

@@ -33,7 +33,7 @@ import org.robolectric.annotation.Implements;
 import org.robolectric.shadow.api.Shadow;
 
 /**
- * Review R1 of v0.2.363: LinkMeter left behind Android's Wi-Fi settings goes on looking for the hotspot, and ends that minutes later. A job of the
+ * Review R1 of v0.2.362: LinkMeter left behind Android's Wi-Fi settings goes on looking for the hotspot, and ends that minutes later. A job of the
  * Launcher (pocket return) or of TikLive (its wake) that is on the Bluetooth link at that moment must not lose it. The REAL Home, BtLink, LinkClient,
  * LinkServer, PocketJob and TikLiveWakeJob; only the radio is a loopback socket.
  */
