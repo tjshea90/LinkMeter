@@ -8,14 +8,15 @@ Compared with: the released v0.2.362. How: `tools/lookcheck/README.md`.
 
 ## Is it only the look?
 
-- **Screens.** Every picture the preview tests draw (613 screens and states of the tablet, the phone and the floating cards, about 55,000 views), old against new: the same
+- **Screens.** Every picture the preview tests draw (614 screens and states of the tablet, the phone and the floating cards, about 55,000 views), old against new: the same
   views, words, order, enabled or not, pressable or not, and the same own values. The only difference: one screen that shows measured milliseconds. The one new view is the
   ring on Home (`HotspotDial`); the three meters of Home stand side by side instead of one above the other. No button became smaller to hit, no text is cut off more.
-- **Code.** 940 compiled classes in both versions. With the new colour numbers put into the old source, about 900 are byte for byte the same. In the others only methods that build or
+- **Code.** 940 compiled classes in both versions. With the new colour numbers put into the old source, 897 are byte for byte the same. In the others only methods that build or
   draw views differ (the list: `tools/lookcheck/bytecode.py`). No request, timer, thread, listener, saved setting, permission or manifest entry changed (the manifest names the
   app's own theme, which only gives colours to the Android theme it had).
 - **Tests.** Type-check, the offline tests (122 sections) and all 344 preview tests: the same known failures as v0.2.362 and no other (typingFieldAllowsGlide,
-  typingFieldFollowsAnyKeyboard, theTextsButtonCountsNewTexts; homeAsksInOneChain only when many run side by side, in both versions; it passes alone). Two checks were adapted:
+  typingFieldFollowsAnyKeyboard, theTextsButtonCountsNewTexts; homeAsksInOneChain and WarpPreviewTest.overBluetoothTheAnswerIsTheResult only when many run side by side, in both versions: the second,
+  run nine at once, failed 3 of 9 on v0.2.362 and 0 of 9 on the look). Two checks were adapted:
   the preview check "which choice is on" looks for white instead of dark on blue, and `test_theme_switch.py` follows the app's theme to the Android theme it is made from (stricter
   than before).
 
