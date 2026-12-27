@@ -66,6 +66,15 @@ public final class WarpRulesTest {
             yes(!WarpRules.plainComponent(bad), "never reaches the shell: " + bad);
         }
 
+        // the phone's lock screen, which swallows every press of a tile: opened with the saved PIN, or said at once; never touched without need
+        eq(WarpRules.Lock.LEAVE, WarpRules.lock(false, false, false, true), "not locked: nothing is typed anywhere");
+        eq(WarpRules.Lock.LEAVE, WarpRules.lock(true, true, true, true), "it is that way already: the phone is not opened for nothing");
+        eq(WarpRules.Lock.OPEN, WarpRules.lock(false, true, true, true), "locked, and there is a PIN for it");
+        eq(WarpRules.Lock.OPEN, WarpRules.lock(false, true, false, true), "the lock screen is on show, but would open by itself: swiped away");
+        eq(WarpRules.Lock.REFUSE, WarpRules.lock(false, true, true, false), "locked for good: no press that cannot arrive");
+        eq(WarpRules.Lock.LEAVE, WarpRules.lock(false, true, false, false), "not locked for good, no PIN: tried");
+        yes(WarpRules.didNot(true).contains("connect there") && !WarpRules.didNot(false).contains("connect there"), "the hint fits what was asked");
+
         String list = "internet,bt,custom(com.a/.T), custom(com.b/com.b.x.T),flashlight";
         yes(WarpRules.hasTile(list, "com.a", "com.a.T"), "written short");
         yes(WarpRules.hasTile(list, "com.b", "com.b.x.T"), "written in full");

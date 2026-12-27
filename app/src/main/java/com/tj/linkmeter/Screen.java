@@ -358,7 +358,9 @@ final class Screen {
         long waited = 0;
         boolean late = false;
         PowerSequence.Result back = null; // the Sleep this Wake did itself when a later Sleep overtook it (round 35: its result is reported)
-        if (!wantOn) {
+        if (wantOn) {
+            USES.incrementAndGet();
+        } else {
             // Said before the wait, not after it: a Wake of an earlier pick that is being carried out right now sees it before it unlocks
             // the phone (below), and so does one that the 20 s safety valve let run at the same time as this Sleep.
             ORDER.sleeping(origin, gen);
@@ -541,6 +543,14 @@ final class Screen {
     }
 
     private static final Object UNLOCK_LOCK = new Object();
+
+    /** How often the user asked for the phone's screen (a Wake, an app opened) since LinkMeter started. */
+    private static final AtomicInteger USES = new AtomicInteger();
+
+    /** For a switch that opens the phone for a moment ({@link Warp}): it puts the phone back to sleep only if this has not moved meanwhile. */
+    static int uses() {
+        return USES.get();
+    }
 
     /**
      * After a Wake or before an app is shown: if the phone is locked and a PIN is kept on the phone ({@link PhonePin}), types it.
@@ -1233,6 +1243,7 @@ final class Screen {
         }
         String unlockSaid = ""; // round 46 (pre-release R7): what the PIN typing said, for the error when the app shows nothing
         if (appMode || onScreen) {
+            USES.incrementAndGet();
             // an app on its own display needs a phone that is awake (it is kept awake, dimmed, while the app is shown) and unlocked
             // (a locked phone keeps the app from starting): wake it and type the PIN kept on the phone, so the user never has to
             try {

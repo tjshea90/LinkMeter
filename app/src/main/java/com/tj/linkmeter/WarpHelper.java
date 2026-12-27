@@ -1,6 +1,5 @@
 package com.tj.linkmeter;
 
-import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -26,7 +25,8 @@ import java.util.concurrent.TimeUnit;
  *
  * <p>How a tile is pressed: a tile that keeps its own state ("active tile") can be pressed at any time. Any other one only hears a press while
  * the quick settings are open (Android's TileLifecycleManager drops the others), so they are opened for it, with the screen woken for that if
- * it was dark, and everything is put back afterwards.
+ * it was dark, and everything is put back afterwards. On a phone locked with a PIN no press reaches a tile at all (seen on Android 17), so
+ * {@link Warp} opens the lock before it asks for this.
  */
 final class WarpHelper {
     private WarpHelper() {}
@@ -154,9 +154,7 @@ final class WarpHelper {
         if (Boolean.TRUE.equals(WarpRules.reached(on, now.state))) {
             return done(now);
         }
-        KeyguardManager lock = (KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE);
-        return "ERR the 1.1.1.1 app did not " + (on ? "connect" : "disconnect") + (lock != null && lock.isKeyguardLocked()
-                ? ". The phone is locked: unlock it and try again" : ". Open that app on the phone once and connect there; after that this switch can do it");
+        return "ERR " + WarpRules.didNot(on); // (whether the phone is locked the app says: this process cannot ask, seen on Android 17)
     }
 
     private static String done(Now n) {

@@ -113,6 +113,9 @@ final class HomeTab extends Tab {
     private boolean turnFromAirplane;
     /** The WARP switch was pressed and is on its way: it shows the press until the phone has settled it. */
     private boolean warping;
+    private boolean warpWanted;
+    /** The tablet looks for the hotspot because of the card's Wi-Fi buttons, not because of "Hotspot on". */
+    private boolean joinOnly;
     /** When the hotspot was last asked for (or joined) from here: a look begun before that says nothing about it. */
     private long turnedAt;
     /** The last look, for the card; null until the phone was asked once since this screen was opened. */
@@ -367,6 +370,15 @@ final class HomeTab extends Tab {
     @Override
     void onShow() {
         if (polling) {
+            // back from Android's Wi-Fi settings that LinkMeter had opened (Home went on behind them): the phone is asked now, as after every return
+            touched();
+            Handler back = bg;
+            if (back != null) {
+                synchronized (chain) {
+                    back.removeCallbacks(pollTask);
+                    back.post(pollTask);
+                }
+            }
             return;
         }
         polling = true;
@@ -609,8 +621,14 @@ final class HomeTab extends Tab {
             tStatus.setTextColor(Ui.AMBER);
         }
         // (before the card and the buttons are painted: when this look settles a switch, they are free again)
-        if (s.phone != null && s.began >= turnedAt && Boolean.TRUE.equals(Call.flag(s.phone, "hs"))) {
-            join.phoneOn(); // there is something to join now
+        if (s.phone != null && s.began >= turnedAt) {
+            Boolean hsNow = Call.flag(s.phone, "hs");
+            if (Boolean.TRUE.equals(hsNow)) {
+                join.phoneOn(); // there is something to join now
+            }
+            if (!turningOn && !join.covers() && (Reach.WIFI.equals(s.via) && Net.wifi(act) != null || joinOnly && Boolean.FALSE.equals(hsNow))) {
+                join.stop(JoinRules.End.NOTHING); // reached over its hotspot already, or that is off and nobody asked for it: the card says so
+            }
         }
         if (follow != null && !s.justPaired && s.began >= followSince) {
             FollowUp.Outcome o = follow.look(Call.seen(s.phone));
@@ -682,7 +700,7 @@ final class HomeTab extends Tab {
         showNote(false);
         boolean phoneOn = join.phoneIsOn(); // (every press begins without it: HotspotJoin.start)
         String phone = turningOn || phoneOn ? JoinRules.phoneLine(turnSent, phoneOn, turnFromAirplane) : "";
-        String tablet = join.active() ? join.tabletLine() : Net.wifi(act) != null ? "Tablet: on the hotspot." : "";
+        String tablet = join.active() ? join.tabletLine() : Net.wifi(act) != null ? JoinRules.JOINED_LINE : "";
         banner.setVisibility(View.VISIBLE);
         bannerTitle.setText(turningOn ? "Turning the hotspot on" : "Joining the phone's hotspot");
         bannerText.setText(phone.isEmpty() || tablet.isEmpty() ? phone + tablet : phone + "\n" + tablet);
@@ -996,7 +1014,10 @@ final class HomeTab extends Tab {
         }
         String st = w.optString("st", WarpRules.NOT_KNOWN);
         boolean may = can && WarpRules.usable(st);
-        if (!warping) {
+        if (warping) {
+            warp.show(warpWanted, warpPressed); // (the screen may have been built anew since the press)
+            warp.sub.setText(warpWanted ? "Connecting…" : "Disconnecting…");
+        } else {
             warp.show(WarpRules.shownOn(st), warpPressed);
             warp.sub.setText(WarpRules.words(st, Cfg.fastWanted(act) && FastVpn.state == FastVpn.State.ON));
         }
@@ -1022,7 +1043,7 @@ final class HomeTab extends Tab {
             return;
         }
         warping = true;
-        warp.sub.setText(on ? "Connecting…" : "Disconnecting…");
+        warpWanted = on;
         send(on ? "warp_on" : "warp_off", on ? "Switching WARP on" : "Switching WARP off", 45000);
     }
 
@@ -1044,6 +1065,7 @@ final class HomeTab extends Tab {
             return;
         }
         turningOn = true;
+        joinOnly = false;
         turnSent = false;
         turnedAt = SystemClock.elapsedRealtime();
         turnFromAirplane = lastPhone != null && lastPhone.optBoolean("air", false);
@@ -1101,7 +1123,11 @@ final class HomeTab extends Tab {
                 join.phoneOn();
             } else if (wasOn && !ok) {
                 note(text); // on the card, where the button is
-                join.stop(JoinRules.End.REFUSED);
+                if (!Reach.mayBeDone(text)) {
+                    join.stop(JoinRules.End.REFUSED); // (a lost answer is no "no": the tablet goes on looking for its own time)
+                }
+            } else if (ok && TabletWifiRules.wishOf(action) == TabletWifiRules.Wish.OFF && !join.covers()) {
+                join.stop(JoinRules.End.NOTHING); // the hotspot went off: nothing to join any more
             }
             paintCard();
             paintSwitches();
@@ -1173,6 +1199,7 @@ final class HomeTab extends Tab {
      */
     private void joinHotspot(boolean page) {
         touched();
+        joinOnly = true;
         // the user's own press wins over an automatic step that still waits for the phone (a Hotspot off's "Wi-Fi off")
         wifiWish = TabletWifiRules.Wish.NONE;
         wifiNetworkAtPress = TabletWifiRules.NO_NETWORK;

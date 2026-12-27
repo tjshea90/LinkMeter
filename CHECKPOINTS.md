@@ -546,3 +546,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-27T03:18:24Z WORK IN PROGRESS (not finished, not built): round 72: three design directions drawn (tools/uidesign, pictures in the project folder linkmeter/designs); wait for the owner's pick; next: emulator results, review, release of parts 1 and 2
 - 2026-12-27T03:20:48Z WORK IN PROGRESS (not finished, not built): round 72: HANDOFF current; next: emulator results, ONE fresh reviewer, release
 - 2026-12-27T04:12:27Z WORK IN PROGRESS (not finished, not built): round 72: the fresh review (docs/PRERELEASE_REVIEW_v0.2.363.md): no High, three Medium (R1-R3) and seven Low; NOT fixed yet, that is next
+- 2026-12-27T04:23:14Z WORK IN PROGRESS (not finished, not built): round 72: the review's R1-R5, R7-R9 fixed with tests; WARP opens a locked phone with the saved PIN; next: emulator checks, docs

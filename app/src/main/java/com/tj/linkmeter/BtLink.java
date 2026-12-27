@@ -387,22 +387,19 @@ final class BtLink {
                 if (closedOnPurpose) {
                     // not a failure of the link (nothing is counted against it): this tablet closed it, so nothing is asked again
                     throw new Reach.ClosedHere("GET".equals(method) ? "the Bluetooth connection was closed on this tablet while asking"
-                            : "the Bluetooth connection was closed on this tablet while asking (the phone may or may not have done it: "
-                                    + "look at the status)");
+                            : "the Bluetooth connection was closed on this tablet while asking (" + Reach.MAY_BE_DONE + ": look at the status)");
                 }
                 if (!fresh && attempt == 0 && "GET".equals(method)) {
                     continue; // an old connection that had died: a question can safely be asked again
                 }
                 failed(c);
                 if (!fresh) {
-                    throw new IOException("the Bluetooth connection was lost while asking (the phone may or may not have done "
-                            + "it: look at the status)");
+                    throw new IOException("the Bluetooth connection was lost while asking (" + Reach.MAY_BE_DONE + ": look at the status)");
                 }
                 // The request went out on a connection that had just been made, and no answer came in time. Over Bluetooth the
                 // phone acts before it answers, so for anything but a question it may well be in the middle of doing it.
                 throw new IOException("GET".equals(method) ? "the phone did not answer over Bluetooth in time"
-                        : "the phone did not answer over Bluetooth in time (it may still be doing it: look at the status in a "
-                        + "moment)");
+                        : "the phone did not answer over Bluetooth in time (" + Reach.MAY_BE_DOING + ": look at the status in a moment)");
             } finally {
                 guard.cancel(false);
             }

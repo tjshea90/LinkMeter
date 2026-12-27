@@ -1104,4 +1104,156 @@ public class WifiFollowPreviewTest {
         check(PreviewTest.findButton(a.getWindow().getDecorView(), "Switch Wi-Fi on") == null, "no Wi-Fi switch on the card");
     }
 
+    // ------------------------------------------------------------------------------------------------ the fresh review of v0.2.363
+
+    /**
+     * R2, R3: the phone was not reached at first; the card's "Switch Wi-Fi on", then back with the Wi-Fi on. The phone is asked at once, and when it
+     * says that its hotspot is off, the card offers to turn it on instead of looking for it for two minutes.
+     */
+    @Test
+    public void backFromTheSettingsThePhoneIsAskedAtOnce() throws Exception {
+        likeTheTablet();
+        Pretend p = hotspotOffOverBluetooth();
+        p.btFails = true;
+        wifiIs(false);
+        MainActivity a = tablet();
+        settle();
+        press(a, "Switch Wi-Fi on");
+        settle();
+        check(settingsWereOpened(a), "opened");
+        PreviewTest.lastTablet.pause();
+        wifiIs(true);
+        p.btFails = false; // the phone can be reached again; its hotspot is off
+        later(2000);
+        int before = p.btCalls.get();
+        PreviewTest.lastTablet.resume();
+        settle();
+        check(p.btCalls.get() > before, "asked at once");
+        check(!a.join.active(), "nobody looks for a hotspot that is off: " + HotspotJoin.last);
+        mustShow(a, "The phone's hotspot is off");
+        check(PreviewTest.findButton(a.getWindow().getDecorView(), "Turn the hotspot on").isEnabled(), "and it can be turned on");
+        press(a, "Turn the hotspot on");
+        settle();
+        check(a.join.active(), "\"Hotspot on\" itself looks, whatever the phone's last status said");
+        later(3100);
+        check(a.join.active(), "and is not ended by a status that still says off");
+    }
+
+    /** R2: the tablet is on the phone's hotspot already; a look into the Wi-Fi settings and Back must not start two minutes of looking. */
+    @Test
+    public void onTheHotspotAlreadyTheLookingEndsWithTheAnswer() throws Exception {
+        likeTheTablet();
+        Pretend p = new Pretend();
+        p.via = "bt";
+        p.status = Pretend.status(true, true);
+        p.install();
+        linkProved();
+        noNetworks();
+        wifiIs(true);
+        addWifiNetwork(100);
+        MainActivity a = tablet();
+        settle();
+        press(a, "Wi-Fi settings");
+        settle();
+        PreviewTest.lastTablet.pause();
+        later(1100);
+        p.via = "wifi"; // the phone answers over its hotspot
+        PreviewTest.lastTablet.resume();
+        settle();
+        check(!a.join.active(), "over with the phone's first answer: " + HotspotJoin.last);
+        mustNotShow(a, "Joining the phone's hotspot");
+    }
+
+    /** R2: the hotspot came on, the tablet still looks, and "Hotspot off" is pressed. */
+    @Test
+    public void hotspotOffEndsTheLooking() throws Exception {
+        looksAllowed();
+        likeTheTablet();
+        Pretend p = hotspotOffOverBluetooth();
+        wifiIs(true);
+        MainActivity a = tablet();
+        settle();
+        p.actReply = "{\"ok\":true,\"out\":\"The hotspot is on.\"}";
+        p.status = Pretend.status(true, true);
+        press(a, "Turn the hotspot on");
+        settle();
+        check(a.join.active() && a.join.phoneIsOn(), "the tablet looks for it");
+        p.actReply = "{\"ok\":true,\"out\":\"The hotspot is off.\"}";
+        press(a, "Hotspot off");
+        settle();
+        AlertDialog d = ShadowAlertDialog.getLatestAlertDialog();
+        p.status = Pretend.status(false, true);
+        d.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        settle();
+        check(!a.join.active(), "nothing to look for: " + HotspotJoin.last);
+        mustNotShow(a, "Phone: its hotspot is on.");
+        mustShow(a, "The phone's hotspot is off");
+    }
+
+    /** R4: another saved network was joined first. The tablet does not claim to be on the phone's hotspot. */
+    @Test
+    public void anotherNetworkIsNotCalledTheHotspot() throws Exception {
+        likeTheTablet();
+        asleepOverBluetooth();
+        MainActivity a = tablet();
+        settle();
+        press(a, "Turn the hotspot on");
+        settle();
+        PreviewTest.lastTablet.pause();
+        wifiIs(true);
+        addWifiNetwork(101); // a router; the phone is still reached over Bluetooth only
+        later(1100);
+        PreviewTest.lastTablet.resume();
+        settle();
+        mustNotShow(a, "on the hotspot.");
+        mustShow(a, "Tablet: on Wi-Fi, asking the phone over it.");
+    }
+
+    /** R5: the phone did it, only its answer was lost: the tablet goes on looking, and finds it. */
+    @Test
+    public void aLostAnswerIsNotARefusal() throws Exception {
+        likeTheTablet();
+        final Pretend p = hotspotOffOverBluetooth();
+        wifiIs(false);
+        MainActivity a = tablet();
+        settle();
+        Call.reach = new Reach(new Reach.Wifi() {
+            @Override
+            public boolean known() {
+                return p.via.equals("wifi");
+            }
+
+            @Override
+            public Client.Resp call(String m, String t, int r) {
+                return p.answer(t);
+            }
+        }, new Reach.Bluetooth() {
+            @Override
+            public boolean ready() {
+                return true;
+            }
+
+            @Override
+            public Client.Resp call(String m, String t, int r, boolean pressed) throws java.io.IOException {
+                Client.Resp said = p.answer(t);
+                if (t.startsWith("/act")) {
+                    p.status = Pretend.status(true, true); // the phone has done it
+                    throw new java.io.IOException("the Bluetooth connection was lost while asking (" + Reach.MAY_BE_DONE + ": look at the status)");
+                }
+                return said;
+            }
+        }, android.os.SystemClock::elapsedRealtime);
+        press(a, "Turn the hotspot on");
+        settle();
+        check(settingsWereOpened(a), "opened");
+        PreviewTest.lastTablet.pause();
+        wifiIs(true);
+        settle();
+        check(CLOSED.isEmpty() && a.join.active(), "the settings stay open: " + HotspotJoin.last);
+        later(4100);
+        check(a.join.phoneIsOn(), "the status shows that the hotspot is on");
+        joinedTheHotspot(p, 100);
+        later(1100);
+        check(record("joined after") && settingsWereClosed(), "and the tablet joined it: " + HotspotJoin.last);
+    }
 }
