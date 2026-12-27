@@ -4,35 +4,44 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.text.Layout;
+import android.text.StaticLayout;
+import android.text.TextPaint;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.View;
 
 /**
- * One card: a title, a big value, a small line, and either signal bars or a
- * battery bar. Draws with a handful of shapes and no bitmaps, and only redraws
- * when something it shows has actually changed.
+ * One reading: a title, a big value with either signal bars or a battery beside it, and a small line. Three of them stand side by side on Home. Draws
+ * with a handful of shapes and no bitmaps, and only redraws when something it shows has actually changed.
  */
 final class MeterView extends View {
-    private static final int CARD = 0xFF1B1E24;
-    private static final int OFF = 0xFF3A3F47;
-    private static final int TITLE = 0xFF9AA0A9;
-    private static final int BIG = 0xFFF2F4F7;
+    private static final float TITLE_SP = 12f;
+    private static final float BIG_SP = 24f;
+    private static final float SUB_SP = 12f;
+    /** The small line gets this many rows of room from the start, so that the usual ones do not move what is below. */
+    private static final int ROWS = 2;
 
-    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint p = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint small = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final RectF r = new RectF();
 
     private String title = "";
     private String big = "--";
     private String sub = "";
     private int level = -1;     // 0..4 signal bars; -1 shows all bars dim
-    private float frac = -1f;   // 0..1 draws a battery bar instead of signal bars
-    private int color = 0xFF8A8F98;
+    private float frac = -1f;   // 0..1 draws a battery instead of signal bars
+    private int color = Ui.GREY;
+    /** The small line, broken into rows for the width it was measured with. */
+    private StaticLayout rows;
 
     MeterView(Context c) {
         super(c);
+        small.setTextSize(sp(SUB_SP));
+        small.setColor(Ui.DIM);
     }
 
-    /** Pass frac >= 0 for a battery bar, or frac < 0 for signal bars. */
+    /** Pass frac >= 0 for a battery, or frac < 0 for signal bars. */
     void set(String t, String b, String s, int lvl, float f, int col) {
         if (t.equals(title) && b.equals(big) && s.equals(sub)
                 && lvl == level && f == frac && col == color) {
@@ -40,11 +49,29 @@ final class MeterView extends View {
         }
         title = t;
         big = b;
-        sub = s;
         level = lvl;
         frac = f;
         color = col;
+        if (!s.equals(sub)) {
+            sub = s;
+            int before = rowCount();
+            if (rows != null) {
+                rows = broken(rows.getWidth());
+            }
+            if (rowCount() != before) {
+                requestLayout();
+            }
+        }
         invalidate();
+    }
+
+    private int rowCount() {
+        return rows == null ? ROWS : Math.max(ROWS, rows.getLineCount());
+    }
+
+    private StaticLayout broken(int width) {
+        return StaticLayout.Builder.obtain(sub, 0, sub.length(), small, width).setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false)
+                .setMaxLines(4).setEllipsize(TextUtils.TruncateAt.END).build();
     }
 
     private float dp(float v) {
@@ -63,89 +90,100 @@ final class MeterView extends View {
         return p.descent() - p.ascent();
     }
 
+    /** The room at the right that keeps a reading apart from its neighbour. */
+    private float gap() {
+        return dp(12);
+    }
+
     @Override
     protected void onMeasure(int widthSpec, int heightSpec) {
-        float h = dp(14) * 2 + line(13) + line(34) + line(13);
-        setMeasuredDimension(resolveSize(getSuggestedMinimumWidth(), widthSpec), (int) Math.ceil(h));
+        int w = resolveSize(getSuggestedMinimumWidth(), widthSpec);
+        int inner = Math.max(1, (int) (w - gap()));
+        if (rows == null || rows.getWidth() != inner) {
+            rows = broken(inner);
+        }
+        p.setTypeface(Look.REGULAR);
+        float h = line(TITLE_SP) + line(BIG_SP) + rowCount() * (small.descent() - small.ascent());
+        setMeasuredDimension(w, (int) Math.ceil(h + dp(4)));
     }
 
     @Override
     protected void onDraw(Canvas cv) {
-        float w = getWidth();
-        float h = getHeight();
-        float pad = dp(14);
+        float w = getWidth() - gap();
+        p.setTypeface(Look.REGULAR);
+        p.setTextSize(sp(TITLE_SP));
+        p.setColor(Ui.DIM);
+        float y = -p.ascent();
+        float tw = p.measureText(title);
+        if (tw > w) {
+            p.setTextSize(sp(TITLE_SP) * w / tw);
+        }
+        cv.drawText(title, 0, y, p);
+        p.setTextSize(sp(TITLE_SP));
+        float top = y + p.descent();
 
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(CARD);
-        r.set(0, 0, w, h);
-        cv.drawRoundRect(r, dp(14), dp(14), p);
+        // the value, made smaller when it does not fit beside its picture
+        float picture = frac >= 0f ? dp(34) : dp(26);
+        p.setTypeface(Look.LIGHT);
+        p.setTextSize(sp(BIG_SP));
+        p.setColor(Ui.FG);
+        float base = top - p.ascent();
+        float bottom = base + p.descent();
+        float room = w - picture - dp(8);
+        float bw = p.measureText(big);
+        if (bw > room) {
+            p.setTextSize(sp(BIG_SP) * Math.max(0.5f, room / bw));
+        }
+        cv.drawText(big, 0, base, p);
 
-        p.setFakeBoldText(false);
-        p.setTextSize(sp(13));
-        p.setColor(TITLE);
-        float y1 = pad - p.ascent();
-        cv.drawText(title, pad, y1, p);
-        float d13 = p.descent();
-        float a13 = p.ascent();
-
-        p.setTextSize(sp(34));
-        p.setFakeBoldText(true);
-        p.setColor(BIG);
-        float y2 = y1 + d13 - p.ascent();
-        cv.drawText(big, pad, y2, p);
-        float d34 = p.descent();
-        p.setFakeBoldText(false);
-
-        p.setTextSize(sp(13));
-        p.setColor(TITLE);
-        float y3 = y2 + d34 - a13;
-        cv.drawText(sub, pad, y3, p);
-
+        float right = w;
         if (frac >= 0f) {
-            drawBattery(cv, w, h, pad);
+            drawBattery(cv, right - picture, right, base);
         } else {
-            drawBars(cv, w, h, pad);
+            drawBars(cv, right - picture, base);
+        }
+        if (rows != null) {
+            cv.save();
+            cv.translate(0, bottom);
+            rows.draw(cv);
+            cv.restore();
         }
     }
 
-    private void drawBars(Canvas cv, float w, float h, float pad) {
-        float barW = dp(11);
-        float gap = dp(5);
-        float area = Math.min(h - 2 * pad, dp(46));
-        float bottom = h / 2f + area / 2f;
-        float right = w - pad;
+    private void drawBars(Canvas cv, float left, float base) {
+        float barW = dp(5);
+        float gap = dp(2);
+        float high = dp(20);
         p.setStyle(Paint.Style.FILL);
         for (int i = 0; i < 4; i++) {
-            float left = right - (4 - i) * barW - (3 - i) * gap;
-            float top = bottom - area * (i + 1) / 4f;
-            p.setColor(i < level ? color : OFF);
-            r.set(left, top, left + barW, bottom);
-            cv.drawRoundRect(r, dp(2), dp(2), p);
+            float x = left + i * (barW + gap);
+            p.setColor(i < level ? color : Look.UNLIT);
+            r.set(x, base - high * (i + 1) / 4f, x + barW, base);
+            cv.drawRoundRect(r, dp(1), dp(1), p);
         }
     }
 
-    private void drawBattery(Canvas cv, float w, float h, float pad) {
-        float bw = dp(110);
-        float bh = dp(28);
-        float right = w - pad - dp(5);
-        float left = right - bw;
-        float top = h / 2f - bh / 2f;
+    private void drawBattery(Canvas cv, float left, float right, float base) {
+        float high = dp(15);
+        float top = base - dp(17);
+        float line = dp(1.4f);
+        right -= dp(4);
         p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(dp(2));
-        p.setColor(OFF);
-        r.set(left, top, right, top + bh);
-        cv.drawRoundRect(r, dp(5), dp(5), p);
+        p.setStrokeWidth(line);
+        p.setColor(Look.EDGE);
+        r.set(left + line / 2f, top + line / 2f, right - line / 2f, top + high - line / 2f);
+        cv.drawRoundRect(r, dp(3.5f), dp(3.5f), p);
 
         p.setStyle(Paint.Style.FILL);
-        float inset = dp(4);
-        float fillW = (bw - 2 * inset) * Math.max(0f, Math.min(1f, frac));
+        float inset = line + dp(1.6f);
+        float fillW = (right - left - 2 * inset) * Math.max(0f, Math.min(1f, frac));
         if (fillW > 0f) {
             p.setColor(color);
-            r.set(left + inset, top + inset, left + inset + fillW, top + bh - inset);
-            cv.drawRoundRect(r, dp(2), dp(2), p);
+            r.set(left + inset, top + inset, left + inset + fillW, top + high - inset);
+            cv.drawRoundRect(r, dp(1.5f), dp(1.5f), p);
         }
-        p.setColor(OFF);
-        r.set(right + dp(1), top + bh * 0.3f, right + dp(4), top + bh * 0.7f);
+        p.setColor(Look.EDGE);
+        r.set(right + dp(1), top + high * 0.32f, right + dp(3), top + high * 0.68f);
         cv.drawRoundRect(r, dp(1), dp(1), p);
     }
 }

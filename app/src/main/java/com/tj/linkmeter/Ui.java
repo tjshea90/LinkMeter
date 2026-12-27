@@ -6,9 +6,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.InsetDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -24,28 +22,35 @@ import android.widget.Toast;
 
 /**
  * The app's small design system, so every screen is built from the same few pieces and looks like one app: the colours, the
- * text sizes, cards, three kinds of button (the main action, an ordinary one, a dangerous one), a switch with its explanation, a
- * row of choices, a status chip and the result strip. Everything is drawn with Android's own shapes; there is no library and no
+ * text sizes, groups ("cards"), three kinds of button (the main action, an ordinary one, a dangerous one), a switch with its explanation, a
+ * row of choices, a status chip and the result strip. Everything is drawn with Android's own shapes ({@link Look}); there is no library and no
  * picture file. Dark on purpose: the tablet is often used in the evening, and the remote screen's picture stands out on it.
+ *
+ * <p>The look is "Instrument" (round 73): black, white type, fine lines instead of boxes. Colour only says something: jade is live, amber waits or wants
+ * something, red went wrong.
  */
 final class Ui {
-    // ---- colours. Text on a card or on the background has a contrast of 6:1 or better (DIM on CARD is the lowest).
-    static final int BG = 0xFF101216;
-    static final int FG = 0xFFF2F4F7;
-    static final int DIM = 0xFF9AA0A9;
-    static final int CARD = 0xFF1B1E24;
-    /** A step lighter than a card: ordinary buttons, the result strip. */
-    static final int CARD_HI = 0xFF2A2F38;
+    // ---- colours. Text on the background or on a card has a contrast of 6:1 or better (DIM on CARD_HI is the lowest).
+    static final int BG = 0xFF0A0B0C;
+    static final int FG = 0xFFF3F4F2;
+    static final int DIM = 0xFF9FA2A1;
+    /** A step lighter than the background: bars, panels, the app drawer. */
+    static final int CARD = 0xFF101214;
+    /** A step lighter than a card: fields to type in, keys, the result strip. */
+    static final int CARD_HI = 0xFF1C1F21;
     /** Thin lines between things. */
-    static final int LINE = 0xFF333A44;
-    static final int GREEN = 0xFF3DDC84;
-    static final int AMBER = 0xFFFFB300;
-    static final int RED = 0xFFFF5252;
-    static final int GREY = 0xFF8A8F98;
-    static final int ACCENT = 0xFF4C8DFF;
-    /** Text on an ACCENT surface (white on that blue is too faint: 3.2:1; this is 6.4:1). */
-    static final int ON_ACCENT = 0xFF06142B;
-    private static final int DISABLED = 0x61F2F4F7;
+    static final int LINE = 0xFF2B2F31;
+    static final int GREEN = 0xFF7FE0B5;
+    static final int AMBER = 0xFFF0C36A;
+    static final int RED = 0xFFFF7D6E;
+    static final int GREY = 0xFF8B8F8E;
+    /** What is chosen, new or to be pressed: plain white. */
+    static final int ACCENT = 0xFFF3F4F2;
+    /** Text on an ACCENT surface. */
+    static final int ON_ACCENT = 0xFF0B0C0D;
+    /** The light a press puts on something dark ({@link PressFeedback}), and a chosen line of a list. */
+    static final int PRESS = 0x40F3F4F2;
+    private static final int DISABLED = 0x61F3F4F2;
 
     private Ui() {}
 
@@ -74,7 +79,7 @@ final class Ui {
         t.setText(s);
         t.setTextSize(sp);
         t.setTextColor(color);
-        t.setTypeface(null, bold ? Typeface.BOLD : Typeface.NORMAL);
+        t.setTypeface(bold ? Look.MEDIUM : Look.REGULAR);
         return t;
     }
 
@@ -82,12 +87,20 @@ final class Ui {
 
     /** The name of a screen, at its top. */
     static TextView title(Context c, String s) {
-        return text(c, s, 22, FG, true);
+        return text(c, s, 20, FG, true);
     }
 
-    /** The heading of a card. */
+    /** The heading of a card: small spaced capitals (the text itself stays as it is written). */
     static TextView heading(Context c, String s) {
-        return text(c, s, 16, FG, true);
+        TextView t = text(c, s, 12, DIM, true);
+        t.setAllCaps(true);
+        t.setLetterSpacing(0.08f);
+        return t;
+    }
+
+    /** A heading that is a sentence about how things are now: larger, as it is written. */
+    static TextView headline(Context c, String s) {
+        return text(c, s, 19, FG, false);
     }
 
     /** An explanation under a heading or a switch. */
@@ -119,30 +132,16 @@ final class Ui {
         return g;
     }
 
-    /**
-     * A button's background: a rounded shape with a little room around it so neighbours do not touch. The look of a press is
-     * {@link PressFeedback}'s (an instant tint); a ripple showed nothing where the animations are off.
-     */
-    private static Drawable buttonShape(Context c, int fill, int stroke) {
-        float rad = dp(c, 10);
-        GradientDrawable shape = round(fill, rad);
-        if (stroke != 0) {
-            shape.setStroke(Math.max(1, dp(c, 1)), stroke);
-        }
-        int in = dp(c, 3);
-        return new InsetDrawable(shape, in, in, in, in);
-    }
-
     private static Button styled(Context c, String label, View.OnClickListener l, int fill, int stroke, int textColor) {
         Button b = new Button(c);
         b.setText(label);
         b.setAllCaps(false);
         b.setOnClickListener(l);
-        b.setBackground(buttonShape(c, fill, stroke));
+        b.setBackground(Look.pill(c, fill, stroke));
         b.setStateListAnimator(null); // flat: no shadow that jumps when pressed
-        b.setTextColor(new ColorStateList(new int[][] {{-android.R.attr.state_enabled}, {}}, new int[] {DISABLED, textColor}));
+        b.setTextColor(Look.orOff(textColor, DISABLED));
         b.setTextSize(14);
-        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        b.setTypeface(Look.MEDIUM);
         b.setMinHeight(dp(c, 48));
         b.setMinimumHeight(dp(c, 48));
         b.setMinWidth(0);
@@ -153,22 +152,22 @@ final class Ui {
 
     /** An ordinary button. */
     static Button button(Context c, String label, View.OnClickListener l) {
-        return styled(c, label, l, CARD_HI, 0, FG);
+        return styled(c, label, l, 0, Look.EDGE, FG);
     }
 
     /** The one main thing to do on a card or a screen. */
     static Button primary(Context c, String label, View.OnClickListener l) {
-        return styled(c, label, l, ACCENT, 0, ON_ACCENT);
+        return styled(c, label, l, ACCENT, ACCENT, ON_ACCENT);
     }
 
     /** Something that cannot simply be taken back (power off, forget, erase): red letters, and the caller asks before doing it. */
     static Button danger(Context c, String label, View.OnClickListener l) {
-        return styled(c, label, l, CARD_HI, 0, 0xFFFF8A80);
+        return styled(c, label, l, 0, Look.EDGE, RED);
     }
 
     /** A quiet button: an outline only. For things that are there but rarely needed. */
     static Button quiet(Context c, String label, View.OnClickListener l) {
-        return styled(c, label, l, 0x00000000, LINE, FG);
+        return styled(c, label, l, 0, LINE, FG);
     }
 
     // ------------------------------------------------------------------------------------------------ layout
@@ -176,7 +175,7 @@ final class Ui {
     static LinearLayout column(Context c) {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setPadding(dp(c, 14), dp(c, 14), dp(c, 14), dp(c, 20));
+        l.setPadding(dp(c, 22), dp(c, 14), dp(c, 22), dp(c, 20));
         return l;
     }
 
@@ -210,12 +209,12 @@ final class Ui {
         return r;
     }
 
-    /** A card: one subject, with its heading, its state and its buttons together. Add it to a column with {@link #lp}(c, 12). */
+    /** A card: one subject, with its heading, its state and its buttons together, under a fine line. Add it to a column with {@link #lp}(c, 12). */
     static LinearLayout card(Context c) {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(round(CARD, dp(c, 14)));
-        l.setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 12));
+        l.setBackground(Look.hairline(c));
+        l.setPadding(0, dp(c, 14), 0, dp(c, 8));
         return l;
     }
 
@@ -242,18 +241,18 @@ final class Ui {
 
     // ------------------------------------------------------------------------------------------------ small pieces
 
-    /** A small coloured label that says what state something is in ("Hotspot", "Bluetooth", "Off"). */
+    /** A small label with a coloured dot that says what state something is in ("Hotspot", "Bluetooth", "Off"). */
     static TextView chip(Context c, String s, int color) {
-        TextView t = text(c, s, 12, color, true);
-        t.setPadding(dp(c, 9), dp(c, 3), dp(c, 9), dp(c, 3));
+        TextView t = text(c, s, 13, color, false);
+        t.setPadding(dp(c, 15), dp(c, 3), 0, dp(c, 3));
         paintChip(t, s, color);
         return t;
     }
 
     static void paintChip(TextView chip, String s, int color) {
         chip.setText(s);
-        chip.setTextColor(color);
-        chip.setBackground(round((color & 0x00FFFFFF) | 0x2E000000, dp(chip.getContext(), 20)));
+        chip.setTextColor(color == GREY || color == DIM ? DIM : FG);
+        chip.setBackground(Look.dot(chip.getContext(), color));
     }
 
     /** A line with a name on the left and its state on the right, inside a card: "Hotspot ........ on". */
@@ -298,8 +297,7 @@ final class Ui {
             view.addView(texts, tp);
             sw = new Switch(c);
             sw.setChecked(on);
-            sw.setThumbTintList(new ColorStateList(new int[][] {{android.R.attr.state_checked}, {}}, new int[] {ACCENT, 0xFFB8BEC8}));
-            sw.setTrackTintList(new ColorStateList(new int[][] {{android.R.attr.state_checked}, {}}, new int[] {0x804C8DFF, 0xFF4A515C}));
+            Look.dress(sw);
             sw.setOnCheckedChangeListener(l);
             view.addView(sw);
             // the whole line is the switch: a bigger thing to hit than the little knob
@@ -344,9 +342,8 @@ final class Ui {
             for (int i = 0; i < buttons.length; i++) {
                 Context c = buttons[i].getContext();
                 boolean on = i == idx;
-                buttons[i].setBackground(buttonShape(c, on ? ACCENT : CARD_HI, 0));
-                buttons[i].setTextColor(on ? ColorStateList.valueOf(ON_ACCENT)
-                        : new ColorStateList(new int[][] {{-android.R.attr.state_enabled}, {}}, new int[] {DISABLED, FG}));
+                buttons[i].setBackground(Look.underline(c, on));
+                buttons[i].setTextColor(on ? ColorStateList.valueOf(FG) : Look.orOff(DIM, DISABLED));
             }
         }
 
@@ -380,7 +377,7 @@ final class Ui {
             view.setOrientation(LinearLayout.HORIZONTAL);
             view.setGravity(Gravity.CENTER_VERTICAL);
             view.setBackgroundColor(CARD_HI);
-            view.setPadding(dp(c, 14), dp(c, 8), dp(c, 10), dp(c, 8));
+            view.setPadding(dp(c, 22), dp(c, 8), dp(c, 16), dp(c, 8));
             label = text(c, "", 13, FG, false);
             label.setMaxLines(3);
             label.setEllipsize(TextUtils.TruncateAt.END);
