@@ -176,9 +176,9 @@ final class Actions {
                 return "The radio was switched off for a few seconds and on again.";
             }
             case "warp_on":
-                return Warp.set(app, true);
+                return Warp.set(app, true, viaBluetooth);
             case "warp_off":
-                return Warp.set(app, false);
+                return Warp.set(app, false, viaBluetooth);
             case "wifi_on":
                 return wifi(app, true);
             case "wifi_off":

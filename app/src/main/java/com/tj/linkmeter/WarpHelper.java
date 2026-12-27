@@ -37,12 +37,17 @@ final class WarpHelper {
     /** The quick settings need a moment to open and to reach the tile's app. */
     private static final long OPEN_MS = 1_200L;
 
-    /** What is up now, as "WarpRules' state" plus the network it is on (0: none). */
+    /** What is up now, as "WarpRules' state" plus the network it is on (0: none), and whether it shuts the tablet out ({@link WarpRules#shutsOut}). */
     private static final class Now {
         String state = WarpRules.OFF;
         int owner = -1;
         long network;
+        boolean shut;
     }
+
+    /** The VPN network whose owner was read last, and that owner: it is asked for once per VPN, not at every look. */
+    private static long ownedNetwork;
+    private static int ownedBy = -1;
 
     static String run(String[] a) throws Exception {
         Context ctx = ShellMain.shellContext();
@@ -56,7 +61,7 @@ final class WarpHelper {
         asks.setAccessible(true);
         asks.set(cm, ctx);
         if (a[0].equals("vpn-owner")) {
-            Now n = look(cm, -1);
+            Now n = look(ctx, cm, -1);
             return "OK " + n.owner + " " + n.network;
         }
         boolean on = a.length > 1 && a[1].equals("on");
@@ -66,21 +71,64 @@ final class WarpHelper {
         return press(ctx, cm, on, a.length > 2 ? a[2] : WarpRules.PACKAGE);
     }
 
-    private static Now look(ConnectivityManager cm, int warp) {
+    private static Now look(Context ctx, ConnectivityManager cm, int warp) throws IOException, InterruptedException {
         Now n = new Now();
         for (Network net : cm.getAllNetworks()) {
             NetworkCapabilities nc = cm.getNetworkCapabilities(net);
             if (nc == null || !nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
                 continue;
             }
-            n.owner = nc.getOwnerUid();
+            LinkProperties lp = cm.getLinkProperties(net);
             n.network = net.getNetworkHandle();
-            n.state = WarpRules.state(true, n.owner, warp, -2, WarpRules.takesTraffic(prefixes(cm.getLinkProperties(net))));
-            if (n.owner == warp) {
-                break; // (a phone can have a second VPN in a work profile: ours is the one that counts)
-            }
+            n.owner = owner(ctx, n.network, warp < 0 ? 0 : warp / 100_000);
+            n.state = WarpRules.state(true, n.owner, warp, -2, WarpRules.takesTraffic(prefixes(lp)));
+            n.shut = lp != null && !bypassable(nc) && WarpRules.shutsOut(types(lp));
+            break; // (one VPN per user; the shell sees its own user's)
         }
         return n;
+    }
+
+    /**
+     * Whose VPN this network is, as Android's own list of VPN apps has it (only the app named there can have one up); -1 when that cannot be read.
+     * (NetworkCapabilities has an owner too, but Android blanks it out for everybody else, the shell included: seen on Android 17.)
+     */
+    private static int owner(Context ctx, long network, int user) throws IOException, InterruptedException {
+        if (network == ownedNetwork && ownedBy >= 0) {
+            return ownedBy;
+        }
+        String pkg = WarpRules.vpnPackage(exec("dumpsys", "vpn_management"), user);
+        int uid = -1;
+        if (!pkg.isEmpty()) {
+            try {
+                uid = ctx.getPackageManager().getPackageUid(pkg, 0);
+            } catch (PackageManager.NameNotFoundException e) {
+                uid = android.os.Process.SYSTEM_UID; // a VPN of Android's own ("[Legacy VPN]"): not the 1.1.1.1 app's in any case
+            }
+        }
+        ownedNetwork = network;
+        ownedBy = uid;
+        return uid;
+    }
+
+    /** May the phone's apps go round this VPN by themselves? (VpnTransportInfo.isBypassable, which Android does not offer to apps.) */
+    private static boolean bypassable(NetworkCapabilities nc) {
+        try {
+            Object info = nc.getTransportInfo();
+            return info != null && Boolean.TRUE.equals(info.getClass().getMethod("isBypassable").invoke(info));
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** The VPN's routes for {@link WarpRules#shutsOut}: one letter each. */
+    private static String types(LinkProperties lp) {
+        StringBuilder sb = new StringBuilder();
+        for (RouteInfo r : lp.getRoutes()) {
+            boolean v4 = r.getDestination() != null && r.getDestination().getAddress() instanceof java.net.Inet4Address;
+            int type = android.os.Build.VERSION.SDK_INT >= 33 ? r.getType() : RouteInfo.RTN_UNICAST;
+            sb.append(type == RouteInfo.RTN_THROW ? 'x' : r.getDestination() == null || r.getDestination().getPrefixLength() != 0 ? '-' : v4 ? '4' : '6');
+        }
+        return sb.toString();
     }
 
     /** The sizes of the blocks a VPN takes; empty when Android does not say. Also used by the app ({@link Warp}). */
@@ -107,7 +155,8 @@ final class WarpHelper {
         } catch (PackageManager.NameNotFoundException e) {
             return "ERR the 1.1.1.1 app is not installed on the phone";
         }
-        Now now = look(cm, uid);
+        Now now = look(ctx, cm, uid);
+        final long before = now.network;
         if (Boolean.TRUE.equals(WarpRules.reached(on, now.state))) {
             return done(now); // a press would switch it the wrong way
         }
@@ -141,7 +190,11 @@ final class WarpHelper {
             long end = SystemClock.elapsedRealtime() + (on ? ON_MS : OFF_MS);
             do {
                 Thread.sleep(200);
-                now = look(cm, uid);
+                now = look(ctx, cm, uid);
+                if (on && now.owner < 0 && now.network != 0 && now.network != before) {
+                    now.owner = uid; // Android did not name the owner: a VPN that came up right after this press is the one that was pressed for
+                    now.state = WarpRules.ON;
+                }
             } while (!Boolean.TRUE.equals(WarpRules.reached(on, now.state)) && SystemClock.elapsedRealtime() < end);
         } finally {
             if (!active) {
@@ -158,7 +211,7 @@ final class WarpHelper {
     }
 
     private static String done(Now n) {
-        return "OK " + n.state + " " + n.owner + " " + n.network;
+        return "OK " + n.state + " " + n.owner + " " + n.network + (n.shut ? " " + WarpRules.SHUT : "");
     }
 
     private static String tilesNow() throws IOException, InterruptedException {
@@ -173,6 +226,9 @@ final class WarpHelper {
             String l;
             while ((l = r.readLine()) != null && sb.length() < 20_000) {
                 sb.append(l).append('\n');
+            }
+            if (l != null) {
+                p.destroy(); // more than anybody wants to know: not waited for
             }
         }
         if (!p.waitFor(5, TimeUnit.SECONDS)) {

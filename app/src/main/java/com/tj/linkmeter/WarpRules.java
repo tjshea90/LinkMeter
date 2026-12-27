@@ -56,6 +56,40 @@ final class WarpRules {
         return false;
     }
 
+    /** The helper's word for a VPN that {@link #shutsOut shuts the tablet out}, at the end of its answer. */
+    static final String SHUT = "shut";
+
+    /**
+     * Whose VPN place it is, from Android's own list ("dumpsys vpn_management": "VPNs:", then "0: com.example.vpn" per user). That app is the only
+     * one that can have a VPN up. "" when the list does not say.
+     */
+    static String vpnPackage(String dump, int user) {
+        if (dump == null) {
+            return "";
+        }
+        boolean list = false;
+        for (String line : dump.split("\n")) {
+            String t = line.trim();
+            if (t.equals("VPNs:")) {
+                list = true;
+            } else if (list && t.startsWith(user + ": ")) {
+                String pkg = t.substring((user + ": ").length()).trim();
+                return pkg.equals("null") ? "" : pkg;
+            }
+        }
+        return "";
+    }
+
+    /**
+     * Would a VPN with these routes cut the tablet off? When a VPN takes everything and no app may go round it, Android lets the phone's apps hear
+     * nothing but the VPN, so LinkMeter no longer hears the hotspot either (ConnectivityService.getVpnIsolationInterface). Everything means: a
+     * route for all of IPv4 and one for all of IPv6 (also "nowhere"), and none that is left out. One letter per route: '4', '6', 'x' (left
+     * out), '-' (any other).
+     */
+    static boolean shutsOut(String routes) {
+        return routes.indexOf('4') >= 0 && routes.indexOf('6') >= 0 && routes.indexOf('x') < 0;
+    }
+
     /** Is what was asked for true now? null: not known. (Asked "on", the 1.1.1.1 mode counts as connected; {@link #said} tells the difference.) */
     static Boolean reached(boolean on, String state) {
         if (NOT_KNOWN.equals(state) || state.isEmpty()) {
@@ -63,6 +97,12 @@ final class WarpRules {
         }
         boolean connected = ON.equals(state) || DNS.equals(state);
         return connected == on;
+    }
+
+    /** Why "on" was taken back ({@link #shutsOut}). */
+    static String takenBack(boolean off) {
+        return "WARP came on, but it takes the phone's local network too, and that shuts the tablet out." + (off ? " So it was switched off again."
+                : " It could not be switched off again: do that in the 1.1.1.1 app on the phone.");
     }
 
     /** The helper pressed the tile and the VPN did not follow. */
@@ -120,6 +160,9 @@ final class WarpRules {
         String line = helperLine == null ? "" : helperLine.trim();
         if (SwitchWords.ok(line)) {
             String rest = SwitchWords.afterWord(line);
+            if (on && rest.endsWith(" " + SHUT)) { // (asked over Bluetooth; over the hotspot Warp takes it back)
+                return new SwitchWords.Said(true, "WARP is on, but it takes the phone's local network too: while it is on, the tablet reaches the phone only over Bluetooth.");
+            }
             if (on && rest.startsWith(DNS)) {
                 return new SwitchWords.Said(true, "The 1.1.1.1 app is connected, but only for DNS. For WARP choose \"1.1.1.1 with WARP\" in that app on the phone.");
             }
