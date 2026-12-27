@@ -37,18 +37,30 @@ final class FollowUp {
         final Boolean location;
         /** What the phone says it did the last time it went to sleep ("dres"), "" when it says nothing. */
         final String note;
+        /** The WARP switch (WarpRules' states; "" when the phone says nothing about it), what its last press came to, and whether one is on its way. */
+        final String warp;
+        final String warpSaid;
+        final boolean warpBusy;
 
         Seen(Boolean hotspot, Boolean screen, Boolean wifi, Boolean airplane) {
             this(hotspot, screen, wifi, airplane, null, "");
         }
 
         Seen(Boolean hotspot, Boolean screen, Boolean wifi, Boolean airplane, Boolean location, String note) {
+            this(hotspot, screen, wifi, airplane, location, note, "", "", false);
+        }
+
+        Seen(Boolean hotspot, Boolean screen, Boolean wifi, Boolean airplane, Boolean location, String note, String warp, String warpSaid,
+                boolean warpBusy) {
             this.hotspot = hotspot;
             this.screen = screen;
             this.wifi = wifi;
             this.airplane = airplane;
             this.location = location;
             this.note = note == null ? "" : note;
+            this.warp = warp;
+            this.warpSaid = warpSaid;
+            this.warpBusy = warpBusy;
         }
     }
 
@@ -109,6 +121,8 @@ final class FollowUp {
             case "wifi_on":
             case "wifi_off":
             case "airplane_on":
+            case "warp_on":
+            case "warp_off":
             case "poweroff":
             case "reboot":
                 return new FollowUp(action, GIVE_UP_MS, GONE_AFTER);
@@ -164,6 +178,17 @@ final class FollowUp {
                     return new Outcome(true, "Airplane mode is on.");
                 }
                 return gone ? silence() : null;
+            case "warp_on":
+            case "warp_off":
+                // the phone's own words once it is done, good or bad; the state alone settles it if those are lost
+                if (seen == null || seen.warpBusy) {
+                    return null;
+                }
+                Boolean there = WarpRules.reached(action.equals("warp_on"), seen.warp);
+                if (!seen.warpSaid.isEmpty()) {
+                    return new Outcome(!Boolean.FALSE.equals(there), seen.warpSaid);
+                }
+                return Boolean.TRUE.equals(there) ? new Outcome(true, action.equals("warp_on") ? "WARP is on." : "WARP is off.") : null;
             default: // poweroff, reboot: there is no status that could confirm them
                 return gone ? silence() : null;
         }
@@ -172,7 +197,7 @@ final class FollowUp {
     /** Does a phone that no longer answers fit what was asked? (Not for "on" requests: there silence is just silence.) */
     private boolean silenceFits() {
         return !action.equals("hotspot_on") && !action.equals("boot_hotspot_on") && !action.equals("hotspot_restart")
-                && !action.equals("wifi_on");
+                && !action.equals("wifi_on") && !action.startsWith("warp_");
     }
 
     /** The phone stopped answering after an action that takes it out of reach: said as what it is, not as "done". */
@@ -236,6 +261,9 @@ final class FollowUp {
             case "wifi_on":
             case "wifi_off":
                 return notYet("its status says its Wi-Fi is " + onOff(last.wifi));
+            case "warp_on":
+            case "warp_off":
+                return notYet("its VPN is " + (WarpRules.shownOn(last.warp) ? "on" : "off"));
             case "airplane_on":
                 return notYet("it still answers, and its status says airplane mode is " + onOff(last.airplane));
             default:

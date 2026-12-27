@@ -235,7 +235,7 @@ echo "== Is the Bluetooth link ready? (LinkState: the tablet says 'Ready' only w
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/BtAddr.java app/src/main/java/com/tj/linkmeter/LinkState.java tools/test/LinkStateTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.LinkStateTest || fail=1
 echo "== What became of a switch the phone only answered with 'Sent' (FollowUp: 'is on' / 'is off' only for what the phone's status reported; a phone that stops answering is said to have stopped answering; otherwise 'not confirmed yet')"
-javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/FollowUp.java tools/test/FollowUpTest.java || fail=1
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/FollowUp.java app/src/main/java/com/tj/linkmeter/WarpRules.java app/src/main/java/com/tj/linkmeter/SwitchWords.java tools/test/FollowUpTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.FollowUpTest || fail=1
 echo "== How often Home asks the phone (PollPace: over Bluetooth every 15 s in the first minute after a press, then once a minute, and not at all after five minutes; misses lengthen the wait; over the hotspot it never stops, and time spent on the hotspot is not counted against Bluetooth)"
 javac -proc:none -cp "$out" -d "$out" app/src/main/java/com/tj/linkmeter/PollPace.java tools/test/PollPaceTest.java || fail=1
@@ -378,11 +378,14 @@ echo "== The headset mic rests with the tablet's screen (HeadsetMicRules, round 
 javac -proc:none -encoding UTF-8 -d "$out" $FM/HeadsetMicRules.java tools/test/HeadsetMicRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.HeadsetMicRulesTest || fail=1
 echo "== The phone's hotspot coming back is seen at once (WifiBackRules, round 55: only a Wi-Fi network that joined after the listening began is news; Home takes one look over the hotspot only, never Bluetooth, and a stopped Home stays stopped when the phone is not there; the listeners end only a wait after failures; Home's chain simulated through Standby, a missing link, another network and a day of hotspot restarts)"
-javac -proc:none -encoding UTF-8 -d "$out" $FM/WifiBackRules.java $FM/PollPace.java $FM/FollowUp.java tools/test/WifiBackRulesTest.java || fail=1
+javac -proc:none -encoding UTF-8 -d "$out" $FM/WifiBackRules.java $FM/PollPace.java $FM/FollowUp.java $FM/WarpRules.java $FM/SwitchWords.java tools/test/WifiBackRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.WifiBackRulesTest || fail=1
 echo "== Hotspot on, the tablet's half (JoinRules, round 72: from the press on somebody looks for the hotspot all the time, and it ends at the join, a refusal, a dark screen or two minutes; never more looks than Android 10 grants an app; whole presses simulated against Android's own waits)"
 javac -proc:none -encoding UTF-8 -d "$out" $FM/JoinRules.java tools/test/JoinRulesTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.JoinRulesTest || fail=1
+echo "== The WARP switch for the phone's 1.1.1.1 app (WarpRules, round 72: on only when the VPN that is up is 1.1.1.1's and carries the traffic, another VPN is never called WARP, a press that came to nothing is a failure with its reason, only a plain component name reaches the shell; its follow-up)"
+javac -proc:none -encoding UTF-8 -d "$out" $FM/WarpRules.java $FM/SwitchWords.java $FM/FollowUp.java tools/test/WarpRulesTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.WarpRulesTest || fail=1
 echo "== LinkMeter's own power report (PowerReport)"
 javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/PowerReport.java tools/test/PowerReportTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.PowerReportTest || fail=1

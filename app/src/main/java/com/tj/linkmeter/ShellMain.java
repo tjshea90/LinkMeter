@@ -46,6 +46,8 @@ import java.util.function.IntPredicate;
  *   bt-disconnect ADDR   the same the other way round
  *   bt-battery ADDR      "OK 78": the battery level a connected Bluetooth device reported (the hidden BluetoothDevice.getBatteryLevel(), else
  *                        the device's battery line in the Bluetooth service's own dump); "OK -1" when nothing says (docs/FLOATING_PHONE.md)
+ *   warp on|off          press the 1.1.1.1 app's own quick settings tile and say what the phone's VPN is afterwards (WarpHelper, docs/WARP.md)
+ *   vpn-owner            "OK UID NETWORK": whose VPN is up (-1 0: none)
  *   hotspot-start        switch the Wi-Fi hotspot on (the system's tethering service, as the shell user), and say whether it
  *                        really came on
  *   hotspot-stop         switch it off, and say whether it really went off
@@ -84,6 +86,9 @@ public final class ShellMain {
         }
         if (a[0].equals("inject")) {
             return inject();
+        }
+        if (a[0].equals("warp") || a[0].equals("vpn-owner")) {
+            return WarpHelper.run(a);
         }
         if (a[0].equals("stream")) {
             ScreenEncoder.run(a); // writes the video to standard output and ends the process itself

@@ -16,7 +16,7 @@ import static com.tj.linkmeter.WifiFollowPreviewTest.mustNotShow;
 import static com.tj.linkmeter.WifiFollowPreviewTest.mustShow;
 import static com.tj.linkmeter.WifiFollowPreviewTest.noNetworks;
 import static com.tj.linkmeter.WifiFollowPreviewTest.nothingWasOpened;
-import static com.tj.linkmeter.WifiFollowPreviewTest.panelWasOpened;
+import static com.tj.linkmeter.WifiFollowPreviewTest.settingsWereOpened;
 import static com.tj.linkmeter.WifiFollowPreviewTest.textContaining;
 import static com.tj.linkmeter.WifiFollowPreviewTest.wifiIs;
 import static com.tj.linkmeter.WifiFollowPreviewTest.wifiIsOn;
@@ -261,9 +261,7 @@ public class DeepSleepPreviewTest {
         settle();
         check(p.asked("/act?name=hotspot_on"), "the plain Hotspot on is sent (the phone ends airplane mode itself)");
         mustShow(a, "Sent. Looking at the phone's status");
-        // the tablet's Wi-Fi switch opens at the Sent already (Android refuses the app), not after the confirmation: the report of
-        // 2026-11-12 was that it never showed, because the confirmation could only come over the Bluetooth the phone disturbs
-        check(panelWasOpened(a), "the tablet's Wi-Fi switch opened at the phone's Sent");
+        check(settingsWereOpened(a), "Android's Wi-Fi settings opened (at the press since round 72: WifiFollowPreviewTest)");
         for (int i = 0; i < 14; i++) { // 14 x 3.1 s = 43 s: past the usual 40
             later(3100);
         }
@@ -272,16 +270,15 @@ public class DeepSleepPreviewTest {
         p.status = status(true, false, false, Boolean.FALSE, true);
         later(3100);
         mustShow(a, "The hotspot is on.");
-        check(nothingWasOpened(a), "and the switch is not opened a second time");
+        check(nothingWasOpened(a), "and they are not opened a second time");
         shot(a, "state-home-woken");
     }
 
-    /** Not in airplane mode: the usual forty seconds. */
+    /** Not in airplane mode (over Bluetooth the phone then answers only once it has done it, so this is the hotspot route): the usual forty seconds. */
     @Test
     public void hotspotOnWithoutAirplaneModeGivesUpAfterTheUsualForty() throws Exception {
         TabletWifi.refusedForTest = true;
         Pretend p = new Pretend();
-        p.via = "bt";
         p.status = status(false, true, false, Boolean.TRUE, true);
         p.actReply = LATER;
         p.install();
@@ -290,7 +287,7 @@ public class DeepSleepPreviewTest {
         wifiIs(false);
         MainActivity a = tablet();
         settle();
-        press(a, "Turn the hotspot on");
+        press(a, "Hotspot on");
         settle();
         for (int i = 0; i < 14; i++) {
             later(3100);

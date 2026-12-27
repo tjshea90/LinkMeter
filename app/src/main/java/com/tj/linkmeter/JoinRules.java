@@ -151,7 +151,7 @@ final class JoinRules {
     static String endWords(End e) {
         switch (e) {
             case TIME:
-                return "The tablet has not found the phone's hotspot in two minutes and stopped looking. Press Wi-Fi settings to look again.";
+                return "The tablet has not found the phone's hotspot in two minutes and stopped looking.";
             case WIFI_STILL_OFF:
                 return "The tablet's Wi-Fi is still off, so it cannot join the phone's hotspot.";
             case STOPPED:

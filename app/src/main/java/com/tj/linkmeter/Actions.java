@@ -53,6 +53,8 @@ final class Actions {
     static void prepareDelayed(String name) {
         if (name.equals("radio_cycle")) {
             cycleState = "running";
+        } else if (name.equals("warp_on") || name.equals("warp_off")) {
+            Warp.aboutToSwitch();
         }
     }
 
@@ -173,6 +175,10 @@ final class Actions {
                 }
                 return "The radio was switched off for a few seconds and on again.";
             }
+            case "warp_on":
+                return Warp.set(app, true);
+            case "warp_off":
+                return Warp.set(app, false);
             case "wifi_on":
                 return wifi(app, true);
             case "wifi_off":
@@ -272,6 +278,8 @@ final class Actions {
             case "hotspot_off_deep":
             case "fast_direct_on":
             case "fast_direct_off":
+            case "warp_on":
+            case "warp_off":
                 return perform(c, name, viaBluetooth);
             case "fast_allow":
                 // the tablet's Fast Wi-Fi card: the user allows the relay from there (it is on by default)

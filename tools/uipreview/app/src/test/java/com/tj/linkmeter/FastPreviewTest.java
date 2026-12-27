@@ -188,6 +188,7 @@ public class FastPreviewTest {
         Cfg.setFastWanted(RuntimeEnvironment.getApplication(), true);
         FastVpn.state = FastVpn.State.WAITING;
         FastVpn.detail = "The phone does not answer.";
+        p.actReply = "{\"ok\":true,\"later\":true,\"out\":\"Sent. The phone will do it in a moment.\"}"; // so that a follow-up runs
         MainActivity a = tablet();
         settle();
         check(PreviewTest.findButton(root(a), "Turn the hotspot on").isEnabled(), "idle: the card's button can be pressed");

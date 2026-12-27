@@ -54,6 +54,9 @@ final class HomeTab extends Tab {
     private Button bStandby;
     private TextView tNeed;
     private TextView tAction;
+    /** The phone's 1.1.1.1 app (docs/WARP.md); hidden while the phone does not speak of it (not installed, or an older phone app). */
+    private Ui.Toggle warp;
+    private final android.widget.CompoundButton.OnCheckedChangeListener warpPressed = (b, on) -> warpPressed(on);
     private FastCard fast;
 
     private HandlerThread worker;
@@ -108,6 +111,8 @@ final class HomeTab extends Tab {
     private boolean turningOn;
     private boolean turnSent;
     private boolean turnFromAirplane;
+    /** The WARP switch was pressed and is on its way: it shows the press until the phone has settled it. */
+    private boolean warping;
     /** When the hotspot was last asked for (or joined) from here: a look begun before that says nothing about it. */
     private long turnedAt;
     /** The last look, for the card; null until the phone was asked once since this screen was opened. */
@@ -331,6 +336,9 @@ final class HomeTab extends Tab {
                 Ui.lp(act, 2));
         unknownRow.setVisibility(View.GONE);
         sw.addView(unknownRow, Ui.lp(act, 2));
+        warp = new Ui.Toggle(act, "WARP on the phone (1.1.1.1 app)", " ", false, warpPressed);
+        warp.view.setVisibility(View.GONE);
+        sw.addView(warp.view, Ui.lp(act, 8));
         tNeed = Ui.hint(act, "");
         tNeed.setTextColor(Ui.AMBER);
         tNeed.setVisibility(View.GONE);
@@ -965,6 +973,7 @@ final class HomeTab extends Tab {
         bHotspotOff.setEnabled(can);
         bScreen.setEnabled(can);
         bStandby.setEnabled(can && (hs == null || hs || screenOn));
+        paintWarp(p, can);
         // Made from the status every time, not kept as a message: it goes away by itself once Shizuku is running again.
         tNeed.setText(need);
         tNeed.setVisibility(reachable && !need.isEmpty() ? View.VISIBLE : View.GONE);
@@ -976,6 +985,45 @@ final class HomeTab extends Tab {
      */
     private boolean canTurnOn() {
         return !busy && (reachable ? lastPhone != null && needs(lastPhone).isEmpty() : BtLink.ready(act) || Net.wifi(act) != null);
+    }
+
+    /** The WARP switch shows what the phone last said, never what was pressed: a press that came to nothing goes back by itself. */
+    private void paintWarp(JSONObject p, boolean can) {
+        JSONObject w = p == null ? null : p.optJSONObject("warp");
+        warp.view.setVisibility(w == null ? View.GONE : View.VISIBLE);
+        if (w == null) {
+            return;
+        }
+        String st = w.optString("st", WarpRules.NOT_KNOWN);
+        boolean may = can && WarpRules.usable(st);
+        if (!warping) {
+            warp.show(WarpRules.shownOn(st), warpPressed);
+            warp.sub.setText(WarpRules.words(st, Cfg.fastWanted(act) && FastVpn.state == FastVpn.State.ON));
+        }
+        warp.sw.setEnabled(may);
+        warp.view.setEnabled(may);
+    }
+
+    /** The phone's own answer says it is done: the switch keeps showing that until the next status, instead of going back and forth. */
+    private void saidWarp(boolean on) {
+        JSONObject w = lastPhone == null ? null : lastPhone.optJSONObject("warp");
+        if (w != null) {
+            try {
+                w.put("st", on ? WarpRules.ON : WarpRules.OFF);
+            } catch (JSONException ignored) {
+                // the next status says it
+            }
+        }
+    }
+
+    private void warpPressed(boolean on) {
+        if (busy) {
+            paintSwitches(); // (the line is greyed then: this press came in the same moment)
+            return;
+        }
+        warping = true;
+        warp.sub.setText(on ? "Connecting…" : "Disconnecting…");
+        send(on ? "warp_on" : "warp_off", on ? "Switching WARP on" : "Switching WARP off", 45000);
     }
 
     private void setAction(String s, boolean ok) {
@@ -1041,9 +1089,13 @@ final class HomeTab extends Tab {
                 paintSwitches(); // the call is over: only the status is read now
                 return;
             }
+            if (warping && ok && !sentOnly) {
+                saidWarp(action.equals("warp_on"));
+            }
             boolean wasOn = turningOn;
             busy = false;
             turningOn = false;
+            warping = false;
             setAction(text, ok); // a switch that did not move comes back as an error: shown in the warning colour
             if (wasOn && ok && !sentOnly) {
                 join.phoneOn();
@@ -1083,6 +1135,7 @@ final class HomeTab extends Tab {
         following = false;
         busy = false;
         turningOn = false;
+        warping = false;
         setAction(text, ok);
         paintSwitches();
     }

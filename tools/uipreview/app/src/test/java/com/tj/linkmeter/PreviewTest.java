@@ -636,7 +636,7 @@ public class PreviewTest {
         settle();
         later(6 * 60 * 1000); // six minutes on the hotspot, nobody touches the screen
         p.wifiFails = true;
-        later(5_000); // the next question: the hotspot route fails, Bluetooth answers
+        later(PollPace.WIFI_IDLE_MS); // the next question (nobody has touched the screen for minutes): the hotspot route fails, Bluetooth answers
         if (findButton(a.getWindow().getDecorView(), "Ask again") == null) {
             throw new AssertionError("the question was not answered over Bluetooth: the check below would prove nothing");
         }
@@ -764,7 +764,10 @@ public class PreviewTest {
         }
         d.dismiss();
         press(a, "Turn the hotspot on"); // free again once the check is over and the question was cancelled
-        allSwitchesWait(a, "while the hotspot is being switched on", "Turn the hotspot on", "Hotspot on", "Sleep screen", "Standby");
+        allSwitchesWait(a, "while the hotspot is being switched on", "Turning on…", "Sleep screen", "Standby");
+        if (findButton(a.getWindow().getDecorView(), "Turn the hotspot on") != null || findButton(a.getWindow().getDecorView(), "Hotspot on") != null) {
+            throw new AssertionError("a button still says it could be switched on");
+        }
         Thread.sleep(2500);
         settle();
         settle(); // the status question that follows a switch also takes a while

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Deliberate breakages of the Bluetooth link's rules: each must make tools/test/LinkProtocolTest.java (or, for the names that start with "reach:", tools/test/ReachTest.java; for "holds:", tools/test/HoldsTest.java; for "words:", tools/test/SwitchWordsTest.java; for "state:", tools/test/LinkStateTest.java; for "pace:", tools/test/PollPaceTest.java; for "follow:", tools/test/FollowUpTest.java; for "trouble:", tools/test/TroubleTest.java; for "saver:", tools/test/SaverPlanTest.java; for "safety:", tools/test/SafetyReportTest.java; for "pace2:", tools/test/ScreenPaceTest.java; for "power:", tools/test/PhonePowerTest.java; for "quality:", tools/test/QualityPresetsTest.java; for "address:", tools/test/PhoneAddressTest.java; for "phonetab:", tools/test/PhoneTabRulesTest.java; for "leg:", tools/test/NrLegTest.java; for "types:", tools/test/TypesFlagTest.java; for "lever:", tools/test/LeverRunTest.java; for "signal:", tools/test/SignalRulesTest.java; for "search:", tools/test/SearchFollowTest.java; for "phonescreen:", tools/test/PhoneScreenRulesTest.java; for "typing:", tools/test/TypingMirrorTest.java; for "sms2:", tools/test/SmsV2Test.java; for "texts:", tools/test/TextsLogicTest.java; for "wififollow:", tools/test/TabletWifiRulesTest.java; for "join:", tools/test/JoinRulesTest.java; for "deep:", tools/test/DeepSleepRulesTest.java; for "syssaver:", tools/test/SystemSaverTest.java) fail.
+"""Deliberate breakages of the Bluetooth link's rules: each must make tools/test/LinkProtocolTest.java (or, for the names that start with "reach:", tools/test/ReachTest.java; for "holds:", tools/test/HoldsTest.java; for "words:", tools/test/SwitchWordsTest.java; for "state:", tools/test/LinkStateTest.java; for "pace:", tools/test/PollPaceTest.java; for "follow:", tools/test/FollowUpTest.java; for "trouble:", tools/test/TroubleTest.java; for "saver:", tools/test/SaverPlanTest.java; for "safety:", tools/test/SafetyReportTest.java; for "pace2:", tools/test/ScreenPaceTest.java; for "power:", tools/test/PhonePowerTest.java; for "quality:", tools/test/QualityPresetsTest.java; for "address:", tools/test/PhoneAddressTest.java; for "phonetab:", tools/test/PhoneTabRulesTest.java; for "leg:", tools/test/NrLegTest.java; for "types:", tools/test/TypesFlagTest.java; for "lever:", tools/test/LeverRunTest.java; for "signal:", tools/test/SignalRulesTest.java; for "search:", tools/test/SearchFollowTest.java; for "phonescreen:", tools/test/PhoneScreenRulesTest.java; for "typing:", tools/test/TypingMirrorTest.java; for "sms2:", tools/test/SmsV2Test.java; for "texts:", tools/test/TextsLogicTest.java; for "wififollow:", tools/test/TabletWifiRulesTest.java; for "join:", tools/test/JoinRulesTest.java; for "warp:", tools/test/WarpRulesTest.java; for "deep:", tools/test/DeepSleepRulesTest.java; for "syssaver:", tools/test/SystemSaverTest.java) fail.
 
-Run it after changing LinkAuth, RemoteRoutes, LinkServer, LinkClient, BtAddr, Reach, Holds, SwitchWords, LinkState, PollPace, FollowUp, Trouble, SaverPlan, SafetyReport, ScreenPace, PhonePower, QualityPresets, PhoneAddress, PhoneTabRules, NrLeg, TypesFlag, LeverRun, SignalRules, SearchFollow, PhoneScreenRules, TypingMirror, ChangeGate, SmsApi (the version 2 routes), SmsLength, SmsReactions, SmartReply, TextsLocal, TextsCache, ThreadListRules, ThreadRows, FileBlobStore, TabletWifiRules, JoinRules, DeepSleepRules or their tests: `python3 tools/mutate_link.py` (about 4 minutes).
+Run it after changing LinkAuth, RemoteRoutes, LinkServer, LinkClient, BtAddr, Reach, Holds, SwitchWords, LinkState, PollPace, FollowUp, Trouble, SaverPlan, SafetyReport, ScreenPace, PhonePower, QualityPresets, PhoneAddress, PhoneTabRules, NrLeg, TypesFlag, LeverRun, SignalRules, SearchFollow, PhoneScreenRules, TypingMirror, ChangeGate, SmsApi (the version 2 routes), SmsLength, SmsReactions, SmartReply, TextsLocal, TextsCache, ThreadListRules, ThreadRows, FileBlobStore, TabletWifiRules, JoinRules, WarpRules, DeepSleepRules or their tests: `python3 tools/mutate_link.py` (about 4 minutes).
 Every line must say "caught". Not part of tools/test.sh (it is a test of the test). An argument limits it to the breakages whose name contains it.
 """
 import os, shutil, subprocess, sys, tempfile
@@ -177,7 +177,7 @@ S = [
  ("state: an unproved address is never replaced", "LinkState.java", "return !BtAddr.valid(current) || !proven;", "return !BtAddr.valid(current);"),
  ("state: a placeholder is taken for the phone's address", "LinkState.java", "if (!BtAddr.valid(offered) || offered.equals(current)) {", "if (offered == null || offered.equals(current)) {"),
 ]
-PACE_FILES = ["FollowUp.java", "PollPace.java"]
+PACE_FILES = ["FollowUp.java", "WarpRules.java", "SwitchWords.java", "PollPace.java"]
 PACE_TEST = ROOT + "/tools/test/PollPaceTest.java"
 P = [
  ("pace: over Bluetooth it never stops", "PollPace.java", "            if (quiet >= BT_STOP_AFTER_MS) {\n                return STOP;\n            }\n", ""),
@@ -199,7 +199,7 @@ P = [
  ("pace: following a switch is no faster", "PollPace.java", "        if (following) {\n            return FollowUp.EVERY_MS;\n        }\n", ""),
  ("pace: following a switch only over the hotspot", "PollPace.java", "if (following) {", "if (following && !bluetooth) {"),
 ]
-FOLLOW_FILES = ["FollowUp.java"]
+FOLLOW_FILES = ["FollowUp.java", "WarpRules.java", "SwitchWords.java"]
 FOLLOW_TEST = ROOT + "/tools/test/FollowUpTest.java"
 F = [
  ("follow: 'the hotspot is on' for any status", "FollowUp.java", 'return seen != null && is(seen.hotspot, true) ? new Outcome(true, "The hotspot is on.") : null;', 'return seen != null ? new Outcome(true, "The hotspot is on.") : null;'),
@@ -764,6 +764,22 @@ JR = [
  ("join: the settings are not offered when nobody looks", "JoinRules.java", "(!canLook || sincePress >= OFFER_PAGE_MS)", "(sincePress >= OFFER_PAGE_MS)"),
  ("join: the hotspot is said to be on before the phone says so", "JoinRules.java", "        if (on) {\n            return \"Phone: its hotspot is on.\";", "        if (on || sent) {\n            return \"Phone: its hotspot is on.\";"),
 ]
+WARP_FILES = ["WarpRules.java", "SwitchWords.java", "FollowUp.java"]
+WARP_TEST = ROOT + "/tools/test/WarpRulesTest.java"
+WP = [
+ ("warp: a VPN nobody has named is off", "WarpRules.java", "            return NOT_KNOWN;\n        }\n        if (owner == warp) {", "            return OFF;\n        }\n        if (owner == warp) {"),
+ ("warp: another app's VPN is called WARP", "WarpRules.java", "return owner == me ? OURS : OTHER;", "return ON;"),
+ ("warp: the DNS mode is called WARP", "WarpRules.java", "return everything ? ON : DNS;", "return ON;"),
+ ("warp: a few addresses count as everything", "WarpRules.java", "if (p <= 8) {", "if (p <= 32) {"),
+ ("warp: not known counts as off", "WarpRules.java", "if (NOT_KNOWN.equals(state) || state.isEmpty()) {\n            return null;", "if (NOT_KNOWN.equals(state) || state.isEmpty()) {\n            return !on;"),
+ ("warp: anything reaches the shell", "WarpRules.java", 'return flat != null && flat.matches("[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+");', "return flat != null;"),
+ ("warp: a tile that starts the same is the tile", "WarpRules.java", 's.equals("custom(" + pkg + "/" + cls + ")")', 's.startsWith("custom(" + pkg)'),
+ ("warp: a failure is a success", "WarpRules.java", 'return new SwitchWords.Said(false, SwitchWords.dot("WARP could', 'return new SwitchWords.Said(true, SwitchWords.dot("WARP could'),
+ ("warp: the DNS mode is not told apart", "WarpRules.java", "if (on && rest.startsWith(DNS)) {", "if (false) {"),
+ ("warp: the follow-up does not wait for the phone", "FollowUp.java", "if (seen == null || seen.warpBusy) {", "if (seen == null) {"),
+ ("warp: the follow-up calls a failure done", "FollowUp.java", "return new Outcome(!Boolean.FALSE.equals(there), seen.warpSaid);", "return new Outcome(true, seen.warpSaid);"),
+ ("warp: silence is taken for an answer", "FollowUp.java", ' && !action.startsWith("warp_");', ";"),
+]
 DEEP_FILES = ["SwitchWords.java", "DeepSleepRules.java"]
 DEEP_TEST = ROOT + "/tools/test/DeepSleepRulesTest.java"
 DP = [
@@ -862,6 +878,7 @@ SUITES = [(FILES, TEST, "com.tj.linkmeter.LinkProtocolTest", M), (REACH_FILES, R
           (TEXTS_FILES, TEXTS_TEST, "com.tj.linkmeter.TextsLogicTest", TX, TEXTS_JAVAC),
           (WIFI_FILES, WIFI_TEST, "com.tj.linkmeter.TabletWifiRulesTest", WF),
           (JOIN_FILES, JOIN_TEST, "com.tj.linkmeter.JoinRulesTest", JR),
+          (WARP_FILES, WARP_TEST, "com.tj.linkmeter.WarpRulesTest", WP),
           (DEEP_FILES, DEEP_TEST, "com.tj.linkmeter.DeepSleepRulesTest", DP),
           (SYSSAVER_FILES, SYSSAVER_TEST, "com.tj.linkmeter.SystemSaverTest", YS)]
 only = sys.argv[1:]
