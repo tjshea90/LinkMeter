@@ -19,6 +19,27 @@ Paths are under `app/src/main/java/com/tj/linkmeter/` unless a folder is given.
 | R9 | Low (test) | `tools/uipreview/.../WarpPreviewTest.java:115` | `overBluetoothTheAnswerIsTheResult` fails here in 9 of 10 runs (7 of 7 on this checkout). It waits longer than its own 700 ms delay, and the pretend phone still says "off". The app is right | Run | Let the pretend phone's status say "on" once asked, or check before the delayed status |
 | R10 | Low (docs) | `docs/WARP.md:28-29`, `docs/WIFI_FOLLOWS_HOTSPOT.md:151-152`, `docs/USER_GUIDE.md:45` | Quick settings stay open until the VPN is up (up to 14 s), not "about a second". Leaving with the Home key from Android's settings does not end the looking: it goes on up to 2 min (31 Bluetooth calls measured, v0.2.357: 0), then nothing | Read; measured with `ReviewR72Test#h` | Correct the three sentences |
 
+## What was done about each (same day, before the release)
+
+| # | Done | Test |
+|---|---|---|
+| R1 | Fixed as proposed: a late end closes Bluetooth only after the request that is on it (`MainActivity.outOfSight`, `BtLink.closeWhenFree`) | `JoinLinkPreviewTest` (the reviewer's own test with the real link, kept): the pocket return ends DONE, TikLive's wake keeps its link |
+| R2 | Fixed as proposed, in three places (`HomeTab.show`, `send`, `joinOnly`). One condition more: an answer over the hotspot ends the looking only if the tablet is on a Wi-Fi network | `backFromTheSettingsThePhoneIsAskedAtOnce`, `onTheHotspotAlreadyTheLookingEndsWithTheAnswer`, `hotspotOffEndsTheLooking` |
+| R3 | Fixed as proposed (`HomeTab.onShow`) | `backFromTheSettingsThePhoneIsAskedAtOnce` |
+| R4 | Fixed: "Tablet: on Wi-Fi, asking the phone over it." (`JoinRules.JOINED_LINE`) | `anotherNetworkIsNotCalledTheHotspot` |
+| R5 | Fixed: the two sentences of a lost answer are constants (`Reach.MAY_BE_DONE`, `MAY_BE_DOING`), `Reach.mayBeDone` tells them from a refusal; the looking goes on | `aLostAnswerIsNotARefusal`, `ReachTest.lostAnswers` |
+| R6 | Said in `docs/WARP.md` as not known; tried on a simulated phone (HANDOFF, round 72) | `check/warp_phone.py` on the branch `claude/hotspot-warp-r72-check` |
+| R7 | Fixed: asked again after a minute (`Warp.owner`) | read |
+| R8 | Fixed: the switch, built anew, shows the press (`HomeTab.paintWarp`) | `WarpPreviewTest#aTabChangeKeepsThePress` |
+| R9 | Fixed: the pretend phone's status takes longer than the look at the switch | 6/6 |
+| R10 | The three sentences are corrected | |
+
+**Found after the review, on a simulated Android 17 phone, and fixed too:** on a phone locked with a PIN no press reaches a tile, and the helper's question "is it locked?" threw an
+exception that the user would have read. Now LinkMeter looks before it presses and, with the PIN saved for it, opens the phone for the press and locks it again (`Warp.set`,
+`WarpRules.lock`; `docs/WARP.md`).
+
+Each fix has a deliberate breakage in `tools/mutate_wifi_glue.py` or `tools/mutate_link.py`; all are caught.
+
 ## Checked and found right
 
 - **HotspotJoin / JoinRules:** double taps, the quiet thread, Stop, tab change, dark screen, activity destroyed, Back, settings that do not come up; the request-code numbers do not clash.
