@@ -274,7 +274,26 @@ warp_field("the link is there again", '"st":"off"')
 dark_and_locked()
 print("\n--- a wrong PIN saved")
 print(ask("PUT /screen/pinsave", body="9999"))
+
+
+def lock_story(tag):
+    w = sh("dumpsys window policy | grep -iE 'showing=|occluded|inputRestricted|secure=|KeyguardServiceDelegate' | tr '\\n' ' '")
+    print("   lock | %s | awake %s, device locked %s | %s" % (tag, awake(), locked(), re.sub(r"\s+", " ", w)[:300]))
+
+
+print("lock delay:", sh("settings get secure lock_screen_lock_after_timeout; locksettings get-disabled; dumpsys lock_settings | grep -iE 'auto|power_button|disabled' | head -8").replace("\n", " | "))
+for wait in (2, 12):
+    dark_and_locked(); time.sleep(wait)
+    lock_story("%d s after it was locked" % wait)
+    sh("input keyevent 224")
+    for i in range(3):
+        time.sleep(0.7); lock_story("woken")
+    sh("S=$(wm size | grep -o '[0-9]*x[0-9]*' | tail -1); W=${S%x*}; H=${S#*x}; input swipe $((W/2)) $((H*85/100)) $((W/2)) $((H*20/100)) 250; sleep 0.7")
+    lock_story("swiped up, no PIN")
+dark_and_locked(); time.sleep(12)
 press("on, locked, wrong PIN", True, False, "still locked", True, True)
+lock_story("after the wrong PIN")
+press("on, locked, wrong PIN, a second time", True, False, "", True, True)
 print(ask("PUT /screen/pinsave", body="1234"))
 time.sleep(35)
 dark_and_locked()
