@@ -115,7 +115,7 @@ final class PressFeedback {
         GradientDrawable g = new GradientDrawable();
         if (v instanceof IconButton) {
             g.setShape(GradientDrawable.OVAL);
-            g.setColor(((IconButton) v).hasBackground() ? 0x59000000 : Ui.PRESS);
+            g.setColor(((IconButton) v).hasColor() ? 0x59000000 : Ui.PRESS);
             return g;
         }
         if (v instanceof Button) {

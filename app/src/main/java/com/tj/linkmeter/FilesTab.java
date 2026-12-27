@@ -437,7 +437,7 @@ final class FilesTab extends Tab implements Transfers.Listener {
             if (h.tick != null) {
                 h.tick.setVisibility(sel ? View.VISIBLE : View.GONE);
             }
-            v.setBackgroundColor(sel ? Ui.CARD_HI : Color.TRANSPARENT);
+            v.setBackgroundColor(sel ? Look.CHOSEN : Color.TRANSPARENT);
             bindIcon(h.icon, b, e, grid ? Ui.dp(act, 88) : Ui.dp(act, 44));
             return v;
         }

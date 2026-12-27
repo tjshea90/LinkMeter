@@ -43,12 +43,17 @@ final class HotspotDial extends View {
         invalidate();
     }
 
+    /** Smaller on a low screen (the tablet held sideways), so that the buttons under it stay in sight. */
+    private float size() {
+        return getResources().getConfiguration().screenHeightDp < 640 ? 0.78f : 1f;
+    }
+
     private float dp(float v) {
-        return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
+        return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v * size(), getResources().getDisplayMetrics());
     }
 
     private float sp(float v) {
-        return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, getResources().getDisplayMetrics());
+        return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v * size(), getResources().getDisplayMetrics());
     }
 
     @Override
@@ -73,7 +78,7 @@ final class HotspotDial extends View {
             tick.setStrokeWidth(dp(2.2f));
             cv.drawLines(ring, 0, lit * 4, tick);
         }
-        float room = getHeight() - dp(44);
+        float room = getHeight() - dp(56);
         line(cv, "HOTSPOT", Look.MEDIUM, 10.5f, 0.08f, Ui.DIM, cx, cy - dp(34), room);
         line(cv, word, Look.LIGHT, 38, 0, live ? Ui.FG : Ui.DIM, cx, cy + dp(13), room);
         line(cv, under, Look.REGULAR, 12.5f, 0, Ui.DIM, cx, cy + dp(41), room);

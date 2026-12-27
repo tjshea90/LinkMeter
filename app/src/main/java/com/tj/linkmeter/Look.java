@@ -23,12 +23,14 @@ import android.widget.Switch;
  */
 final class Look {
     /** The outline of a button and of a switch that is off. */
-    static final int EDGE = 0xFF555A5C;
+    static final int EDGE = 0xFF62676A;
     /** The same around something that cannot be pressed now. */
     private static final int EDGE_OFF = 0xFF2E3234;
     /** The part of a ring, a meter or a row of bars that is not lit. */
     static final int UNLIT = 0xFF3A3E40;
 
+    /** A chosen line of a list. */
+    static final int CHOSEN = 0xFF2A2F31;
     /** The floating cards' background: nearly solid, so they can be read over any app. */
     static final int FLOAT = 0xF50C0E0F;
     /** My own messages, and one that was not sent. (The other side's are an outline.) */
@@ -108,6 +110,7 @@ final class Look {
         sw.setThumbDrawable(thumb);
         sw.setSwitchMinWidth(w);
         sw.setThumbTextPadding(0);
+        sw.setSplitTrack(false);
     }
 
     private static Drawable track(Context c, int w, int h, int fill, int edge) {

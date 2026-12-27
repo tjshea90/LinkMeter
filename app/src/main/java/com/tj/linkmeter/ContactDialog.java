@@ -37,7 +37,7 @@ final class ContactDialog {
         e.setSingleLine(true);
         e.setInputType(inputType);
         e.setText(text);
-        e.setBackground(TextsViews.shape(Ui.CARD_HI, Ui.dp(c, 10)));
+        e.setBackground(Look.outlined(c, Ui.CARD_HI, Look.EDGE, Ui.dp(c, 10)));
         e.setPadding(Ui.dp(c, 12), Ui.dp(c, 10), Ui.dp(c, 12), Ui.dp(c, 10));
         return e;
     }

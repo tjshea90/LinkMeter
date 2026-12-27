@@ -208,8 +208,8 @@ final class ActivityLogView {
 
     private void select(boolean toOther) {
         other = toOther;
-        thisBtn.setTextColor(other ? Ui.DIM : Ui.ACCENT);
-        otherBtn.setTextColor(other ? Ui.ACCENT : Ui.DIM);
+        Ui.paintChoice(thisBtn, !other);
+        Ui.paintChoice(otherBtn, other);
         repaint();
         if (toOther && !wantRemote) {
             wantRemote = true;

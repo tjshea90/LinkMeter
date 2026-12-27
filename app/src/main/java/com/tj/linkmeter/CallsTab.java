@@ -187,7 +187,7 @@ final class CallsTab extends Tab {
 
         noticeBox = new LinearLayout(act);
         noticeBox.setOrientation(LinearLayout.VERTICAL);
-        noticeBox.setPadding(Ui.dp(act, 12), 0, Ui.dp(act, 12), 0);
+        noticeBox.setPadding(Ui.dp(act, 16), 0, Ui.dp(act, 16), 0);
         main.addView(noticeBox);
 
         segRow = new LinearLayout(act);
