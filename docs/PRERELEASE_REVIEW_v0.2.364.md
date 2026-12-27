@@ -16,7 +16,7 @@ Compared with: the released v0.2.362. How: `tools/lookcheck/README.md`.
   app's own theme, which only gives colours to the Android theme it had).
 - **Tests.** Type-check, the offline tests (122 sections) and all 344 preview tests: the same known failures as v0.2.362 and no other (typingFieldAllowsGlide,
   typingFieldFollowsAnyKeyboard, theTextsButtonCountsNewTexts; homeAsksInOneChain and WarpPreviewTest.overBluetoothTheAnswerIsTheResult only when many run side by side, in both versions: the second,
-  run nine at once, failed 3 of 9 on v0.2.362 and 0 of 9 on the look). Two checks were adapted:
+  run nine at once, failed 3 of 9 on v0.2.362 and 0 of 9 on the look). The WARP one passed in the last run, on the final code (340 of 344). Two checks were adapted:
   the preview check "which choice is on" looks for white instead of dark on blue, and `test_theme_switch.py` follows the app's theme to the Android theme it is made from (stricter
   than before).
 
@@ -46,7 +46,14 @@ START, measured on its own because the table above could not settle it. First an
 SLOWER with the look: 541 to 588, 793 to 823, 645 to 655 ms. Cause (run 52122301295, seven versions in turn on four tablets, with Android's own times of the first frame): not the
 layout (the same), but the drawing of the first picture. Android 10 needs one small graphics program for every kind of shape, and a real circle, the little dot in front of
 "Hotspot" at the top, was a kind the old look did not use: about 20 ms. FIXED: the dot is a rounded square whose corners are a hair short of round (`Look.Dot`); it looks the same.
-Middle of the four tablets in that run: 0.2.362 775 ms, the look with the circle 790, with the new dot 770. The fixed version old against new again: STARTS_HERE
+Middle of the four tablets in that run: 0.2.362 775 ms, the look with the circle 790, with the new dot 770. The fixed version old against new again: run 52125897586, 14 turns of 12 starts
+on each of four tablets and four phones:
+
+| Cold start to the first picture | v0.2.362 | the look |
+| :- | :- | :- |
+| Tablets | 671, 554, 540, 949 ms | 669, 547, 541, 937 ms: the same or a little faster |
+| Tablets, processor time of the start | 765, 635, 622, 1038 ms | 737, 602, 613, 1007 ms |
+| Phones (three; the fourth was still running) | 1062, 992, 741 ms | 980, 911, 692 ms: about 8% faster |
 
 App-lab's six ordinary runs (starts, breaks, old settings kept, both roles, three sets of settings) on the final code: all green, no crash. Pictures of every tab on the simulated
 tablet and phone were looked at (folder `shots/` on the check branch): everything as in the previews, the thin letters of the big numbers are there on plain Android 10 too.
