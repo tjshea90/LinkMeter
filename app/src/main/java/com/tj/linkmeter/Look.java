@@ -29,6 +29,8 @@ final class Look {
     /** The part of a ring, a meter or a row of bars that is not lit. */
     static final int UNLIT = 0xFF3A3E40;
 
+    /** A chosen line of a list. */
+    static final int CHOSEN = 0xFF2A2F31;
     /** The floating cards' background: nearly solid, so they can be read over any app. */
     static final int FLOAT = 0xF50C0E0F;
     /** My own messages, and one that was not sent. (The other side's are an outline.) */

@@ -1,0 +1,60 @@
+# Before the release of v0.2.364: the Instrument look (round 73)
+
+The user's order (2026-12-27): "build the instrument look for linkmeter. This should be a skin ONLY. It should not change or affect any features or code dealing with
+features or functions of the app. [...] If it cannot be done without affecting the features and performance of the app is it is now, then do not build it. The gui update
+must include all the features already in the app, and not change any functionality or break or slow anything in the app down. This update must be cosmetic only."
+
+Compared with: the released v0.2.362. How: `tools/lookcheck/README.md`.
+
+## Is it only the look?
+
+- **Screens.** Every picture the preview tests draw (613 screens and states of the tablet, the phone and the floating cards, about 55,000 views), old against new: the same
+  views, words, order, enabled or not, pressable or not, and the same own values. The only difference: one screen that shows measured milliseconds. The one new view is the
+  ring on Home (`HotspotDial`); the three meters of Home stand side by side instead of one above the other. No button became smaller to hit, no text is cut off more.
+- **Code.** 940 compiled classes in both versions. With the new colour numbers put into the old source, about 900 are byte for byte the same. In the others only methods that build or
+  draw views differ (the list: `tools/lookcheck/bytecode.py`). No request, timer, thread, listener, saved setting, permission or manifest entry changed (the manifest names the
+  app's own theme, which only gives colours to the Android theme it had).
+- **Tests.** Type-check, the offline tests (122 sections) and all 344 preview tests: the same known failures as v0.2.362 and no other (typingFieldAllowsGlide,
+  typingFieldFollowsAnyKeyboard, theTextsButtonCountsNewTexts; homeAsksInOneChain only when many run side by side, in both versions; it passes alone). Two checks were adapted:
+  the preview check "which choice is on" looks for white instead of dark on blue, and `test_theme_switch.py` follows the app's theme to the Android theme it is made from (stricter
+  than before).
+
+## Is it as quick and as light?
+
+Simulated devices on GitHub (3 tablets with Android 10, 2 GB, low-memory mode; 3 phones with Android 17), each in the order old, new, new, old; branch
+`claude/instrument-look-r73-check`, run 52111253433. Middle values:
+
+| | v0.2.362 | the look |
+| :- | :- | :- |
+| Tablet: a walk through all nine screens with scrolling, processor time | 14.3 s | 11.2 s |
+| Tablet: the same, frames that took too long | 1142 of 1759 | 923 of 1709 |
+| Tablet: the same, 95 of 100 frames within | 29 ms | 24 ms |
+| Tablet: cold start | 884 ms | 889 ms (no difference beyond noise) |
+| Tablet: memory after the walk | 41.4 MB | 42.5 MB (no difference beyond noise: 38 to 50 and 40 to 45) |
+| Tablet: Home left alone for 45 s | 9 frames, 145 ms | 9 frames, 120 ms |
+| Phone: a walk with scrolling, processor time | 1.6 s | 1.35 s |
+| Phone: cold start | 978 ms | 893 ms (no difference beyond noise) |
+| Phone: memory | 29.8 MB | 29.6 MB |
+| Both: behind another app, and with the screen dark, 40 s each | 0 to 10 ms | 0 to 10 ms |
+
+(The first block on each machine starts slowly because the machine itself is still warming up; it is always the old version, so its start times are left out above.) It is
+lighter because outlines and lines cover far less of the screen than the filled boxes did. App-lab's six ordinary runs (starts, breaks, old settings kept, both roles, three sets of settings): all green, no crash.
+
+## The review (one reviewer with a fresh context, the diff, the repo and the user's order)
+
+"Is this change cosmetic only? Yes." 0 High, 2 Medium, 6 Low. All are real (checked in the code) and fixed:
+
+1. Medium: Screen tab > Options > "Text size in apps": the chosen default lost the line under it (the row aligned baselines and cut the two-line choice off). FIXED: choices in a row are as tall as the tallest (`Ui.weightTall`).
+2. Medium: Activity Log window: hard to see which device is shown, its blue is white now. FIXED: shown as a choice with the line under it.
+3. Low: fields in dialogs, the drawer's search field and chips and the information box had almost no visible edge. FIXED: outlined; a pressed chip is lighter.
+4. Low: the press on dark round buttons was weaker than before. FIXED: dark ones get light, coloured and white ones get dark.
+5. Low: screen readers got card headings in capitals. FIXED: they get the words as written.
+6. Low: the ring could say "Off" and "tablet connected" with Fast Wi-Fi's own network. FIXED: "reached over Wi-Fi".
+7. Low: the Calls tab's notice stood left of the title. FIXED.
+8. Low: the ring's small words touched the ticks from text size 1.3. FIXED.
+
+Also taken from its notes: outlines a little brighter (3.4:1 on the background), a smaller ring when the tablet is held sideways, and (own finding while looking at the pictures again) chosen lines in Files and Texts stand out more.
+
+## Not checked
+
+The real tablet and phone. Samsung's own switches and questions on Android 17 may keep some of Samsung's shapes. Whether the tablet's Android has the thin letters the big numbers use: without them it shows the regular weight.

@@ -48,7 +48,7 @@ final class Ui {
     static final int ACCENT = 0xFFF3F4F2;
     /** Text on an ACCENT surface. */
     static final int ON_ACCENT = 0xFF0B0C0D;
-    /** The light a press puts on something dark ({@link PressFeedback}), and a chosen line of a list. */
+    /** The light a press puts on something dark ({@link PressFeedback}). */
     static final int PRESS = 0x40F3F4F2;
     private static final int DISABLED = 0x61F3F4F2;
 

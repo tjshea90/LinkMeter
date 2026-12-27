@@ -570,3 +570,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-27T12:51:22Z WORK IN PROGRESS (not finished, not built): round 73: comparison with 0.2.362 begins (Instrument look)
 - 2026-12-27T12:53:30Z WORK IN PROGRESS (not finished, not built): round 73: how the look is compared (tools/lookcheck), handoff
 - 2026-12-27T13:32:30Z WORK IN PROGRESS (not finished, not built): round 73: the review's eight findings fixed
+- 2026-12-27T13:35:36Z WORK IN PROGRESS (not finished, not built): round 73: chosen lines stand out more; review file
