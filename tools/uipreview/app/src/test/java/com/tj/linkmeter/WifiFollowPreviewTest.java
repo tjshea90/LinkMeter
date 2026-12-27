@@ -350,6 +350,48 @@ public class WifiFollowPreviewTest {
         check(!a.join.active(), "and nothing looks any more");
     }
 
+    /** Android refuses the look after all (its count for this app is spent): asked once, not again and again, and the settings are offered at once. */
+    @Test
+    public void aRefusedLookOffersTheSettings() throws Exception {
+        looksAllowed();
+        shadowOf(wifi()).setStartScanSucceeds(false);
+        Pretend p = hotspotOffOverBluetooth();
+        likeTheTablet();
+        wifiIs(true);
+        MainActivity a = tablet();
+        settle();
+        press(a, "Hotspot on");
+        settle();
+        p.status = Pretend.status(true, false);
+        for (int i = 0; i < 20; i++) {
+            later(1000);
+        }
+        check(HotspotJoin.last.split("a look refused").length - 1 == 1, "asked once: " + HotspotJoin.last);
+        mustShow(a, "Wi-Fi settings");
+        check(nothingWasOpened(a), "offered, not opened");
+    }
+
+    /** With Android's Wi-Fi settings open nobody else looks, and LinkMeter destroyed behind them leaves nothing going on. */
+    @Test
+    public void theSettingsLookAloneAndADestroyEndsIt() throws Exception {
+        looksAllowed();
+        likeTheTablet();
+        asleepOverBluetooth();
+        MainActivity a = tablet();
+        settle();
+        press(a, "Turn the hotspot on");
+        settle();
+        PreviewTest.lastTablet.pause();
+        wifiIs(true);
+        for (int i = 0; i < 15; i++) {
+            later(1000);
+        }
+        check(a.join.active() && !record("a look"), "the settings look, LinkMeter does not: " + HotspotJoin.last);
+        HotspotJoin join = a.join;
+        PreviewTest.lastTablet.stop().destroy();
+        check(!join.active() && record("left after"), "over with the screen: " + HotspotJoin.last);
+    }
+
     /** Never more looks than Android grants, and after two minutes nothing goes on: no look, no question to the phone from here. */
     @Test
     public void theLookingEndsByItself() throws Exception {

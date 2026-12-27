@@ -643,11 +643,12 @@ public class PreviewTest {
         shot(a, "state-home-one-answer-over-bluetooth");
         p.wifiFails = false;
         int before = p.statusAsked.get();
-        later(15_000);
-        later(5_000);
+        for (int i = 0; i < 3; i++) {
+            later(PollPace.WIFI_IDLE_MS); // (the untouched screen's pace: one question in this time)
+        }
         int asked = p.statusAsked.get() - before;
         if (asked < 2) {
-            throw new AssertionError("after one answer over Bluetooth Home asked " + asked + " times in the next 20 s: it has "
+            throw new AssertionError("after one answer over Bluetooth Home asked " + asked + " times in the next minute: it has "
                     + "stopped asking although the hotspot works");
         }
         shot(a, "state-home-back-on-hotspot");

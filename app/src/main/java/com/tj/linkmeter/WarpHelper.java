@@ -16,6 +16,7 @@ import android.os.SystemClock;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.lang.reflect.Field;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -49,6 +50,11 @@ final class WarpHelper {
         if (cm == null) {
             return "ERR this phone has no connectivity service";
         }
+        // The manager keeps the system's own context, which calls itself "android"; Android checks that name against the shell's uid and refuses
+        // ("Package android does not belong to 2000", seen on Android 17). It has to ask as the shell.
+        Field asks = ConnectivityManager.class.getDeclaredField("mContext");
+        asks.setAccessible(true);
+        asks.set(cm, ctx);
         if (a[0].equals("vpn-owner")) {
             Now n = look(cm, -1);
             return "OK " + n.owner + " " + n.network;
