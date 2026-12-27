@@ -28,6 +28,8 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.shadows.ShadowActivity;
 import org.robolectric.shadows.ShadowAlertDialog;
@@ -37,6 +39,7 @@ import org.robolectric.shadows.ShadowNetworkCapabilities;
 import org.robolectric.shadows.ShadowLooper;
 import org.robolectric.shadows.ShadowNetworkInfo;
 import org.robolectric.shadows.ShadowSystemClock;
+import org.robolectric.util.ReflectionHelpers;
 
 /**
  * The tablet's own Wi-Fi follows the phone's hotspot, against the REAL Home tab and the real TabletWifi code: a pretend phone
@@ -45,7 +48,7 @@ import org.robolectric.shadows.ShadowSystemClock;
  */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = 29, qualifiers = "w565dp-h916dp-port-170dpi")
+@Config(sdk = 29, qualifiers = "w565dp-h916dp-port-170dpi", shadows = WifiFollowPreviewTest.Tasks.class)
 public class WifiFollowPreviewTest {
     private static final String LATER = "{\"ok\":true,\"later\":true,\"out\":\"Sent. The phone will do it in a moment.\"}";
 
@@ -53,6 +56,7 @@ public class WifiFollowPreviewTest {
     @org.junit.Before
     public void setUp() {
         TabletWifi.assumeShownForTest = true;
+        CLOSED.clear();
     }
 
     @After
@@ -199,6 +203,30 @@ public class WifiFollowPreviewTest {
         return i != null && Settings.ACTION_WIFI_SETTINGS.equals(i.intent.getAction()) && i.requestCode == MainActivity.REQ_JOIN;
     }
 
+    /** Requests of LinkMeter to Android to close a screen that it had opened for an answer (the numbers it had opened them with). */
+    static final java.util.List<Integer> CLOSED = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+
+    /** Android's activity service as Robolectric pretends it (it answers nothing), listening for those requests. */
+    @Implements(className = "android.app.ActivityTaskManager", isInAndroidSdk = false)
+    public static class Tasks {
+        @Implementation
+        protected static android.app.IActivityTaskManager getService() {
+            final android.app.IActivityTaskManager nothing = ReflectionHelpers.createNullProxy(android.app.IActivityTaskManager.class);
+            return (android.app.IActivityTaskManager) java.lang.reflect.Proxy.newProxyInstance(nothing.getClass().getClassLoader(),
+                    new Class<?>[] {android.app.IActivityTaskManager.class}, (o, m, args) -> {
+                        if (m.getName().equals("finishSubActivity")) {
+                            CLOSED.add((Integer) args[2]);
+                        }
+                        return m.invoke(nothing, args);
+                    });
+        }
+    }
+
+    /** Did LinkMeter close Android's Wi-Fi settings, for real and in its own record? */
+    static boolean settingsWereClosed() {
+        return record("settings closed") && CLOSED.contains(MainActivity.REQ_JOIN);
+    }
+
     static boolean record(String part) {
         return HotspotJoin.last.contains(part);
     }
@@ -248,7 +276,7 @@ public class WifiFollowPreviewTest {
         mustShow(a, "Phone: its hotspot is on.");
         joinedTheHotspot(p, 100);
         later(1100);
-        check(record("joined after") && record("settings closed"), "LinkMeter closed them as soon as the tablet had joined: " + HotspotJoin.last);
+        check(record("joined after") && settingsWereClosed(), "LinkMeter closed them as soon as the tablet had joined: " + HotspotJoin.last);
         check(!a.join.active(), "nothing looks any more");
         PreviewTest.lastTablet.resume();
         later(1000);
@@ -276,7 +304,7 @@ public class WifiFollowPreviewTest {
         Thread.sleep(1000);
         p.btDelayMs = 0;
         settle();
-        check(record("refused after") && record("settings closed"), "closed again: " + HotspotJoin.last);
+        check(record("refused after") && settingsWereClosed(), "closed again: " + HotspotJoin.last);
         check(!a.join.active(), "nothing to look for");
         mustShow(a, "The hotspot could not be switched on");
         mustShow(a, "The phone's hotspot is off");
@@ -318,8 +346,50 @@ public class WifiFollowPreviewTest {
         check(record("the phone says on") && record("a look"), "a look as soon as the phone says its hotspot is on: " + HotspotJoin.last);
         joinedTheHotspot(p, 100);
         later(1100);
-        check(record("joined after") && !record("settings closed"), HotspotJoin.last);
+        check(record("joined after") && !settingsWereClosed(), HotspotJoin.last);
         check(!a.join.active(), "and nothing looks any more");
+    }
+
+    /** Android refuses the look after all (its count for this app is spent): asked once, not again and again, and the settings are offered at once. */
+    @Test
+    public void aRefusedLookOffersTheSettings() throws Exception {
+        looksAllowed();
+        shadowOf(wifi()).setStartScanSucceeds(false);
+        Pretend p = hotspotOffOverBluetooth();
+        likeTheTablet();
+        wifiIs(true);
+        MainActivity a = tablet();
+        settle();
+        press(a, "Hotspot on");
+        settle();
+        p.status = Pretend.status(true, false);
+        for (int i = 0; i < 20; i++) {
+            later(1000);
+        }
+        check(HotspotJoin.last.split("a look refused").length - 1 == 1, "asked once: " + HotspotJoin.last);
+        mustShow(a, "Wi-Fi settings");
+        check(nothingWasOpened(a), "offered, not opened");
+    }
+
+    /** With Android's Wi-Fi settings open nobody else looks, and LinkMeter destroyed behind them leaves nothing going on. */
+    @Test
+    public void theSettingsLookAloneAndADestroyEndsIt() throws Exception {
+        looksAllowed();
+        likeTheTablet();
+        asleepOverBluetooth();
+        MainActivity a = tablet();
+        settle();
+        press(a, "Turn the hotspot on");
+        settle();
+        PreviewTest.lastTablet.pause();
+        wifiIs(true);
+        for (int i = 0; i < 15; i++) {
+            later(1000);
+        }
+        check(a.join.active() && !record("a look"), "the settings look, LinkMeter does not: " + HotspotJoin.last);
+        HotspotJoin join = a.join;
+        PreviewTest.lastTablet.stop().destroy();
+        check(!join.active() && record("left after"), "over with the screen: " + HotspotJoin.last);
     }
 
     /** Never more looks than Android grants, and after two minutes nothing goes on: no look, no question to the phone from here. */
@@ -370,7 +440,7 @@ public class WifiFollowPreviewTest {
             ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(1000));
             ShadowLooper.idleMainLooper();
         }
-        check(!a.join.active() && !record("settings closed"), "over; the settings are left to the user: " + HotspotJoin.last);
+        check(!a.join.active() && !settingsWereClosed(), "over; the settings are left to the user: " + HotspotJoin.last);
         later(3000); // the moment LinkMeter is given to come back
         settle();
         int then = p.statusAsked.get();
@@ -395,7 +465,7 @@ public class WifiFollowPreviewTest {
         PreviewTest.lastTablet.pause();
         shadowOf(app().getSystemService(android.os.PowerManager.class)).turnScreenOn(false);
         later(1100);
-        check(!a.join.active() && record("screen off after") && record("settings closed"), HotspotJoin.last);
+        check(!a.join.active() && record("screen off after") && settingsWereClosed(), HotspotJoin.last);
         shadowOf(app().getSystemService(android.os.PowerManager.class)).turnScreenOn(true);
     }
 
@@ -444,7 +514,7 @@ public class WifiFollowPreviewTest {
         PreviewTest.lastTablet.pause();
         joinedTheHotspot(p, 100);
         later(1100);
-        check(record("joined after") && record("settings closed"), HotspotJoin.last);
+        check(record("joined after") && settingsWereClosed(), HotspotJoin.last);
     }
 
     /** Stop: the tablet's half ends at once; the phone's half is not undone, and the card says so. */
@@ -579,6 +649,53 @@ public class WifiFollowPreviewTest {
         check(!wifiIsOn(), "the tablet's Wi-Fi is off after Hotspot off");
         mustShow(a, "The hotspot is off. The tablet's Wi-Fi is off.");
         shot(a, "state-home-wifi-switched-off");
+    }
+
+    /** The hotspot is on, the tablet's Wi-Fi is on but it is not on the hotspot: the phone is reached over Bluetooth, which acts before it answers. */
+    private static Pretend hotspotOnOverBluetooth() {
+        Pretend p = hotspotOffOverBluetooth();
+        p.status = Pretend.status(true, true);
+        p.actReply = "{\"ok\":true,\"out\":\"The hotspot is off.\"}";
+        wifiIs(true);
+        return p;
+    }
+
+    /** Over Bluetooth the phone's answer IS the result: the tablet's Wi-Fi goes off with it, without waiting for a status. */
+    @Test
+    public void overBluetoothTheAnswerSwitchesTheWifiOff() throws Exception {
+        hotspotOnOverBluetooth();
+        MainActivity a = tablet();
+        hotspotOffYes(a, "Hotspot off");
+        check(!wifiIsOn(), "the tablet's Wi-Fi is off");
+        mustShow(a, "The tablet's Wi-Fi is off.");
+    }
+
+    /** The user does not want that: only the phone's half is done. */
+    @Test
+    public void theSettingOffLeavesTheWifiOnAfterHotspotOff() throws Exception {
+        hotspotOnOverBluetooth();
+        Cfg.setWifiFollow(app(), false);
+        MainActivity a = tablet();
+        hotspotOffYes(a, "Hotspot off");
+        check(wifiIsOn(), "left on");
+        check(nothingWasOpened(a), "nothing opened");
+    }
+
+    /** The user has left the app before the phone's answer came: Android would not show the switch, so it is not opened. */
+    @Test
+    public void theOffSwitchIsNotOpenedWhileTheAppIsOutOfSight() throws Exception {
+        TabletWifi.refusedForTest = true;
+        Pretend p = hotspotOnOverBluetooth();
+        MainActivity a = tablet();
+        settle();
+        p.btDelayMs = 600;
+        press(a, "Hotspot off");
+        settle();
+        ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        PreviewTest.lastTablet.pause();
+        settle();
+        later(1000);
+        check(wifiIsOn() && nothingWasOpened(a), "nothing opened from behind");
     }
 
     /** Android refuses: its switch is opened, and Home does not claim the Wi-Fi is off. */
@@ -738,7 +855,7 @@ public class WifiFollowPreviewTest {
         PreviewTest.lastTablet.pause();
         joinedTheHotspot(p, 100);
         later(1100);
-        check(record("settings closed"), "and closed at the join: " + HotspotJoin.last);
+        check(settingsWereClosed(), "and closed at the join: " + HotspotJoin.last);
         check(!p.asked("/act?name=hotspot_on"), "nothing is asked of the phone");
     }
 
@@ -853,11 +970,11 @@ public class WifiFollowPreviewTest {
         PreviewTest.lastTablet.pause();
         later(1100);
         later(1100);
-        check(a.join.active() && !record("settings closed"), "still on the router: not closed under the user");
+        check(a.join.active() && !settingsWereClosed(), "still on the router: not closed under the user");
         dropNetwork(router);
         joinedTheHotspot(p, 100);
         later(1100);
-        check(record("joined after") && record("settings closed"), HotspotJoin.last);
+        check(record("joined after") && settingsWereClosed(), HotspotJoin.last);
     }
 
     /**

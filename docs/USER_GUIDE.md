@@ -37,19 +37,22 @@ always.
   The question has **Turn it off**, **Hotspot only** (the old plain Hotspot off) and **Cancel**; Settings > This tablet > "Hotspot off also puts the
   phone to sleep" turns it off for good. Standby is unchanged (calls and texts still arrive). Home shows the phone's **Airplane mode** and
   **Location**. Read `docs/DEEP_SLEEP.md` for what is not known yet.
-- **The tablet's own Wi-Fi follows the hotspot** (Settings > This tablet > "Switch the tablet's Wi-Fi with the hotspot", on unless
-  you switch it off). After **Hotspot on** the tablet's Wi-Fi is switched on, so that it can join the hotspot; after **Hotspot off**
-  or **Standby** it is switched off, so that it does not keep searching. Switching it off happens only after the phone has said the
-  switch worked; switching it on happens as soon as the phone has taken "Hotspot on" (a phone asleep in airplane mode needs up to a minute
-  more to start the hotspot, and the tablet joins it by itself once it is up). The Wi-Fi is left alone when the tablet is on another
-  Wi-Fi network (the one at home). **Android does not let an app switch
-  Wi-Fi by itself** (since Android 10): LinkMeter tries every way it has and then opens Android's own Wi-Fi switch, and the one tap
-  on it is yours. The line under the buttons says which of the three happened ("The tablet's Wi-Fi is on" only after LinkMeter has
-  checked it; "Switch the tablet's Wi-Fi on in the panel that opened" when it asked you). (Only if Shizuku runs on the tablet itself and LinkMeter is
-  allowed in it, no tap is needed; LinkMeter has no button on the tablet to ask Shizuku for that, so count on one tap.) When the tablet's Wi-Fi is off and the phone's hotspot is on, or the phone cannot be reached at all, Home shows a card with
-  **Switch Wi-Fi on**; when the Wi-Fi is on but has not joined the hotspot, the card has **Wi-Fi settings**. (Android's own
-  Wi-Fi preferences also have "Turn on Wi-Fi automatically", which may bring the Wi-Fi on near a saved hotspot without any tap; that is
-  Android's, not LinkMeter's, and not tried here.)
+- **Hotspot on, step by step.** The button works as soon as Home is open; it does not wait for the phone's first answer. At the press the phone is asked (over
+  Bluetooth) and, if the tablet's Wi-Fi is off, **Android's Wi-Fi settings open at once**: turn the Wi-Fi on there (Android does not let an app do that one tap).
+  The settings look for networks every few seconds, so the tablet joins as soon as the hotspot is up, and **they close by themselves the moment it has joined**.
+  If the tablet's Wi-Fi is on already and LinkMeter may look for networks (location permission given and the tablet's location on), no settings open: LinkMeter
+  looks by itself. The card shows how far both are; **Stop** ends the looking (the phone's hotspot stays as it is). The looking also ends by itself when the phone
+  refuses, when the tablet's screen goes dark, when you leave LinkMeter, or after two minutes, so it never goes on using the battery.
+- **The tablet's own Wi-Fi goes off with the hotspot** (Settings > This tablet > "Switch the tablet's Wi-Fi with the hotspot", on unless you switch it off): after
+  **Hotspot off** or **Standby**, once the phone has said the switch worked, LinkMeter opens Android's Wi-Fi switch for one tap, so that the tablet does not keep
+  searching. A tablet on another Wi-Fi network (the one at home) keeps its Wi-Fi. The same setting switched off also keeps "Hotspot on" from opening the settings.
+  When the tablet's Wi-Fi is off and the phone's hotspot is on, or the phone cannot be reached at all, Home shows a card with **Switch Wi-Fi on**; when the Wi-Fi
+  is on but has not joined the hotspot, the card has **Wi-Fi settings**.
+- **WARP on the phone** (Home > Switches; only there when the phone has Cloudflare's 1.1.1.1 app): switches that app's WARP on and off, and shows what is really on.
+  LinkMeter presses the app's own button in the phone's quick settings, because Android has no other way, so: connect WARP **once by hand** in the 1.1.1.1 app first;
+  the phone's screen may light up for a moment; Shizuku must run on the phone. WARP covers the phone's own internet and this tablet's **Fast Wi-Fi**; the
+  tablet's plain hotspot internet does not go through it (Android sends that out directly). The connection to the tablet drops for a second or two when WARP
+  comes on or goes off. Android has room for one VPN: while the phone's Activity Log runs, WARP is refused with that reason.
 - **Phone tab:** the battery saver (**Automatic** switches off background scanning and the always-on display and shortens the
   screen timeout while the tablet uses the hotspot, and puts everything back by itself; this is LinkMeter's own saver, it is NOT
   Android's Battery saver, and the tab shows both lines apart: "LinkMeter's saver" and "Android's Battery saver", the second as
