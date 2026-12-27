@@ -26,3 +26,12 @@
 ## WARP (so far)
 - The 1.1.1.1 app has had a Quick Settings tile since Feb 2019 (Cloudflare community thread 61029). Shell (Shizuku) can press a tile: `cmd statusbar add-tile/click-tile <component>`. The component is found at run time (QS_TILE services of com.cloudflare.onedotonedotonedotone), nothing guessed.
 - Phone has one VPN slot: WARP and LinkMeter's Activity Log on the phone exclude each other.
+## Evidence from the real tablet (public Launcher repo, research/tablet/2026-12-26/tablet-report.txt)
+- Pocket return is ON: 19:30:16 phone asleep (airplane mode), the Launcher switched the tablet's Wi-Fi OFF (setWifiEnabled from its target 28 works on this ROM). 19:37:37 unlocked, 19:37:38 LinkMeter opened, 19:37:40 Android's Settings window came up.
+  So Tj's usual press: tablet Wi-Fi OFF, phone in LinkMeter's airplane mode, reached over Bluetooth.
+- `Settings$WifiSettingsActivity`, `SettingsPanelActivity`, `RequestToggleWiFiActivity` are all there and exported.
+## Decisions
+- Android's full Wi-Fi settings page is started FOR RESULT (standard launch mode, same task), so LinkMeter can close it itself (finishActivity) the moment the tablet has joined. The Internet panel cannot be closed by an app (singleInstance) and would reappear on Back.
+- Location permission + location on -> the tablet looks by itself (startScan, 4 per 2 min) with no page; Wi-Fi off then uses Android's small "turn on Wi-Fi?" question. Otherwise the page (it scans every 10 s).
+- New: JoinRules (pure, tested), HotspotJoin (glue), HomeTab uses them for "hotspot_on". Ends at: joined, phone refused, 2 minutes, screen off, Stop, another switch.
+- Zero taps would need the Launcher (target 28) to switch the Wi-Fi on when LinkMeter asks: a Launcher release, Tj's decision. Tell him in one line.
