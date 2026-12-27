@@ -35,6 +35,7 @@ final class Warp {
     /** The helper gave no answer about this VPN: it is asked again, but not at every question of the tablet. */
     private static final long ASK_AGAIN_MS = 60_000L;
     private static boolean asking;
+    private static final long SETTLE_MS = 1_500L;
     /** A switch is on its way; what the last one came to ("" while one runs, and before the first). */
     private static volatile boolean busy;
     private static volatile String said = "";
@@ -174,8 +175,13 @@ final class Warp {
                     boolean dark = !pm.isInteractive();
                     typed = Screen.unlockIfSaved(c);
                     sleepAgain = dark || !km.isKeyguardLocked(); // as it was: dark, and locked
+                    // (the lock screen is gone a moment before Android calls the phone unlocked)
+                    long end = SystemClock.elapsedRealtime() + SETTLE_MS;
+                    while (!km.isKeyguardLocked() && km.isDeviceLocked() && SystemClock.elapsedRealtime() < end) {
+                        SystemClock.sleep(50);
+                    }
                 }
-                if (km.isDeviceLocked()) {
+                if (km.isKeyguardLocked() && km.isDeviceLocked()) {
                     throw new Actions.NotDone("WARP could not be switched " + (on ? "on." : "off.") + Screen.lockedNote(c, typed));
                 }
             }

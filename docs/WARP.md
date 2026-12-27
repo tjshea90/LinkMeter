@@ -10,8 +10,8 @@ and connect".
   restart, and then it could not be switched off from here.
 - The 1.1.1.1 app has one door: its own **tile in the phone's quick settings**. The shell may press a tile (`cmd statusbar click-tile`), and Shizuku gives
   LinkMeter the shell. So the switch presses that tile, exactly as a finger would, and then **reads what Android really has up**.
-- A press is a toggle and says nothing about its result. So LinkMeter looks first: is a VPN up, whose is it (`NetworkCapabilities.getOwnerUid`, which Android tells
-  the shell only), and presses only when the state is not the wanted one; afterwards it waits until the VPN is up (up to 14 s) or gone (up to 8 s) and answers
+- A press is a toggle and says nothing about its result. So LinkMeter looks first: is a VPN up, whose is it (Android's own list, `dumpsys vpn_management`, which the
+  shell may read: only the app named there can have a VPN up; `NetworkCapabilities.getOwnerUid` is blanked out for everybody else, the shell included), and presses only when the state is not the wanted one; afterwards it waits until the VPN is up (up to 14 s) or gone (up to 8 s) and answers
   with that. "On" on the tablet is never a guess.
 
 ## How it works
@@ -40,15 +40,18 @@ and connect".
   Another app's VPN is replaced, as when the user connects WARP by hand.
 - **The tablet's plain hotspot internet does not go through WARP**: Android sends tethered traffic out by the mobile network. **Fast Wi-Fi does**: LinkMeter carries it
   as the phone's own traffic. The line under the switch says which of the two it is.
-- **LinkMeter's own link stays**: Android marks the answers of a connection that came in from the hotspot, and they do not go into the VPN. Connections that are open at the moment the VPN comes up or goes
+- **LinkMeter's own link stays** as long as the VPN leaves private networks out, as Cloudflare documents for WARP (tried on a simulated Android 17: status, Fast Wi-Fi's
+  TCP and UDP all go on). **A VPN that takes everything** (a route for all of IPv4 and all of IPv6, nothing left out, no app may go round it) is another matter: Android then
+  lets the phone's apps hear nothing but the VPN (`ConnectivityService.getVpnIsolationInterface`), so LinkMeter no longer hears the hotspot at all. The helper sees that in
+  the VPN's routes (`WarpRules.shutsOut`); asked over the hotspot, "on" is then taken back at once and the tablet reads why (it could not even ask for "off" any more);
+  asked over Bluetooth it stays on, with a sentence about it. Connections that are open at the moment the VPN comes up or goes
   are cut once by Android; every part of LinkMeter reconnects by itself (it is the same as a hotspot restart, only shorter).
 - **Battery:** nothing runs because of this switch. WARP itself costs what WARP costs.
 
 ## Not known until the phone has tried it
 
-Whether the 1.1.1.1 app's tile keeps its own state (then no quick settings flash up), and how One UI 9 behaves. **Fast Wi-Fi while WARP is on:** its TCP connections have
-Android's mark (above); its one UDP socket (names, and apps that use UDP) has not, so Android sends those answers by the VPN's routes. That is fine as long as the VPN
-leaves private networks out, as Cloudflare documents for WARP; with a VPN that takes private networks too, the tablet would get no names over Fast Wi-Fi while it is on. WARP must have been
+Whether the 1.1.1.1 app's tile keeps its own state (then no quick settings flash up), and how One UI 9 behaves. Whether the
+1.1.1.1 app really leaves private networks out on this phone (if not, the switch says so and takes it back). WARP must have been
 connected once by hand in the 1.1.1.1 app (Android's VPN question, the app's terms); LinkMeter never answers either for the user.
 
 **Tests:** `tools/test/WarpRulesTest.java`, `FollowUpTest`, `WarpPreviewTest` (the switch on the real Home screen), `python3 tools/mutate_link.py warp`,
