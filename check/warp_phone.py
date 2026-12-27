@@ -139,16 +139,29 @@ sh("mkdir -p /data/data/{0}/shared_prefs; cp /data/local/tmp/cfg.tmp /data/data/
    "chmod 660 /data/data/{0}/shared_prefs/cfg.xml; restorecon -R /data/data/{0}; dumpsys deviceidle whitelist +{0}".format(PKG, u))
 print(sh("am start -W -n %s/.MainActivity" % PKG, 90).strip().replace("\n", " | ")[-160:])
 time.sleep(8)
+def inside(cmd, t=30):
+    """Runs a command as the device on the other end of the hotspot (its own network space)."""
+    with open("ns.tmp", "w") as f:
+        f.write(cmd + "\n")
+    adb.push("ns.tmp", "/data/local/tmp/ns.sh")
+    return sh("nsenter -t $(cat /data/local/tmp/lab.ns) -n sh /data/local/tmp/ns.sh", t)
+
+
 print(sh("""ip link add vt0 type veth peer name vt1; ip addr add 10.98.0.1/24 dev vt0; ip link set vt0 up
 ndc network interface add local vt0; ndc network route add local vt0 10.98.0.0/24
 (unshare -n sleep 100000 > /dev/null 2>&1 &) ; sleep 1; N=$(pidof sleep | cut -d' ' -f1); echo $N > /data/local/tmp/lab.ns
-ip link set vt1 netns $N; nsenter -t $N -n ip addr add 10.98.0.2/24 dev vt1; nsenter -t $N -n ip link set vt1 up; nsenter -t $N -n ip link set lo up
-nsenter -t $N -n ping -c 1 -W 2 10.98.0.1 | tail -2; ip rule | head -40; cat /proc/net/tcp6 /proc/net/tcp | grep -i ':223D' | head""", 60))
+ip link set vt1 netns $N""", 60))
+print(inside("ip addr add 10.98.0.2/24 dev vt1; ip link set vt1 up; ip link set lo up; ping -c 1 -W 2 10.98.0.1 | tail -2"))
+for i in range(45):
+    if parse.listening(sh("cat /proc/net/tcp /proc/net/tcp6"), 8765):
+        break
+    time.sleep(2)
+print("LinkMeter listens after", 2 * i, "s:", parse.listening(sh("cat /proc/net/tcp /proc/net/tcp6"), 8765))
 
 
 def ask(what, secs=12):
     a = time.time()
-    r = sh("printf '%s HTTP/1.0\\r\\nX-Token: %s\\r\\nContent-Length: 0\\r\\n\\r\\n' | nsenter -t $(cat /data/local/tmp/lab.ns) -n timeout %d nc 10.98.0.1 8765" % (what, SECRET, secs), secs + 10)
+    r = inside("printf '%s HTTP/1.0\\r\\nX-Token: %s\\r\\nContent-Length: 0\\r\\n\\r\\n' | timeout %d nc 10.98.0.1 8765" % (what, SECRET, secs), secs + 10)
     return r.split("\r\n\r\n")[-1].strip()[:4000] if "200" in r.split("\n")[0] or "409" in r.split("\n")[0] else "NO ANSWER " + r[:200], time.time() - a
 
 
@@ -166,7 +179,7 @@ warp_field("status over the hotspot, WARP off", '"st":"off"')
 sh("am start-foreground-service -n %s/standin.Vpn -a on" % WARP); time.sleep(5)
 print("VPN up:", vpn())
 warp_field("status over the hotspot, WARP on (no Shizuku here: whose it is is not known)", '"st":"?"')
-r = sh("dumpsys connectivity | grep -E 'VPN CONNECTED' | head -2; ip rule | head -40; ip route show table all | grep -E 'vt0|tun0' | head")
+r = sh("ip rule | grep -E 'tun|local_network' | head -12")
 print(r)
 s, took = ask("POST /act?name=warp_off")
 print("warp_off asked over the hotspot (no Shizuku: must say so):", s[:300], "%.1f s" % took)
