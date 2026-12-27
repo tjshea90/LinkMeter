@@ -65,6 +65,33 @@ final class WarpRules {
         return connected == on;
     }
 
+    /** The helper pressed the tile and the VPN did not follow. */
+    static String didNot(boolean on) {
+        return "the 1.1.1.1 app did not " + (on ? "connect" : "disconnect") + ". Open that app on the phone once and "
+                + (on ? "connect there; after that this switch can do it" : "look what it says");
+    }
+
+    /** What to do about the phone's lock screen, which no press of a tile gets past. */
+    enum Lock {
+        /** Not locked, or nothing has to be pressed. */
+        LEAVE,
+        /** Unlock it with the PIN saved for that, and lock it again afterwards. */
+        OPEN,
+        /** Locked, and no PIN may be typed: said at once, instead of after a press that cannot arrive. */
+        REFUSE
+    }
+
+    /**
+     * there: what was asked for is true already. shown: a lock screen that wants a PIN is on show. locked: Android would ask for the PIN now
+     * (not while something trusted keeps the phone open). mayType: LinkMeter has a PIN and may type it.
+     */
+    static Lock lock(boolean there, boolean shown, boolean locked, boolean mayType) {
+        if (there || !shown) {
+            return Lock.LEAVE;
+        }
+        return mayType ? Lock.OPEN : locked ? Lock.REFUSE : Lock.LEAVE;
+    }
+
     /** Only a plain component name goes into the shell's command line. */
     static boolean plainComponent(String flat) {
         return flat != null && flat.matches("[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+");

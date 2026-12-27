@@ -112,13 +112,18 @@ public class MainActivity extends Activity {
 
     /** What a pause ends: the tab on show, and the Bluetooth connection. */
     private void outOfSight() {
+        boolean late = heldOverPause;
         heldOverPause = false;
         if (cur != null) {
             cur.onHide();
         }
         if (Cfg.TABLET.equals(Cfg.mode(this))) {
             // no Bluetooth connection is kept while the app is out of sight (a run that goes on in the background opens a new one)
-            BtLink.closeSoon();
+            if (late) {
+                new Thread(BtLink::closeWhenFree, "linkmeter-bt-close").start(); // long after the pause: a job of another app may be on it by now
+            } else {
+                BtLink.closeSoon();
+            }
         }
     }
 
@@ -304,11 +309,8 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         AppStream.activityGone(this); // round 57 review R3: a Run app window left open ends with the activity
         ActivityLogView.closeOpen(); // an Activity Log viewer left open ends with the activity (its polling with it)
-        if (join != null) {
-            join.stop(JoinRules.End.LEFT);
-        }
         if (heldOverPause) {
-            outOfSight(); // destroyed behind Android's Wi-Fi settings: nothing of Home may go on
+            outOfSight(); // destroyed behind Android's Wi-Fi settings: nothing of Home (nor the looking for the hotspot) may go on
         }
         holdLock(false);
         releaseWatch();

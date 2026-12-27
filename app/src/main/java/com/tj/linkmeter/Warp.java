@@ -1,11 +1,13 @@
 package com.tj.linkmeter;
 
+import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.os.Build;
+import android.os.PowerManager;
 import android.os.Process;
 import android.os.SystemClock;
 import java.io.IOException;
@@ -15,7 +17,7 @@ import org.json.JSONObject;
 /**
  * Phone only. The WARP switch (docs/WARP.md): what the phone's status says about the 1.1.1.1 app, and "warp_on" / "warp_off" from the tablet.
  * Nothing runs by itself: the state is read when the tablet asks, from what Android tells any app (is a VPN up). Whose VPN it is Android tells
- * only the shell, so the helper is asked once for every VPN that comes up, never again for the same one.
+ * only the shell, so the helper is asked once for every VPN that comes up (again only if it gave no answer).
  */
 final class Warp {
     private Warp() {}
@@ -29,6 +31,9 @@ final class Warp {
     private static long knownNetwork;
     private static int knownOwner = -1;
     private static long askedNetwork;
+    private static long askedAt;
+    /** The helper gave no answer about this VPN: it is asked again, but not at every question of the tablet. */
+    private static final long ASK_AGAIN_MS = 60_000L;
     private static boolean asking;
     /** A switch is on its way; what the last one came to ("" while one runs, and before the first). */
     private static volatile boolean busy;
@@ -91,11 +96,13 @@ final class Warp {
             if (network == knownNetwork) {
                 return knownOwner;
             }
-            if (asking || network == askedNetwork || !Priv.ready()) {
+            long now = SystemClock.elapsedRealtime();
+            if (asking || network == askedNetwork && now - askedAt < ASK_AGAIN_MS || !Priv.ready()) {
                 return -1;
             }
             asking = true;
             askedNetwork = network;
+            askedAt = now;
         }
         final Context app = c.getApplicationContext();
         new Thread(() -> {
@@ -142,19 +149,38 @@ final class Warp {
     static synchronized String set(Context c, boolean on) throws IOException {
         aboutToSwitch();
         String words = "";
+        PowerManager pm = c.getSystemService(PowerManager.class);
+        KeyguardManager km = c.getSystemService(KeyguardManager.class);
+        final int uses = Screen.uses();
+        boolean sleepAgain = false;
         try {
-            if (uidOf(c) < 0) {
+            int warp = uidOf(c);
+            if (warp < 0) {
                 throw new Actions.NotDone("The 1.1.1.1 app is not installed on the phone.");
             }
             if (on && Cfg.activityLogOn(c) && ActivityVpn.state != ActivityVpn.State.OFF) {
                 // the phone has room for one VPN: 1.1.1.1 would end the log without a word
                 throw new Actions.NotDone("The phone's Activity Log is on, and Android has room for one VPN. Switch the log off on the phone first, then WARP on.");
             }
+            boolean shown = km.isKeyguardSecure() && km.isKeyguardLocked();
+            WarpRules.Lock lock = WarpRules.lock(Boolean.TRUE.equals(WarpRules.reached(on, state(c, warp))), shown, km.isDeviceLocked(),
+                    Cfg.screenControl(c) && PhonePin.mayType(c)); // (screen control off on the phone: nobody types on it from the tablet)
+            if (lock != WarpRules.Lock.LEAVE) {
+                String typed = "";
+                if (lock == WarpRules.Lock.OPEN) {
+                    boolean dark = !pm.isInteractive();
+                    typed = Screen.unlockIfSaved(c);
+                    sleepAgain = dark || !km.isKeyguardLocked(); // as it was: dark, and locked
+                }
+                if (km.isDeviceLocked()) {
+                    throw new Actions.NotDone("WARP could not be switched " + (on ? "on." : "off.") + Screen.lockedNote(c, typed));
+                }
+            }
             String line = SwitchWords.resultLine(Cells.shellMain(c, "warp " + (on ? "on" : "off")).out);
             know(line, 2);
             SwitchWords.Said s = WarpRules.said(on, line);
             if (!s.done) {
-                throw new Actions.NotDone(s.text);
+                throw new Actions.NotDone(s.text + (km.isKeyguardLocked() ? " The phone is locked: unlock it and try again." : ""));
             }
             words = s.text;
             return words;
@@ -163,7 +189,14 @@ final class Warp {
             throw e;
         } finally {
             said = words;
-            busy = false;
+            busy = false; // (what the switch came to is known: the tablet need not wait for the phone to go dark)
+            if (sleepAgain && Screen.uses() == uses) { // not when the phone's screen was asked for meanwhile (a Wake, an app)
+                try {
+                    Screen.powerNow(c, false, false);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
         }
     }
 }

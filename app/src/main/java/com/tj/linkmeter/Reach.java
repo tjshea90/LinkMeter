@@ -48,6 +48,18 @@ final class Reach {
         Client.Resp call(String method, String target, int readMs, boolean pressed) throws IOException;
     }
 
+    /**
+     * What an error says when a request reached the phone and only its answer did not come back: what was asked for may well be done, or be on its
+     * way. Every such error holds one of the two ({@link BtLink#call}).
+     */
+    static final String MAY_BE_DONE = "the phone may or may not have done it";
+    static final String MAY_BE_DOING = "it may still be doing it";
+
+    /** Is this error a lost answer, not a "no"? */
+    static boolean mayBeDone(String error) {
+        return error != null && (error.contains(MAY_BE_DONE) || error.contains(MAY_BE_DOING));
+    }
+
     /** Round 57 review R5: this tablet closed its own Bluetooth connection while asking (the app left the screen): not a failure of the link. */
     static final class ClosedHere extends IOException {
         ClosedHere(String why) {

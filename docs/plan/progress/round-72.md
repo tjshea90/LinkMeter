@@ -40,3 +40,8 @@
 - Android 17 phone: FOUND A REAL FAULT: every "warp"/"vpn-owner" helper call failed: "SecurityException: Package android does not belong to 2000" (ConnectivityManager keeps the system context). Fixed: its mContext is set to the shell's context (WarpHelper.run). Second run on its way.
 - Previews on the whole tree: all pass but the ones that fail on v0.2.357 too (typingFieldAllowsGlide, typingFieldFollowsAnyKeyboard, theTextsButtonCountsNewTexts).
 - glue breakages: rewritten (tools/mutate_wifi_glue.py, --part i/n, PREVIEW_RUN=script); gaps found by it closed with 6 new scenarios.
+
+## Review findings being fixed (2026-12-27, later)
+- R1-R5, R7-R9 fixed in the app code with a test each (WifiFollowPreviewTest 44/44, JoinLinkPreviewTest 2/2, DeepSleep 13/13). R10 (docs) and R6 (Fast Wi-Fi's UDP while a VPN takes everything) open.
+- WARP on a phone locked with a PIN: no press reaches a tile (seen on simulated Android 17). Warp.set now unlocks with the saved PIN (Screen.unlockIfSaved), presses, puts the phone back to sleep; no PIN saved: says so at once.
+- Next: check branch: priv must be 2 (not 2000) in phone_stand.py; stand-in VPN must call VpnService.prepare; the app's phone service is started with `am start-foreground-service .../.SenderService`; a build with Priv going through a shell socket (nc -L sh) to try the whole chain with a locked phone; UDP of Fast Wi-Fi with the VPN up.

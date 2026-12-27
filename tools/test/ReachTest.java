@@ -526,8 +526,42 @@ public final class ReachTest {
         }
     }
 
+    /** A lost answer is told apart from a "no", also in the longer sentence made of it; a phone that was not reached is never "may be done". */
+    private static void lostAnswers() {
+        for (boolean known : new boolean[] {true, false}) {
+            for (final String why : new String[] {Reach.MAY_BE_DONE, Reach.MAY_BE_DOING, "the phone did not answer the Bluetooth call"}) {
+                Reach r = new Reach(new Reach.Wifi() {
+                    @Override
+                    public boolean known() {
+                        return known;
+                    }
+
+                    @Override
+                    public Client.Resp call(String method, String target, int readMs) throws IOException {
+                        throw new Client.ConnectFailed(new IOException("failed to connect"));
+                    }
+                }, new Reach.Bluetooth() {
+                    @Override
+                    public boolean ready() {
+                        return true;
+                    }
+
+                    @Override
+                    public Client.Resp call(String method, String target, int readMs, boolean pressed) throws IOException {
+                        throw new IOException("the Bluetooth connection was lost while asking (" + why + ": look at the status)");
+                    }
+                }, () -> 1L);
+                String said = r.call("POST", "/act?name=hotspot_on", 1000).error;
+                check(Reach.mayBeDone(said) == !why.contains("did not answer"), "a lost answer, or none: " + said);
+            }
+        }
+        check(!Reach.mayBeDone(null) && !Reach.mayBeDone("") && !Reach.mayBeDone("The hotspot could not be switched on: the phone refused the request."),
+                "a refusal is a refusal");
+    }
+
     public static void main(String[] a) {
         scenarios();
+        lostAnswers();
         pressesAndTimes();
         hotspotOnly();
         random();

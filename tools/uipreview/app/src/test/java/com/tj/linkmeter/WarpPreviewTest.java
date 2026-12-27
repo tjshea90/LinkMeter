@@ -118,10 +118,34 @@ public class WarpPreviewTest {
         MainActivity a = tablet();
         settle();
         pressWarp(a);
-        p.btDelayMs = 700; // the next status takes a while and still says the old thing
+        p.btDelayMs = 3000; // the next status takes a while and still says the old thing
         settle();
         check(warpSwitch(a).isChecked(), "stays on");
         mustShow(a, "WARP is on.");
+        p.btDelayMs = 0;
+    }
+
+    /** Another tab and back while the press is on its way: the switch, built anew, still shows the press (review R8). */
+    @Test
+    public void aTabChangeKeepsThePress() throws Exception {
+        Pretend p = phone("bt", "{\"st\":\"off\"}");
+        p.actReply = "{\"ok\":true,\"out\":\"WARP is on.\"}";
+        MainActivity a = tablet();
+        settle();
+        p.btDelayMs = 7000;
+        pressWarp(a);
+        settle();
+        a.openTab(Tab.SPEED);
+        settle();
+        a.openTab(Tab.HOME);
+        settle();
+        check(warpSwitch(a).isChecked() && !warpSwitch(a).isEnabled(), "still the press");
+        mustShow(a, "Connecting…");
+        p.btDelayMs = 0;
+        p.status = status("{\"st\":\"on\",\"said\":\"WARP is on.\"}");
+        Thread.sleep(7000);
+        settle();
+        check(warpSwitch(a).isChecked() && warpSwitch(a).isEnabled(), "and then the answer");
     }
 
     /** What else can hold the phone's one VPN place. */

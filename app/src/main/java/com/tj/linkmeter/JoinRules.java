@@ -136,6 +136,9 @@ final class JoinRules {
         return "Tablet: looking for the hotspot…";
     }
 
+    /** The tablet has joined a network. Which one is known only when the phone has answered over it: another saved network may have been first. */
+    static final String JOINED_LINE = "Tablet: on Wi-Fi, asking the phone over it.";
+
     /** The phone's half. sent: the phone took the request; on: its status shows the hotspot on. */
     static String phoneLine(boolean sent, boolean on, boolean fromAirplane) {
         if (on) {
