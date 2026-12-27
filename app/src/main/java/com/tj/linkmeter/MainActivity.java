@@ -304,11 +304,8 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         AppStream.activityGone(this); // round 57 review R3: a Run app window left open ends with the activity
         ActivityLogView.closeOpen(); // an Activity Log viewer left open ends with the activity (its polling with it)
-        if (join != null) {
-            join.stop(JoinRules.End.LEFT);
-        }
         if (heldOverPause) {
-            outOfSight(); // destroyed behind Android's Wi-Fi settings: nothing of Home may go on
+            outOfSight(); // destroyed behind Android's Wi-Fi settings: nothing of Home (nor the looking for the hotspot) may go on
         }
         holdLock(false);
         releaseWatch();
