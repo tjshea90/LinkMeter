@@ -45,3 +45,10 @@
 - R1-R5, R7-R9 fixed in the app code with a test each (WifiFollowPreviewTest 44/44, JoinLinkPreviewTest 2/2, DeepSleep 13/13). R10 (docs) and R6 (Fast Wi-Fi's UDP while a VPN takes everything) open.
 - WARP on a phone locked with a PIN: no press reaches a tile (seen on simulated Android 17). Warp.set now unlocks with the saved PIN (Screen.unlockIfSaved), presses, puts the phone back to sleep; no PIN saved: says so at once.
 - Next: check branch: priv must be 2 (not 2000) in phone_stand.py; stand-in VPN must call VpnService.prepare; the app's phone service is started with `am start-foreground-service .../.SenderService`; a build with Priv going through a shell socket (nc -L sh) to try the whole chain with a locked phone; UDP of Fast Wi-Fi with the VPN up.
+
+## Emulator run 52056507781 (2026-12-27 04:35Z), what it showed
+- TABLET: new version: settings page at the press, closes itself, LinkMeter in front again (7.8 s; 28 s when the network came up 9 s after the press, v0.2.357 28.6 s: the join itself is not faster there, look at Android's own log in run 3). The "Wi-Fi on" cases were wrong (the tablet had not yet noticed the lost network). Run 3 (9dee500) repeats each case twice.
+- PHONE: `NetworkCapabilities.getOwnerUid()` is ALWAYS -1 for the shell too (ConnectivityService redacts it for everybody but the owner). So the switch said "did not connect" although WARP was on. Needs another way to know whose VPN it is: `dumpsys` (shell has DUMP).
+- A VPN that takes everything (default route v4 and v6, no excluded routes, no allowBypass) ISOLATES the phone's apps from the hotspot (Android lets a covered app hear only the VPN's interface): LinkMeter's whole link (8765, relay) is dead until it is off. A VPN that leaves private networks out: link, relay TCP and UDP all fine.
+  Plan: after "on", look at the VPN's routes; if it shuts the tablet out and the request came over the hotspot, switch it off again and say why.
+- Fast Wi-Fi's relay with WARP-like VPN (private networks excluded): TCP ok, UDP 4 of 4.
