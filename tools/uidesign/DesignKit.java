@@ -242,4 +242,31 @@ class DesignKit {
     static final Icons.Kind[] TABS = {Icons.Kind.HOUSE, Icons.Kind.GAUGE, Icons.Kind.BARS, Icons.Kind.PHONE, Icons.Kind.SCREEN, Icons.Kind.FOLDER, Icons.Kind.HANDSET,
         Icons.Kind.CHAT, Icons.Kind.GEAR};
     static final String[] NAMES = {"Home", "Speed", "Signal", "Phone", "Screen", "Files", "Calls", "Texts", "Settings"};
+
+    /** Made-up conversations: name, last words, when, unread. */
+    static final String[][] TEXTS = {{"Alex Rivera", "Let me know if 7 still works for you?", "2:58 AM", "1"}, {"Mom", "Great! Love you. Call me when you get a chance", "2:30 AM", "1"},
+        {"Sam Patel", "Perfect, thanks", "Yesterday", ""}, {"Jordan, Priya, Chris", "Count me in", "Yesterday", ""}, {"Verizon", "Your bill is ready", "Wed", ""},
+        {"Dr. Chen\u2019s Office", "See you Thursday at 10", "Wed", ""}, {"22395", "Your verification code expires in 10 minutes", "Mon", ""},
+        {"Taylor Brooks", "Did you see the game last night?", "Dec 18", ""}, {"(555) 333-4444", "I can come on Friday at 3", "Dec 15", ""}};
+
+    static String initials(String n) {
+        String[] w = n.split("[ ,]+");
+        if (!Character.isLetter(n.charAt(0))) {
+            return "#";
+        }
+        return w.length > 1 ? "" + w[0].charAt(0) + w[1].charAt(0) : "" + w[0].charAt(0);
+    }
+
+    /** A view of a set size inside a cell that is as wide as its neighbours. */
+    View held(View v) {
+        LinearLayout r = row();
+        r.addView(v);
+        return r;
+    }
+
+    TextView one(TextView v) {
+        v.setSingleLine(true);
+        v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        return v;
+    }
 }

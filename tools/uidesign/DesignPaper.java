@@ -244,4 +244,95 @@ final class DesignPaper extends DesignKit {
         l.addView(a);
         return page(BG, l, bar(3));
     }
+
+    View texts() {
+        LinearLayout l = screen();
+        l.setPadding(dp(22), dp(20), dp(22), 0);
+        LinearLayout h = row();
+        h.addView(t("Texts", 30, INK, SERIF), share(1, W));
+        h.addView(icon(Icons.Kind.SEARCH, 24, INK, 1.8f));
+        LinearLayout n = row();
+        n.setGravity(Gravity.CENTER);
+        n.setBackground(shape(INK, dp(13), 0, 0));
+        n.addView(icon(Icons.Kind.PLUS, 20, BG, 2f));
+        n.addView(t("New", 14, BG, MED), lp(W, W, 6, 0, 0, 0));
+        n.setPadding(dp(13), 0, dp(16), 0);
+        h.addView(n, lp(W, dp(42), 18, 0, 0, 0));
+        l.addView(h, top(8));
+        l.addView(new View(c), lp(M, dp(12), 0, 0, 0, 0));
+        int[] tint = {0xFFDFE9E1, 0xFFF0DFD3, 0xFFE4E1EC, 0xFFEDE6CF};
+        int[] deep = {GREEN, CLAY, 0xFF51487A, 0xFF7A6318};
+        int k = 0;
+        for (String[] m : TEXTS) {
+            boolean unread = !m[3].isEmpty();
+            LinearLayout r = row();
+            LinearLayout a = row();
+            a.setGravity(Gravity.CENTER);
+            a.setBackground(shape(tint[k % 4], dp(22), 0, 0));
+            a.addView(t(initials(m[0]), 13, deep[k % 4], MED));
+            k++;
+            r.addView(a, lp(dp(44), dp(44), 0, 0, 14, 0));
+            LinearLayout x = col();
+            x.addView(one(t(m[0], 15.5f, INK, unread ? face("sans-serif", Typeface.BOLD) : MED)));
+            x.addView(one(t(m[1], 13.5f, unread ? INK : SOFT, REG)), lp(W, W, 0, 5, 0, 0));
+            r.addView(x, share(1, W));
+            LinearLayout y = col();
+            y.setGravity(Gravity.END);
+            y.addView(t(m[2], 11.5f, unread ? GREEN : SOFT, unread ? MED : REG), lp(W, W, 0, 0, 0, 0));
+            y.addView(dot(8, unread ? GREEN : 0), lp(dp(8), dp(8), 0, 8, 0, 0));
+            r.addView(y, lp(W, W, 10, 0, 0, 0));
+            r.setMinimumHeight(dp(76));
+            l.addView(r);
+            l.addView(line(LINE, 1));
+        }
+        return page(BG, l, bar(7));
+    }
+
+    View speed() {
+        LinearLayout l = screen();
+        l.addView(kicker("LinkMeter", "Fast Wi-Fi", GREEN));
+        l.addView(t("Speed", 30, INK, SERIF), top(20));
+        LinearLayout n = new LinearLayout(c);
+        n.setBaselineAligned(true);
+        TextView big = t("84.2", 92, INK, SERIF);
+        big.setLetterSpacing(-0.03f);
+        n.addView(big);
+        n.addView(t("Mbps down", 17, SOFT, REG), lp(W, W, 12, 0, 0, 0));
+        l.addView(n, top(34));
+        l.addView(draw(-1, 130, (cv, w, h, p) -> {
+            float[] v = {0.1f, 0.35f, 0.52f, 0.5f, 0.66f, 0.72f, 0.69f, 0.8f, 0.86f, 0.82f, 0.88f, 0.9f, 0.87f};
+            android.graphics.Path q = new android.graphics.Path();
+            for (int i = 0; i < v.length; i++) {
+                float x = w * i / (v.length - 1);
+                float y = h - h * 0.92f * v[i];
+                if (i == 0) {
+                    q.moveTo(x, y);
+                } else {
+                    q.lineTo(x, y);
+                }
+            }
+            android.graphics.Path area = new android.graphics.Path(q);
+            area.lineTo(w, h);
+            area.lineTo(0, h);
+            area.close();
+            p.fill.setColor(WASH);
+            cv.drawPath(area, p.fill);
+            p.set(GREEN, dp(2.4f));
+            cv.drawPath(q, p.stroke);
+            p.set(LINE, dp(1));
+            cv.drawLine(0, h, w, h, p.stroke);
+        }), lp(M, dp(130), 0, 26, 0, 0));
+        l.addView(fill());
+        LinearLayout f = col();
+        f.setPadding(dp(4), 0, dp(4), 0);
+        f.addView(meter("Ping", "38 ms", "steady", dot(1, 0)));
+        f.addView(line(LINE, 1));
+        f.addView(meter("Download", "84.2 Mbps", "best today 91", dot(1, 0)));
+        f.addView(line(LINE, 1));
+        f.addView(meter("Upload", "12.6 Mbps", "best today 14", dot(1, 0)));
+        l.addView(f);
+        l.addView(fill());
+        l.addView(pill("Test again", 16.5f, MED, INK, BG, 16, 0, 58), lp(M, dp(58), 0, 0, 0, 6));
+        return page(BG, l, bar(1));
+    }
 }

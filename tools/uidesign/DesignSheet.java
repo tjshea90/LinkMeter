@@ -35,6 +35,8 @@ public class DesignSheet {
             draw("line-home-" + i, a -> new DesignLine(a).home(s));
         }
         draw("line-phone", a -> new DesignLine(a).phone());
+        draw("line-texts", a -> new DesignLine(a).texts());
+        draw("line-speed", a -> new DesignLine(a).speed());
     }
 
     @Test
@@ -44,6 +46,8 @@ public class DesignSheet {
             draw("paper-home-" + i, a -> new DesignPaper(a).home(s));
         }
         draw("paper-phone", a -> new DesignPaper(a).phone());
+        draw("paper-texts", a -> new DesignPaper(a).texts());
+        draw("paper-speed", a -> new DesignPaper(a).speed());
     }
 
     @Test
@@ -53,5 +57,7 @@ public class DesignSheet {
             draw("console-home-" + i, a -> new DesignConsole(a).home(s));
         }
         draw("console-phone", a -> new DesignConsole(a).phone());
+        draw("console-texts", a -> new DesignConsole(a).texts());
+        draw("console-speed", a -> new DesignConsole(a).speed());
     }
 }

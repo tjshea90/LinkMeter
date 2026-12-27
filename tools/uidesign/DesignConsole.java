@@ -17,7 +17,7 @@ final class DesignConsole extends DesignKit {
     private static final int OFF = 0xFF3B3733;
     private static final int LIT = 0xFFFF7A3D;
     private static final int ONLIT = 0xFF1A0D05;
-    private static final int LITSOFT = 0xFF5B2A12;
+    private static final int LITSOFT = 0xFF4A1F0B;
     private static final int CREAM = 0xFFF1E9DC;
     private static final Typeface REG = face("sans-serif", 0);
     private static final Typeface MED = face("sans-serif-medium", 0);
@@ -128,7 +128,7 @@ final class DesignConsole extends DesignKit {
         LinearLayout x = col();
         x.addView(t("Hotspot", 15, on ? LITSOFT : SOFT, MED));
         x.addView(fill());
-        x.addView(t(state == 0 ? "Off" : on ? "On" : "Starting\u2026", state == 1 ? 32 : 46, on ? ONLIT : INK, BOLD), lp(W, W, 0, 0, 0, state == 1 ? 10 : 0));
+        x.addView(t(state == 0 ? "Off" : on ? "On" : "Starting\u2026", state == 1 ? 34 : 54, on ? ONLIT : INK, BOLD), lp(W, W, 0, 0, 0, state == 1 ? 10 : 0));
         if (state == 1) {
             x.addView(step(true, "Airplane mode ended"));
             x.addView(step(false, "Phone starts its hotspot"));
@@ -139,10 +139,10 @@ final class DesignConsole extends DesignKit {
         k.addView(x, share(1, M));
         LinearLayout b = col();
         b.setGravity(Gravity.CENTER);
-        b.setBackground(shape(on ? ONLIT : state == 1 ? OFF : LIT, dp(56), 0, 0));
+        b.setBackground(shape(on ? ONLIT : state == 1 ? OFF : LIT, dp(66), 0, 0));
         b.addView(icon(state == 1 ? Icons.Kind.CLOSE : Icons.Kind.POWER, 42, on ? LIT : state == 1 ? INK : ONLIT, 3.2f));
         b.addView(t(on ? "Turn off" : state == 1 ? "Stop" : "Turn on", 12.5f, on ? CREAM : state == 1 ? INK : ONLIT, MED), lp(W, W, 0, 6, 0, 0));
-        k.addView(b, lp(dp(112), dp(112), 0, 0, 0, 0));
+        k.addView(b, lp(dp(132), dp(132), 0, 0, 0, 0));
         return k;
     }
 
@@ -151,17 +151,17 @@ final class DesignConsole extends DesignKit {
         l.setPadding(dp(16), dp(16), dp(16), dp(14));
         boolean on = state == 2;
         l.addView(head("LinkMeter", on ? "On the hotspot" : "Bluetooth", on ? LIT : SOFT));
-        l.addView(hot(state), lp(M, dp(196), 0, 16, 0, 0));
+        l.addView(hot(state), lp(M, dp(262), 0, 16, 0, 0));
         l.addView(pair(toggle("WARP", on ? "1.1.1.1 is connected" : "1.1.1.1 on the phone", Icons.Kind.LOCK, on),
-                toggle("Fast Wi-Fi", "Full speed for the tablet", Icons.Kind.HOTSPOT, on), 134), top(10));
+                toggle("Fast Wi-Fi", "Full speed for the tablet", Icons.Kind.HOTSPOT, on), 170), top(10));
         LinearLayout g = row();
-        g.addView(gauge("Battery", cells(0.76f), "76%", on ? "30\u00B0C" : "26\u00B0C"), share(1, dp(142)));
+        g.addView(gauge("Battery", cells(0.76f), "76%", on ? "30\u00B0C" : "26\u00B0C"), share(1, dp(176)));
         g.addView(new View(c), new LinearLayout.LayoutParams(dp(10), 1));
-        g.addView(gauge("Signal", bars(46, 30, on ? 2 : 0, INK, OFF, 2), on ? "Fair" : "Off", on ? "5G UW" : "airplane mode"), share(1, dp(142)));
+        g.addView(gauge("Signal", bars(46, 30, on ? 2 : 0, INK, OFF, 2), on ? "Fair" : "Off", on ? "5G UW" : "airplane mode"), share(1, dp(176)));
         g.addView(new View(c), new LinearLayout.LayoutParams(dp(10), 1));
-        g.addView(gauge("Tablet link", bars(46, 30, on ? 4 : 0, INK, OFF, 2), on ? "Excellent" : "\u2013", on ? "5 GHz" : "not joined"), share(1, dp(142)));
+        g.addView(gauge("Tablet link", bars(46, 30, on ? 4 : 0, INK, OFF, 2), on ? "Excellent" : "\u2013", on ? "joined" : "not joined"), share(1, dp(176)));
         l.addView(g, top(10));
-        l.addView(pair(act("Sleep screen", Icons.Kind.PHONE), act("Standby", Icons.Kind.POWER), 56), top(10));
+        l.addView(pair(act("Sleep screen", Icons.Kind.PHONE), act("Standby", Icons.Kind.CLOCK), 70), top(10));
         l.addView(fill());
         TextView s = t(on ? "Updated just now" : "Reached over Bluetooth just now", 12, SOFT, REG);
         s.setGravity(Gravity.CENTER);
@@ -230,9 +230,119 @@ final class DesignConsole extends DesignKit {
         b.addView(line("LinkMeter's saver", "While the tablet is connected", choice(0, "Automatic", "Off")), top(12));
         b.addView(line("Android's Battery saver", "Kept off while the hotspot is on", t("Off", 14.5f, SOFT, MED)), top(16));
         l.addView(b, top(10));
-        l.addView(pair(toggle("Wi-Fi", "The phone's own", Icons.Kind.HOTSPOT, false), toggle("Location", "Off saves battery", Icons.Kind.LOCATION, false), 126), top(10));
-        l.addView(pair(toggle("WARP", "1.1.1.1 is connected", Icons.Kind.LOCK, true), toggle("Bluetooth link", "Ready to wake the phone", Icons.Kind.BLUETOOTH, true), 126), top(10));
-        l.addView(pair(act("Restart\u2026", Icons.Kind.FLIP), act("Power off\u2026", Icons.Kind.POWER), 56), top(10));
+        l.addView(pair(toggle("Wi-Fi", "The phone's own", Icons.Kind.HOTSPOT, false), toggle("Location", "Off saves battery", Icons.Kind.LOCATION, false), 160), top(10));
+        l.addView(pair(toggle("WARP", "1.1.1.1 is connected", Icons.Kind.LOCK, true), toggle("Bluetooth link", "Ready to wake the phone", Icons.Kind.BLUETOOTH, true), 160), top(10));
+        l.addView(pair(act("Restart\u2026", Icons.Kind.FLIP), act("Power off\u2026", Icons.Kind.POWER), 64), top(10));
         return page(BG, l, bar(3));
+    }
+
+    View texts() {
+        LinearLayout l = col();
+        l.setPadding(dp(16), dp(16), dp(16), 0);
+        LinearLayout h = row();
+        h.addView(t("Texts", 20, INK, BOLD), share(1, W));
+        LinearLayout q = row();
+        q.setGravity(Gravity.CENTER);
+        q.setBackground(shape(KEY, dp(14), 0, 0));
+        q.addView(icon(Icons.Kind.SEARCH, 22, INK, 1.9f));
+        h.addView(q, lp(dp(46), dp(42), 0, 0, 8, 0));
+        LinearLayout n = row();
+        n.setGravity(Gravity.CENTER);
+        n.setBackground(shape(LIT, dp(14), 0, 0));
+        n.addView(icon(Icons.Kind.PLUS, 20, ONLIT, 2.4f));
+        n.addView(t("New", 14, ONLIT, MED), lp(W, W, 6, 0, 0, 0));
+        n.setPadding(dp(13), 0, dp(16), 0);
+        h.addView(n, lp(W, dp(42), 0, 0, 0, 0));
+        l.addView(h);
+        LinearLayout box = null;
+        for (int i = 0; i < TEXTS.length; i++) {
+            String[] m = TEXTS[i];
+            boolean unread = !m[3].isEmpty();
+            if (i == 0 || i == 2) {
+                box = col();
+                box.setBackground(shape(i == 0 ? KEY : KEY2, dp(20), 0, 0));
+                box.setPadding(dp(14), dp(4), dp(16), dp(4));
+                l.addView(box, top(i == 0 ? 16 : 10));
+            }
+            LinearLayout r = row();
+            LinearLayout a = row();
+            a.setGravity(Gravity.CENTER);
+            a.setBackground(shape(unread ? CREAM : OFF, dp(14), 0, 0));
+            a.addView(t(initials(m[0]), 13, unread ? ONLIT : INK, MED));
+            r.addView(a, lp(dp(44), dp(44), 0, 0, 13, 0));
+            LinearLayout x = col();
+            x.addView(one(t(m[0], 15.5f, INK, unread ? BOLD : MED)));
+            x.addView(one(t(m[1], 13, unread ? INK : SOFT, REG)), lp(W, W, 0, 5, 0, 0));
+            r.addView(x, share(1, W));
+            LinearLayout y = col();
+            y.setGravity(Gravity.END);
+            y.addView(t(m[2], 11.5f, unread ? LIT : SOFT, MED), lp(W, W, 0, 0, 0, 0));
+            y.addView(dot(9, unread ? LIT : 0), lp(dp(9), dp(9), 0, 8, 0, 0));
+            r.addView(y, lp(W, W, 10, 0, 0, 0));
+            r.setMinimumHeight(dp(72));
+            box.addView(r);
+        }
+        return page(BG, l, bar(7));
+    }
+
+    private View run(final float part, final int on) {
+        return draw(-1, 54, (cv, w, h, p) -> {
+            int n = 28;
+            float gap = dp(4);
+            float bw = (w - (n - 1) * gap) / n;
+            for (int i = 0; i < n; i++) {
+                p.fill.setColor(i < Math.round(part * n) ? on : OFF);
+                cv.drawRoundRect(i * (bw + gap), 0, i * (bw + gap) + bw, h, dp(3), dp(3), p.fill);
+            }
+        });
+    }
+
+    private View figure(String name, String value, String unit, String say) {
+        LinearLayout k = key(KEY2);
+        k.addView(t(name, 12.5f, SOFT, REG));
+        k.addView(fill());
+        LinearLayout r = new LinearLayout(c);
+        r.setBaselineAligned(true);
+        r.addView(t(value, 26, INK, BOLD));
+        r.addView(t(unit, 12.5f, SOFT, MED), lp(W, W, 4, 0, 0, 0));
+        k.addView(r);
+        k.addView(t(say, 12, SOFT, REG), lp(W, W, 0, 6, 0, 0));
+        return k;
+    }
+
+    View speed() {
+        LinearLayout l = col();
+        l.setPadding(dp(16), dp(16), dp(16), dp(14));
+        l.addView(head("Speed", "Fast Wi-Fi", LIT));
+        LinearLayout k = key(KEY);
+        k.setBackground(shape(KEY, dp(26), 0, 0));
+        k.setPadding(dp(22), dp(20), dp(22), dp(24));
+        k.addView(t("Download", 15, SOFT, MED));
+        LinearLayout n = new LinearLayout(c);
+        n.setBaselineAligned(true);
+        n.addView(t("84.2", 88, INK, BOLD));
+        n.addView(t("Mbps", 17, SOFT, MED), lp(W, W, 10, 0, 0, 0));
+        k.addView(n, top(26));
+        k.addView(fill());
+        k.addView(run(0.66f, LIT));
+        LinearLayout sc = row();
+        for (String x : new String[] {"0", "10", "25", "50", "100", "200"}) {
+            TextView v = t(x, 11.5f, SOFT, MED);
+            v.setGravity(x.equals("0") ? Gravity.START : x.equals("200") ? Gravity.END : Gravity.CENTER);
+            sc.addView(v, share(1, W));
+        }
+        k.addView(sc, top(10));
+        l.addView(k, lp(M, dp(430), 0, 16, 0, 0));
+        LinearLayout g = row();
+        g.addView(figure("Ping", "38", "ms", "steady"), share(1, dp(164)));
+        g.addView(new View(c), new LinearLayout.LayoutParams(dp(10), 1));
+        g.addView(figure("Down", "84.2", "", "best today 91"), share(1, dp(164)));
+        g.addView(new View(c), new LinearLayout.LayoutParams(dp(10), 1));
+        g.addView(figure("Up", "12.6", "", "best today 14"), share(1, dp(164)));
+        l.addView(g, top(10));
+        TextView b = pill("Test again", 17, BOLD, LIT, ONLIT, 20, 0, 72);
+        l.addView(b, lp(M, dp(72), 0, 10, 0, 0));
+        l.addView(fill());
+        return page(BG, l, bar(1));
     }
 }
