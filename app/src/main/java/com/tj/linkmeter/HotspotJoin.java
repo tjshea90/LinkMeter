@@ -22,6 +22,9 @@ import android.widget.Toast;
  * <p>UI thread only. One looking at a time; {@link #start} while one runs begins anew.
  */
 final class HotspotJoin {
+    /** What the last press came to, with its times, for the Information box (Screen tab): the one way to see on the real tablet where time goes. */
+    static volatile String last = "";
+
     /** The screen that shows the looking. */
     interface Host {
         /** Something it shows has changed. */
@@ -37,6 +40,8 @@ final class HotspotJoin {
     private boolean active;
     private int gen;
     private long since;
+    /** The Wi-Fi network the tablet was on at the press, if any (the settings can be asked for then too): being on it still is no news. */
+    private long networkBefore = TabletWifiRules.NO_NETWORK;
     private long phoneOnAt = -1;
     private int looks;
     private long lastLookAt;
@@ -90,7 +95,9 @@ final class HotspotJoin {
         painted = "";
         since = SystemClock.elapsedRealtime();
         lastLookAt = since;
+        networkBefore = TabletWifi.network(act);
         phoneOnAt = phoneOn ? since : -1;
+        last = "the tablet's Wi-Fi " + (Boolean.TRUE.equals(TabletWifi.on(act)) ? "on" : "off") + " at the press" + (phoneOn ? ", the phone's hotspot on" : "");
         if (follow && Boolean.FALSE.equals(TabletWifi.on(act))) {
             final Context app = act.getApplicationContext();
             new Thread(() -> {
@@ -130,6 +137,7 @@ final class HotspotJoin {
     void phoneOn() {
         if (active && phoneOnAt < 0) {
             phoneOnAt = SystemClock.elapsedRealtime();
+            log("the phone says on");
             changed();
             look();
         }
@@ -153,6 +161,7 @@ final class HotspotJoin {
         }
         covers = false;
         ours = false;
+        log("back in LinkMeter");
         if (Boolean.FALSE.equals(TabletWifi.on(act)) && Net.wifi(act) == null) {
             end(JoinRules.End.WIFI_STILL_OFF);
         } else {
@@ -172,6 +181,7 @@ final class HotspotJoin {
         try {
             act.startActivityForResult(new Intent(Settings.ACTION_WIFI_SETTINGS), MainActivity.REQ_JOIN);
             ours = true;
+            log("Android's Wi-Fi settings opened");
         } catch (RuntimeException e) {
             otherScreens(g); // no such screen on this Android, or it is not allowed
             return;
@@ -191,6 +201,7 @@ final class HotspotJoin {
 
     /** The settings did not come up: Android's small Wi-Fi panels (which LinkMeter cannot close), as before round 72. */
     private void otherScreens(final int g) {
+        log("they did not come up, the small panels are tried");
         TabletWifi.showSwitch(act, shown -> {
             if (!active || g != gen) {
                 return;
@@ -236,6 +247,7 @@ final class HotspotJoin {
         } catch (RuntimeException e) {
             // refused: Android's own looks go on, and the card offers the Wi-Fi settings
         }
+        log(taken ? "a look" : "a look refused by Android");
         if (!taken) {
             refusedLook = true;
             changed();
@@ -250,7 +262,9 @@ final class HotspotJoin {
         if (!active || g != gen) {
             return;
         }
-        JoinRules.End over = JoinRules.over(Net.joined(act), screenOn(), SystemClock.elapsedRealtime() - since);
+        long network = TabletWifi.network(act);
+        boolean joined = network != TabletWifiRules.NO_NETWORK && network != networkBefore && Net.joined(act);
+        JoinRules.End over = JoinRules.over(joined, screenOn(), SystemClock.elapsedRealtime() - since);
         if (over != null) {
             end(over);
             return;
@@ -273,13 +287,19 @@ final class HotspotJoin {
         }
     }
 
+    private void log(String what) {
+        last = last + "; " + what + " " + (SystemClock.elapsedRealtime() - since + 500) / 1000 + " s";
+    }
+
     private void end(JoinRules.End why) {
         active = false;
+        log(why.name().toLowerCase(java.util.Locale.US).replace('_', ' ') + " after");
         gen++;
         covers = false;
         if (ours) {
             ours = false;
             if (JoinRules.closesPage(why)) {
+                last = last + ", settings closed";
                 act.finishActivity(MainActivity.REQ_JOIN); // LinkMeter is in front again, if its own screens were the ones on show
             }
         }

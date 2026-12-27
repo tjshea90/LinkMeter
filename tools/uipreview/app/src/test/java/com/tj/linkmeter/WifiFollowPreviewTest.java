@@ -29,11 +29,14 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.shadow.api.Shadow;
+import org.robolectric.shadows.ShadowActivity;
 import org.robolectric.shadows.ShadowAlertDialog;
 import org.robolectric.shadows.ShadowConnectivityManager;
 import org.robolectric.shadows.ShadowNetwork;
 import org.robolectric.shadows.ShadowNetworkCapabilities;
+import org.robolectric.shadows.ShadowLooper;
 import org.robolectric.shadows.ShadowNetworkInfo;
+import org.robolectric.shadows.ShadowSystemClock;
 
 /**
  * The tablet's own Wi-Fi follows the phone's hotspot, against the REAL Home tab and the real TabletWifi code: a pretend phone
@@ -56,6 +59,7 @@ public class WifiFollowPreviewTest {
     public void tearDown() {
         TabletWifi.refusedForTest = false;
         TabletWifi.assumeShownForTest = false;
+        HotspotJoin.last = "";
     }
 
     // ------------------------------------------------------------------------------------------------ helpers
@@ -177,73 +181,110 @@ public class WifiFollowPreviewTest {
 
     // ------------------------------------------------------------------------------------------------ Hotspot on
 
-    /** Where Android lets the app switch Wi-Fi (an older Android, or Shizuku on the tablet): Wi-Fi comes on by itself, and Home says so. */
+    /** Android 10 for this app: it may not switch the Wi-Fi, and (no location permission) may not ask for looks either. Tj's tablet. */
+    static void likeTheTablet() {
+        TabletWifi.refusedForTest = true;
+    }
+
+    /** Android would take looks for networks asked by the app. */
+    static void looksAllowed() {
+        shadowOf(app()).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION);
+        shadowOf(app().getSystemService(android.location.LocationManager.class)).setLocationEnabled(true);
+    }
+
+    /** Were Android's Wi-Fi settings opened, so that LinkMeter can close them again? Consumes the screens that were started. */
+    static boolean settingsWereOpened(MainActivity a) {
+        ShadowActivity.IntentForResult i = shadowOf(a).getNextStartedActivityForResult();
+        shadowOf(a).getNextStartedActivity(); // (the pretend Android keeps every start in both lists)
+        return i != null && Settings.ACTION_WIFI_SETTINGS.equals(i.intent.getAction()) && i.requestCode == MainActivity.REQ_JOIN;
+    }
+
+    static boolean record(String part) {
+        return HotspotJoin.last.contains(part);
+    }
+
+    /** The tablet has joined the phone's hotspot, and the phone answers there. */
+    static void joinedTheHotspot(Pretend p, int network) {
+        wifiIs(true);
+        addWifiNetwork(network);
+        p.status = Pretend.status(true, true);
+        p.via = "wifi";
+    }
+
+    /**
+     * THE REQUEST of round 72, a whole press on Tj's tablet: its Wi-Fi off, the phone asleep in airplane mode and slow over Bluetooth. The
+     * button works before the phone has answered anything; Android's Wi-Fi settings are there at the press, not after the phone; the request and
+     * its follow-up go on behind them; the tablet joins, LinkMeter closes them by itself and shows the phone again.
+     */
     @Test
-    public void hotspotOnSwitchesTheWifiOn() throws Exception {
-        hotspotOffOverBluetooth();
-        wifiIs(false);
+    public void aWholePressFromTheFirstMoment() throws Exception {
+        likeTheTablet();
+        Pretend p = asleepOverBluetooth();
+        p.btDelayMs = 1500; // every call over Bluetooth takes its time
         MainActivity a = tablet();
-        settle();
+        ShadowLooper.idleMainLooper();
+        check(p.targets.isEmpty(), "the phone has not answered anything yet");
+        mustShow(a, "The tablet is not on the phone's hotspot");
         press(a, "Turn the hotspot on");
+        mustShow(a, "Turning the hotspot on"); // on the very frame of the press
+        mustShow(a, "Turning on…");
         settle();
-        check(wifiIsOn(), "the tablet's Wi-Fi is on after Hotspot on");
-        mustShow(a, "Done. The tablet's Wi-Fi is on.");
-        check(nothingWasOpened(a), "no panel when the switch worked");
-        shot(a, "state-home-wifi-switched-on");
+        check(settingsWereOpened(a), "Android's Wi-Fi settings opened at the press");
+        mustShow(a, "Phone: being asked…");
+        mustShow(a, "Tablet: turn its Wi-Fi on in the settings that opened.");
+        shot(a, "state-home-hotspot-turning-on");
+        PreviewTest.lastTablet.pause(); // they cover LinkMeter
+        Thread.sleep(3200);
+        settle();
+        check(p.asked("/act?name=hotspot_on"), "the request went out behind them, once the first status was through");
+        mustShow(a, "Phone: ending airplane mode and starting its hotspot…");
+        wifiIs(true); // Tj's one tap
+        p.btDelayMs = 0;
+        later(1100);
+        mustShow(a, "Tablet: looking for the hotspot…");
+        shot(a, "state-home-hotspot-looking");
+        p.status = Pretend.status(true, false);
+        later(3100);
+        mustShow(a, "Phone: its hotspot is on.");
+        joinedTheHotspot(p, 100);
+        later(1100);
+        check(record("joined after") && record("settings closed"), "LinkMeter closed them as soon as the tablet had joined: " + HotspotJoin.last);
+        check(!a.join.active(), "nothing looks any more");
+        PreviewTest.lastTablet.resume();
+        later(1000);
+        mustNotShow(a, "Turning the hotspot on");
+        mustNotShow(a, "Joining the phone's hotspot");
+        mustNotShow(a, "stopped looking for the result");
+        check(nothingWasOpened(a), "no second screen");
+        shot(a, "state-home-hotspot-joined");
     }
 
-    /** On Android 10 the app is refused: Android's own Wi-Fi switch is opened, and Home says what it did and did not do. */
+    /** The settings were opened for nothing: the phone refuses. They are closed, and the card itself says why. */
     @Test
-    public void hotspotOnOpensAndroidsSwitchWhenAndroidRefuses() throws Exception {
-        TabletWifi.refusedForTest = true;
-        hotspotOffOverBluetooth();
-        wifiIs(false);
-        MainActivity a = tablet();
-        settle();
-        press(a, "Turn the hotspot on");
-        settle();
-        check(!wifiIsOn(), "nothing was switched: the app was refused");
-        check(panelWasOpened(a), "Android's Wi-Fi switch was opened for the user's tap");
-        mustShow(a, "Switch the tablet's Wi-Fi on in the panel that opened");
-        mustNotShow(a, "The tablet's Wi-Fi is on.");
-        shot(a, "state-home-wifi-asked");
-    }
-
-    /** The same button on the Home card's twin ("Hotspot on" in the Switches card) after the card was used once: still one switch. */
-    @Test
-    public void hotspotOnFromTheSwitchesCard() throws Exception {
-        TabletWifi.refusedForTest = true;
-        Pretend p = hotspotOffOverBluetooth();
-        p.status = Pretend.status(false, false);
-        wifiIs(false);
-        MainActivity a = tablet();
-        settle();
-        press(a, "Hotspot on");
-        settle();
-        check(panelWasOpened(a), "Android's Wi-Fi switch was opened");
-        mustShow(a, "Switch the tablet's Wi-Fi on in the panel that opened");
-    }
-
-    /** A switch the phone refused: nothing is done to the tablet's Wi-Fi. */
-    @Test
-    public void aSwitchThatDidNotMoveLeavesTheWifiAlone() throws Exception {
-        TabletWifi.refusedForTest = true;
+    public void aPhoneThatRefusesClosesTheSettings() throws Exception {
+        likeTheTablet();
         Pretend p = hotspotOffOverBluetooth();
         p.actCode = 409;
         p.actReply = "{\"err\":\"The hotspot could not be switched on: the phone refused the request.\"}";
         wifiIs(false);
         MainActivity a = tablet();
         settle();
+        p.btDelayMs = 1500;
         press(a, "Turn the hotspot on");
         settle();
-        check(!wifiIsOn(), "the Wi-Fi was not switched");
-        check(nothingWasOpened(a), "no panel for a switch that failed");
+        check(settingsWereOpened(a), "opened at the press");
+        Thread.sleep(1000);
+        p.btDelayMs = 0;
+        settle();
+        check(record("refused after") && record("settings closed"), "closed again: " + HotspotJoin.last);
+        check(!a.join.active(), "nothing to look for");
         mustShow(a, "The hotspot could not be switched on");
-        mustNotShow(a, "The tablet's Wi-Fi is on");
-        mustNotShow(a, "in the panel that opened");
+        mustShow(a, "The phone's hotspot is off");
+        check(PreviewTest.findButton(a.getWindow().getDecorView(), "Turn the hotspot on").isEnabled(), "and it can be pressed again");
+        shot(a, "state-home-hotspot-refused");
     }
 
-    /** The setting is off: the buttons work as they always did. */
+    /** The setting is off: the tablet's Wi-Fi is not touched and no screen comes up, only the phone's half is done. */
     @Test
     public void theSettingOffLeavesTheWifiAlone() throws Exception {
         hotspotOffOverBluetooth();
@@ -259,20 +300,265 @@ public class WifiFollowPreviewTest {
         mustNotShow(a, "The tablet's Wi-Fi is on");
     }
 
-    /** The tablet's Wi-Fi was on already: nothing to do, nothing said. */
+    /** The Wi-Fi is on and Android takes looks: no screen at all, a look the moment the phone says on, and an end at the join. */
     @Test
-    public void aWifiThatIsOnAlreadyIsLeftAlone() throws Exception {
-        TabletWifi.refusedForTest = true;
-        hotspotOffOverBluetooth();
+    public void withTheWifiOnTheTabletLooksByItself() throws Exception {
+        looksAllowed();
+        Pretend p = asleepOverBluetooth();
+        likeTheTablet();
+        wifiIs(true);
+        MainActivity a = tablet();
+        settle();
+        press(a, "Hotspot on");
+        settle();
+        check(nothingWasOpened(a), "no screen");
+        check(!record("a look"), "no look before the hotspot can be up: " + HotspotJoin.last);
+        p.status = Pretend.status(true, false);
+        later(3100);
+        check(record("the phone says on") && record("a look"), "a look as soon as the phone says its hotspot is on: " + HotspotJoin.last);
+        joinedTheHotspot(p, 100);
+        later(1100);
+        check(record("joined after") && !record("settings closed"), HotspotJoin.last);
+        check(!a.join.active(), "and nothing looks any more");
+    }
+
+    /** Never more looks than Android grants, and after two minutes nothing goes on: no look, no question to the phone from here. */
+    @Test
+    public void theLookingEndsByItself() throws Exception {
+        looksAllowed();
+        Pretend p = hotspotOffOverBluetooth();
+        likeTheTablet();
         wifiIs(true);
         MainActivity a = tablet();
         settle();
         press(a, "Turn the hotspot on");
         settle();
-        check(nothingWasOpened(a), "no panel when Wi-Fi is on already");
+        for (int i = 0; i < 125 && a.join.active(); i++) {
+            ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(1000));
+            ShadowLooper.idleMainLooper();
+            if (i == 40) {
+                settle();
+                mustShow(a, "Wi-Fi settings"); // LinkMeter's own looks had their chance: offered, not opened
+            }
+        }
+        settle();
+        check(!a.join.active() && record("time after 120 s"), "over after two minutes: " + HotspotJoin.last);
+        check(HotspotJoin.last.split("a look ").length - 1 <= 4, "at most four looks: " + HotspotJoin.last);
+        check(nothingWasOpened(a), "no screen came up by itself");
+        mustShow(a, "stopped looking");
+        shot(a, "state-home-hotspot-not-found");
+    }
+
+    /**
+     * Battery: LinkMeter stays at work behind Android's Wi-Fi settings, but only until the looking is over. If nobody comes back, Home stops
+     * asking the phone, just as when the app is left.
+     */
+    @Test
+    public void nothingGoesOnBehindForgottenSettings() throws Exception {
+        likeTheTablet();
+        Pretend p = asleepOverBluetooth();
+        MainActivity a = tablet();
+        settle();
+        press(a, "Turn the hotspot on");
+        settle();
+        PreviewTest.lastTablet.pause();
+        int before = p.statusAsked.get();
+        later(3100);
+        later(3100);
+        check(p.statusAsked.get() > before, "the phone is asked behind the settings (the follow-up)");
+        for (int i = 0; i < 125 && a.join.active(); i++) {
+            ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(1000));
+            ShadowLooper.idleMainLooper();
+        }
+        check(!a.join.active() && !record("settings closed"), "over; the settings are left to the user: " + HotspotJoin.last);
+        later(3000); // the moment LinkMeter is given to come back
+        settle();
+        int then = p.statusAsked.get();
+        for (int i = 0; i < 10; i++) {
+            later(10_000);
+        }
+        check(p.statusAsked.get() == then, "nothing is asked any more: " + then + " -> " + p.statusAsked.get());
+        PreviewTest.lastTablet.resume();
+        settle();
+        check(p.statusAsked.get() > then, "back in front: asked again");
+    }
+
+    /** The tablet's screen goes dark behind the settings: over at once, and they are closed. */
+    @Test
+    public void aDarkScreenEndsIt() throws Exception {
+        likeTheTablet();
+        asleepOverBluetooth();
+        MainActivity a = tablet();
+        settle();
+        press(a, "Turn the hotspot on");
+        settle();
+        PreviewTest.lastTablet.pause();
+        shadowOf(app().getSystemService(android.os.PowerManager.class)).turnScreenOn(false);
+        later(1100);
+        check(!a.join.active() && record("screen off after") && record("settings closed"), HotspotJoin.last);
+        shadowOf(app().getSystemService(android.os.PowerManager.class)).turnScreenOn(true);
+    }
+
+    /** Back from the settings without switching the Wi-Fi on: said on the card, nothing opened again by itself. */
+    @Test
+    public void backWithTheWifiStillOff() throws Exception {
+        likeTheTablet();
+        Pretend p = hotspotOffOverBluetooth();
+        wifiIs(false);
+        MainActivity a = tablet();
+        settle();
+        p.status = Pretend.status(true, true); // the phone does it
+        press(a, "Turn the hotspot on");
+        settle();
+        check(settingsWereOpened(a), "opened");
+        PreviewTest.lastTablet.pause();
+        later(1100);
+        PreviewTest.lastTablet.resume();
+        later(5000);
+        check(!a.join.active() && record("wifi still off after"), HotspotJoin.last);
+        mustShow(a, "The tablet's Wi-Fi is still off, so it cannot join the phone's hotspot.");
+        mustShow(a, "The hotspot is on, but the tablet's Wi-Fi is off");
+        check(nothingWasOpened(a), "not opened again by itself");
+        shot(a, "state-home-wifi-still-off");
+    }
+
+    /** Back from the settings with the Wi-Fi on but not joined yet: it goes on, and the settings are offered (nobody else looks). */
+    @Test
+    public void backWithTheWifiOnGoesOn() throws Exception {
+        likeTheTablet();
+        Pretend p = asleepOverBluetooth();
+        MainActivity a = tablet();
+        settle();
+        press(a, "Turn the hotspot on");
+        settle();
+        check(settingsWereOpened(a), "opened");
+        PreviewTest.lastTablet.pause();
+        wifiIs(true);
+        PreviewTest.lastTablet.resume();
+        settle();
+        check(a.join.active(), "still at it");
+        mustShow(a, "Turning the hotspot on");
+        press(a, "Wi-Fi settings");
+        settle();
+        check(settingsWereOpened(a), "opened again on the user's own press");
+        PreviewTest.lastTablet.pause();
+        joinedTheHotspot(p, 100);
+        later(1100);
+        check(record("joined after") && record("settings closed"), HotspotJoin.last);
+    }
+
+    /** Stop: the tablet's half ends at once; the phone's half is not undone, and the card says so. */
+    @Test
+    public void stopEndsTheLooking() throws Exception {
+        looksAllowed();
+        likeTheTablet();
+        Pretend p = asleepOverBluetooth();
+        wifiIs(true);
+        MainActivity a = tablet();
+        settle();
+        press(a, "Turn the hotspot on");
+        settle();
+        press(a, "Stop");
+        settle();
+        check(!a.join.active() && record("stopped after"), HotspotJoin.last);
+        mustShow(a, "Turning the hotspot on"); // the phone's half goes on
+        p.status = Pretend.status(true, false);
+        later(3100);
+        mustShow(a, "The tablet stopped looking for the hotspot.");
+        mustShow(a, "The hotspot is on.");
+    }
+
+    /** The app is really left (not by its own Wi-Fi settings): both halves end, as before round 72. */
+    @Test
+    public void leavingTheAppStillEndsTheFollowUp() throws Exception {
+        looksAllowed();
+        likeTheTablet();
+        Pretend p = asleepOverBluetooth();
+        wifiIs(true);
+        MainActivity a = tablet();
+        settle();
+        press(a, "Turn the hotspot on");
+        settle();
+        PreviewTest.lastTablet.pause();
+        check(!a.join.active() && record("left after"), HotspotJoin.last);
+        settle();
+        int then = p.statusAsked.get();
+        later(3100);
+        later(3100);
+        check(p.statusAsked.get() == then, "the phone is not asked while the app is out of sight");
+        PreviewTest.lastTablet.resume();
+        settle();
+        mustShow(a, "stopped looking for the result");
+    }
+
+    /** The user is gone before a screen could be opened: Android 10 would not show it, so none is started. */
+    @Test
+    public void noScreenIsOpenedWhileTheAppIsOutOfSight() throws Exception {
+        likeTheTablet();
+        hotspotOffOverBluetooth();
+        wifiIs(false);
+        MainActivity a = tablet();
+        settle();
+        press(a, "Turn the hotspot on");
+        PreviewTest.lastTablet.pause(); // at once, before the settings were started
+        settle();
+        check(nothingWasOpened(a), "no screen opened by an app that is out of sight");
+        check(!a.join.active(), "and nothing goes on");
+    }
+
+    /** The settings do not come up (accepted by Android, but LinkMeter was never covered): its small panels, as before. */
+    @Test
+    public void whenTheSettingsDoNotComeUpThePanelsAreTried() throws Exception {
+        likeTheTablet();
+        TabletWifi.assumeShownForTest = false;
+        hotspotOffOverBluetooth();
+        wifiIs(false);
+        MainActivity a = tablet();
+        settle();
+        press(a, "Turn the hotspot on");
+        settle();
+        check(settingsWereOpened(a), "Android's Wi-Fi settings first");
+        later(JoinRules.PAGE_MS + 100);
+        check(panelWasOpened(a), "then the Internet panel");
+        PreviewTest.lastTablet.pause(); // that one came up
+        later(TabletWifi.SHOW_FIRST_MS + 100);
+        check(a.join.active() && a.join.covers(), "behind it LinkMeter stays at work too");
+        check(nothingWasOpened(a), "nothing else is stacked on it");
+    }
+
+    /** None of Android's screens comes up: said on the card, with what to do. */
+    @Test
+    public void whenNothingComesUpTheCardSaysSo() throws Exception {
+        likeTheTablet();
+        TabletWifi.assumeShownForTest = false;
+        hotspotOffOverBluetooth();
+        wifiIs(false);
+        MainActivity a = tablet();
+        settle();
+        press(a, "Turn the hotspot on");
+        settle();
+        later(JoinRules.PAGE_MS + 100);
+        later(TabletWifi.SHOW_FIRST_MS + 100);
+        later(TabletWifi.SHOW_NEXT_MS + 100);
+        later(TabletWifi.SHOW_NEXT_MS + 100);
+        check(!a.join.active(), "over: " + HotspotJoin.last);
+        mustShow(a, "The tablet's Wi-Fi is still off");
+    }
+
+    /** A tablet that is on another network (the home router) keeps it: nothing is opened, nothing looks. */
+    @Test
+    public void aTabletOnAnotherNetworkIsLeftThere() throws Exception {
+        likeTheTablet();
+        hotspotOffOverBluetooth();
+        wifiIs(true);
+        addWifiNetwork(101);
+        MainActivity a = tablet();
+        settle();
+        press(a, "Turn the hotspot on");
+        settle();
+        check(nothingWasOpened(a), "no screen");
+        check(!a.join.active(), "no looking: " + HotspotJoin.last);
         mustShow(a, "Done.");
-        mustNotShow(a, "Wi-Fi is on.");
-        mustNotShow(a, "in the panel");
     }
 
     // ------------------------------------------------------------------------------------------------ Hotspot off and Standby
@@ -427,10 +713,10 @@ public class WifiFollowPreviewTest {
 
     // ------------------------------------------------------------------------------------------------ the card, the meter, Settings
 
-    /** The hotspot is on but the tablet's Wi-Fi is off: the card says why the tablet has not joined, and has the switch. */
+    /** The hotspot is on but the tablet's Wi-Fi is off: the card says why the tablet has not joined, and its button gets it there. */
     @Test
     public void theCardWhenTheHotspotIsOnAndTheTabletsWifiIsOff() throws Exception {
-        TabletWifi.refusedForTest = true;
+        likeTheTablet();
         Pretend p = new Pretend();
         p.via = "bt";
         p.status = Pretend.status(true, true);
@@ -446,75 +732,20 @@ public class WifiFollowPreviewTest {
         shot(a, "state-home-wifi-off-card");
         press(a, "Switch Wi-Fi on");
         settle();
-        check(panelWasOpened(a), "Android's Wi-Fi switch was opened");
-        mustShow(a, "Switch the tablet's Wi-Fi on in the panel that opened");
+        check(settingsWereOpened(a), "Android's Wi-Fi settings were opened");
+        mustShow(a, "Joining the phone's hotspot");
+        mustShow(a, "Phone: its hotspot is on.");
+        PreviewTest.lastTablet.pause();
+        joinedTheHotspot(p, 100);
+        later(1100);
+        check(record("settings closed"), "and closed at the join: " + HotspotJoin.last);
+        check(!p.asked("/act?name=hotspot_on"), "nothing is asked of the phone");
     }
 
-
-    /**
-     * THE FIELD REPORT of 2026-11-21: the card's "Switch Wi-Fi on" did nothing. Now a screen that Android accepted but that never came
-     * in front is followed by the next one (the Internet panel, the Wi-Fi panel, the Wi-Fi settings), and the card itself says what
-     * happened, right under its words (the result strip further down is out of sight).
-     */
-    @Test
-    public void theButtonTriesTheNextScreenWhenNoneComesUpAndSaysSo() throws Exception {
-        TabletWifi.refusedForTest = true;
-        TabletWifi.assumeShownForTest = false;
-        Pretend p = new Pretend();
-        p.via = "bt";
-        p.status = Pretend.status(true, true);
-        p.install();
-        linkProved();
-        noNetworks();
-        wifiIs(false);
-        MainActivity a = tablet();
-        settle();
-        press(a, "Switch Wi-Fi on");
-        settle();
-        mustShow(a, "Switching the tablet's Wi-Fi on");
-        Intent first = shadowOf(a).getNextStartedActivity();
-        check(first != null && Settings.Panel.ACTION_INTERNET_CONNECTIVITY.equals(first.getAction()), "the Internet panel is tried first");
-        later(TabletWifi.SHOW_FIRST_MS + 300); // the app was not paused: the panel did not come up
-        Intent second = shadowOf(a).getNextStartedActivity();
-        check(second != null && Settings.Panel.ACTION_WIFI.equals(second.getAction()), "then the Wi-Fi panel");
-        later(TabletWifi.SHOW_NEXT_MS + 300);
-        Intent third = shadowOf(a).getNextStartedActivity();
-        check(third != null && Settings.ACTION_WIFI_SETTINGS.equals(third.getAction()), "then the Wi-Fi settings");
-        later(TabletWifi.SHOW_NEXT_MS + 300);
-        mustShow(a, "could not switch the tablet's Wi-Fi on, and no Android screen for it came up");
-        mustShow(a, "pull the screen down from the top and tap Wi-Fi");
-        check(nothingWasOpened(a), "nothing else was started");
-        shot(a, "state-home-wifi-none-came-up");
-    }
-
-    /** A screen that did come in front (the app was paused by it) is the only one: no second screen is stacked on it. */
-    @Test
-    public void theButtonStopsAtTheScreenThatCameUp() throws Exception {
-        TabletWifi.refusedForTest = true;
-        TabletWifi.assumeShownForTest = false;
-        Pretend p = new Pretend();
-        p.via = "bt";
-        p.status = Pretend.status(true, true);
-        p.install();
-        linkProved();
-        noNetworks();
-        wifiIs(false);
-        MainActivity a = tablet();
-        settle();
-        press(a, "Switch Wi-Fi on");
-        settle();
-        check(panelWasOpened(a), "the Internet panel was started");
-        PreviewTest.lastTablet.pause(); // it came in front
-        later(TabletWifi.SHOW_FIRST_MS + 300);
-        PreviewTest.lastTablet.resume();
-        settle();
-        check(nothingWasOpened(a), "no second screen was started");
-        mustShow(a, "Switch the tablet's Wi-Fi on in the panel that opened");
-    }
-
-    /** The same card where the app is allowed to switch: Wi-Fi comes on, and the card gives way to the usual one. */
+    /** The same card where the app is allowed to switch and to look: Wi-Fi comes on, no screen. */
     @Test
     public void theCardsButtonSwitchesTheWifiOnWhereAndroidAllows() throws Exception {
+        looksAllowed();
         Pretend p = new Pretend();
         p.via = "bt";
         p.status = Pretend.status(true, true);
@@ -527,8 +758,136 @@ public class WifiFollowPreviewTest {
         press(a, "Switch Wi-Fi on");
         settle();
         check(wifiIsOn(), "the tablet's Wi-Fi is on");
-        mustShow(a, "The tablet's Wi-Fi is on.");
-        mustNotShow(a, "The hotspot is on, but the tablet's Wi-Fi is off");
+        check(nothingWasOpened(a), "no screen was needed");
+        mustShow(a, "Tablet: looking for the hotspot…");
+    }
+
+    /** The card's button works while a switch is on its way: the connection that carries it stays open behind Android's settings. */
+    @Test
+    public void theCardsButtonWorksWhileASwitchIsOnItsWay() throws Exception {
+        likeTheTablet();
+        Pretend p = new Pretend();
+        p.via = "bt";
+        p.status = Pretend.status(true, true);
+        p.install();
+        linkProved();
+        noNetworks();
+        wifiIs(false);
+        MainActivity a = tablet();
+        settle();
+        press(a, "Standby");
+        settle();
+        AlertDialog d = ShadowAlertDialog.getLatestAlertDialog();
+        check(d != null && d.isShowing(), "the question is open");
+        p.btDelayMs = 1500;
+        d.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        press(a, "Switch Wi-Fi on");
+        settle();
+        check(settingsWereOpened(a), "Android's Wi-Fi settings were opened");
+        PreviewTest.lastTablet.pause();
+        Thread.sleep(1500);
+        settle();
+        check(p.asked("/act?name=standby"), "Standby got through");
+        check(a.join.covers(), "behind the settings LinkMeter is still at work");
+    }
+
+    /** The phone cannot be reached at all and the tablet's Wi-Fi is off: the card leads with "Switch Wi-Fi on" (it had only "Ask again"). */
+    @Test
+    public void theCardOffersTheWifiSwitchWhenThePhoneCannotBeReached() throws Exception {
+        likeTheTablet();
+        Pretend p = new Pretend();
+        p.via = "bt";
+        p.btFails = true;
+        p.install();
+        linkProved();
+        noNetworks();
+        wifiIs(false);
+        MainActivity a = tablet();
+        settle();
+        mustShow(a, "The tablet's Wi-Fi is off");
+        mustShow(a, "and the phone did not answer over Bluetooth either");
+        mustNotShow(a, "Can't reach the phone");
+        check(PreviewTest.findButton(a.getWindow().getDecorView(), "Hotspot on").isEnabled(), "the hotspot can still be asked for: the press calls the phone again");
+        shot(a, "state-home-wifi-off-unreached");
+        press(a, "Switch Wi-Fi on");
+        settle();
+        check(settingsWereOpened(a), "Android's Wi-Fi settings were opened");
+    }
+
+    /** Wi-Fi on but the hotspot not joined: the card's text sends the user to Wi-Fi settings, and its second button opens them. */
+    @Test
+    public void theNotJoinedCardOpensWifiSettings() throws Exception {
+        likeTheTablet();
+        Pretend p = new Pretend();
+        p.via = "bt";
+        p.status = Pretend.status(true, true);
+        p.install();
+        linkProved();
+        noNetworks();
+        wifiIs(true);
+        MainActivity a = tablet();
+        settle();
+        mustShow(a, "The hotspot is on, the tablet has not joined it yet");
+        press(a, "Wi-Fi settings");
+        settle();
+        check(settingsWereOpened(a), "Android's Wi-Fi settings were opened");
+    }
+
+    /** On a network that is not the phone's, Wi-Fi settings asked for by hand stay open until the tablet is on ANOTHER one. */
+    @Test
+    public void settingsAskedForOnAnotherNetworkStayOpen() throws Exception {
+        likeTheTablet();
+        Pretend p = new Pretend();
+        p.via = "bt";
+        p.status = Pretend.status(true, true);
+        p.install();
+        linkProved();
+        noNetworks();
+        wifiIs(true);
+        Network router = addWifiNetwork(101);
+        MainActivity a = tablet();
+        settle();
+        press(a, "Wi-Fi settings");
+        settle();
+        check(settingsWereOpened(a), "opened");
+        PreviewTest.lastTablet.pause();
+        later(1100);
+        later(1100);
+        check(a.join.active() && !record("settings closed"), "still on the router: not closed under the user");
+        dropNetwork(router);
+        joinedTheHotspot(p, 100);
+        later(1100);
+        check(record("joined after") && record("settings closed"), HotspotJoin.last);
+    }
+
+    /**
+     * Your own press wins: Hotspot off waits to switch the Wi-Fi off until the phone confirms; if you switch the Wi-Fi on meanwhile
+     * with the card's button, the confirmation does not switch it off again behind your back.
+     */
+    @Test
+    public void yourOwnWifiPressWinsOverAPendingWifiOff() throws Exception {
+        likeTheTablet();
+        Pretend p = onTheHotspot();
+        wifiIs(true);
+        Network hotspot = addWifiNetwork(100);
+        MainActivity a = tablet();
+        hotspotOffYes(a, "Hotspot off"); // Sent: the Wi-Fi off waits for the phone's confirmation
+        // the tablet left the hotspot and its Wi-Fi was switched off by hand; the phone answers over Bluetooth, its hotspot still on
+        dropNetwork(hotspot);
+        noNetworks();
+        wifiIs(false);
+        p.via = "bt";
+        later(3100);
+        mustShow(a, "The hotspot is on, but the tablet's Wi-Fi is off");
+        press(a, "Switch Wi-Fi on");
+        settle();
+        check(settingsWereOpened(a), "your press opened Android's Wi-Fi settings");
+        wifiIs(true); // you switched it on there
+        p.status = Pretend.status(false, true); // only now does the phone's status show the hotspot off: Hotspot off is confirmed
+        later(3100);
+        mustShow(a, "The hotspot is off.");
+        check(nothingWasOpened(a), "the confirmation of Hotspot off does not open anything to take your Wi-Fi away again");
+        check(wifiIsOn(), "your Wi-Fi stays on");
     }
 
     /** With the Wi-Fi on but not joined the old card stays (the tablet really does join by itself then). */
@@ -596,53 +955,6 @@ public class WifiFollowPreviewTest {
         mustNotShow(a, "The tablet's Wi-Fi is off");
     }
 
-    /** The app goes out of sight while the phone is working: Android 10 would not show a screen, so none is opened (and it says so). */
-    @Test
-    public void theWifiSwitchIsNotOpenedWhileTheAppIsOutOfSight() throws Exception {
-        TabletWifi.refusedForTest = true;
-        Pretend p = hotspotOffOverBluetooth();
-        p.btDelayMs = 1500;
-        wifiIs(false);
-        MainActivity a = tablet();
-        Thread.sleep(2000); // the first status comes over Bluetooth, which takes 1.5 s here
-        settle();
-        press(a, "Turn the hotspot on");
-        a.onPause(); // the user went to another app; the phone's answer arrives afterwards
-        Thread.sleep(2000);
-        settle();
-        check(!wifiIsOn(), "the app was refused: still off");
-        check(nothingWasOpened(a), "no screen opened by an app that is out of sight");
-        mustShow(a, "could not switch the tablet's Wi-Fi on");
-    }
-
-    /** The card's "Switch Wi-Fi on" waits while a switch of the phone is on its way (the panel would pause the app and end that call). */
-    @Test
-    public void theCardsButtonWaitsForASwitchOnItsWay() throws Exception {
-        Pretend p = new Pretend();
-        p.via = "bt";
-        p.status = Pretend.status(true, true);
-        p.btDelayMs = 2500;
-        p.install();
-        linkProved();
-        noNetworks();
-        wifiIs(false);
-        MainActivity a = tablet();
-        Thread.sleep(3000); // the first status comes over Bluetooth, which takes 2.5 s here
-        settle();
-        check(PreviewTest.findButton(a.getWindow().getDecorView(), "Switch Wi-Fi on").isEnabled(), "the card's button works when nothing is on its way");
-        press(a, "Standby");
-        Thread.sleep(3000); // the live test of the link before Standby
-        settle();
-        AlertDialog d = ShadowAlertDialog.getLatestAlertDialog();
-        check(d != null && d.isShowing(), "the question is open");
-        d.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-        settle(); // Standby is on its way now (2.5 s)
-        android.widget.Button b = PreviewTest.findButton(a.getWindow().getDecorView(), "Switch Wi-Fi on");
-        check(b != null && !b.isEnabled(), "the card's button is greyed out while Standby is on its way");
-        Thread.sleep(3000);
-        settle();
-    }
-
     // ------------------------------------------------------------------------------------------------ the report of 2026-11-12
 
     /** A phone in airplane mode (after the deep Hotspot off), reached over Bluetooth, with the tablet's Wi-Fi off. */
@@ -656,128 +968,6 @@ public class WifiFollowPreviewTest {
         noNetworks();
         wifiIs(false);
         return p;
-    }
-
-    /**
-     * THE REPORT: "the WiFi setting didn't show up". Hotspot on to a phone in airplane mode is answered "Sent" (since v0.2.169), and the
-     * tablet's Wi-Fi switch waited for a confirmation that only Bluetooth could bring, while the phone was disturbing Bluetooth. Now it
-     * opens at the "Sent"; the follow-up goes on behind it and ends as usual, and the switch is not opened a second time.
-     */
-    @Test
-    public void hotspotOnFromAirplaneModeOpensTheSwitchAtSent() throws Exception {
-        TabletWifi.refusedForTest = true;
-        Pretend p = asleepOverBluetooth();
-        MainActivity a = tablet();
-        settle();
-        press(a, "Turn the hotspot on");
-        settle();
-        check(panelWasOpened(a), "Android's Wi-Fi switch opened at the phone's Sent, before anything was confirmed");
-        mustShow(a, "Sent. Looking at the phone's status");
-        mustShow(a, "Switch the tablet's Wi-Fi on in the panel that opened");
-        shot(a, "state-home-wifi-at-sent");
-        // the switch covers LinkMeter, so Android pauses it; the user switches the Wi-Fi on there and comes back
-        PreviewTest.lastTablet.pause();
-        wifiIs(true);
-        PreviewTest.lastTablet.resume();
-        settle();
-        mustShow(a, "Sent. Looking at the phone's status"); // the follow-up went on behind the switch
-        mustNotShow(a, "stopped looking for the result");
-        p.status = Pretend.status(true, false);
-        later(3100);
-        mustShow(a, "The hotspot is on.");
-        check(nothingWasOpened(a), "the switch is not opened a second time when the hotspot is confirmed");
-    }
-
-    /**
-     * Android's Wi-Fi screen pauses the app BEFORE the tablet is told that it was shown (the check waits SHOW_FIRST_MS): that pause
-     * is the panel's own and must not end the follow-up.
-     */
-    @Test
-    public void thePanelsPauseBeforeItsAnswerDoesNotEndTheFollowUp() throws Exception {
-        TabletWifi.refusedForTest = true;
-        TabletWifi.assumeShownForTest = false;
-        asleepOverBluetooth();
-        MainActivity a = tablet();
-        settle();
-        press(a, "Turn the hotspot on");
-        settle();
-        PreviewTest.lastTablet.pause(); // the panel covers the app before the check of SHOW_FIRST_MS
-        later(TabletWifi.SHOW_FIRST_MS + 300);
-        wifiIs(true);
-        PreviewTest.lastTablet.resume();
-        settle();
-        mustNotShow(a, "stopped looking for the result");
-        mustShow(a, "Sent. Looking at the phone's status");
-    }
-
-    /** A pause that is not LinkMeter's own Wi-Fi switch (the user went to another app) still ends the follow-up, as before. */
-    @Test
-    public void leavingTheAppStillEndsTheFollowUp() throws Exception {
-        TabletWifi.refusedForTest = true;
-        asleepOverBluetooth();
-        MainActivity a = tablet();
-        settle();
-        press(a, "Turn the hotspot on");
-        settle();
-        check(panelWasOpened(a), "the switch opened at the Sent");
-        later(4000); // Android did not pause the app for the switch (the user closed it at once); much later the user leaves
-        PreviewTest.lastTablet.pause();
-        PreviewTest.lastTablet.resume();
-        settle();
-        mustShow(a, "stopped looking for the result");
-    }
-
-    /** The card's "Switch Wi-Fi on" works while a follow-up runs: that only reads the phone's status. Only a call on its way holds it back. */
-    @Test
-    public void theCardsButtonWorksWhileAFollowUpRuns() throws Exception {
-        TabletWifi.refusedForTest = true;
-        Pretend p = new Pretend();
-        p.via = "bt";
-        p.status = Pretend.status(true, true);
-        p.actReply = LATER;
-        p.install();
-        linkProved();
-        noNetworks();
-        wifiIs(false);
-        MainActivity a = tablet();
-        settle();
-        mustShow(a, "The hotspot is on, but the tablet's Wi-Fi is off");
-        press(a, "Standby");
-        settle();
-        AlertDialog d = ShadowAlertDialog.getLatestAlertDialog();
-        check(d != null && d.isShowing(), "the question is open");
-        d.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-        settle();
-        mustShow(a, "Sent. Looking at the phone's status"); // Standby was answered "Sent": a follow-up runs
-        android.widget.Button b = PreviewTest.findButton(a.getWindow().getDecorView(), "Switch Wi-Fi on");
-        check(b != null && b.isEnabled(), "the card's button works while only the status is read");
-        press(a, "Switch Wi-Fi on");
-        settle();
-        check(panelWasOpened(a), "Android's Wi-Fi switch was opened");
-        mustShow(a, "Switch the tablet's Wi-Fi on in the panel that opened");
-    }
-
-    /** The phone cannot be reached at all and the tablet's Wi-Fi is off: the card leads with "Switch Wi-Fi on" (it had only "Ask again"). */
-    @Test
-    public void theCardOffersTheWifiSwitchWhenThePhoneCannotBeReached() throws Exception {
-        TabletWifi.refusedForTest = true;
-        Pretend p = new Pretend();
-        p.via = "bt";
-        p.btFails = true;
-        p.install();
-        linkProved();
-        noNetworks();
-        wifiIs(false);
-        MainActivity a = tablet();
-        settle();
-        mustShow(a, "The tablet's Wi-Fi is off");
-        mustShow(a, "and the phone did not answer over Bluetooth either");
-        mustNotShow(a, "Can't reach the phone");
-        shot(a, "state-home-wifi-off-unreached");
-        press(a, "Switch Wi-Fi on");
-        settle();
-        check(panelWasOpened(a), "Android's Wi-Fi switch was opened");
-        mustShow(a, "Switch the tablet's Wi-Fi on in the panel that opened");
     }
 
     /** With the Wi-Fi on the card is the usual one: no Wi-Fi switch, the phone's trouble as before. */
@@ -797,51 +987,4 @@ public class WifiFollowPreviewTest {
         check(PreviewTest.findButton(a.getWindow().getDecorView(), "Switch Wi-Fi on") == null, "no Wi-Fi switch on the card");
     }
 
-    /** Wi-Fi on but the hotspot not joined: the card's text sends the user to Wi-Fi settings, and its second button opens them. */
-    @Test
-    public void theNotJoinedCardOpensWifiSettings() throws Exception {
-        Pretend p = new Pretend();
-        p.via = "bt";
-        p.status = Pretend.status(true, true);
-        p.install();
-        linkProved();
-        noNetworks();
-        wifiIs(true);
-        MainActivity a = tablet();
-        settle();
-        mustShow(a, "The hotspot is on, the tablet has not joined it yet");
-        press(a, "Wi-Fi settings");
-        settle();
-        check(panelWasOpened(a), "Android's Wi-Fi switch and networks were opened");
-    }
-
-    /**
-     * Your own press wins: Hotspot off waits to switch the Wi-Fi off until the phone confirms; if you switch the Wi-Fi on meanwhile
-     * with the card's button, the confirmation does not switch it off again behind your back.
-     */
-    @Test
-    public void yourOwnWifiPressWinsOverAPendingWifiOff() throws Exception {
-        TabletWifi.refusedForTest = true;
-        Pretend p = onTheHotspot();
-        wifiIs(true);
-        Network hotspot = addWifiNetwork(100);
-        MainActivity a = tablet();
-        hotspotOffYes(a, "Hotspot off"); // Sent: the Wi-Fi off waits for the phone's confirmation
-        // the tablet left the hotspot and its Wi-Fi was switched off by hand; the phone answers over Bluetooth, its hotspot still on
-        dropNetwork(hotspot);
-        noNetworks();
-        wifiIs(false);
-        p.via = "bt";
-        later(3100);
-        mustShow(a, "The hotspot is on, but the tablet's Wi-Fi is off");
-        press(a, "Switch Wi-Fi on");
-        settle();
-        check(panelWasOpened(a), "your press opened Android's Wi-Fi switch");
-        wifiIs(true); // you switched it on there
-        p.status = Pretend.status(false, true); // only now does the phone's status show the hotspot off: Hotspot off is confirmed
-        later(3100);
-        mustShow(a, "The hotspot is off.");
-        check(nothingWasOpened(a), "the confirmation of Hotspot off does not open the switch to take your Wi-Fi away again");
-        check(wifiIsOn(), "your Wi-Fi stays on");
-    }
 }

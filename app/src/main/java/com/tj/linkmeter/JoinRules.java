@@ -53,6 +53,8 @@ final class JoinRules {
      */
     static final int LOOKS = 4;
     private static final long[] GAPS_MS = {5_000L, 6_000L, 10_000L, 20_000L};
+    /** The last look is kept for the phone's "on", unless that has not come this long after the look before. */
+    static final long KEEP_LAST_MS = 60_000L;
     /** The phone has just said "on": no second look this soon after one (it is still running). */
     static final long LOOK_TAKES_MS = 3_000L;
     /** After this long without a join, with every look spent or refused, Wi-Fi settings are offered on the card (a button, not opened by itself). */
@@ -87,7 +89,7 @@ final class JoinRules {
         if (sincePhoneOn >= 0 && lastBeforePhoneOn && (done == 0 || sinceLast >= LOOK_TAKES_MS)) {
             return true;
         }
-        return sinceLast >= GAPS_MS[done];
+        return sinceLast >= (done == LOOKS - 1 && sincePhoneOn < 0 ? KEEP_LAST_MS : GAPS_MS[done]);
     }
 
     /** Is the looking over? null: go on. Joining is asked first: it counts even in the last second. */

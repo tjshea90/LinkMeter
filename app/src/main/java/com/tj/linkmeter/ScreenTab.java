@@ -2042,6 +2042,7 @@ final class ScreenTab extends Tab {
         sb.append(diagText.isEmpty() ? "Stream: not started yet" : diagText).append('\n');
         sb.append("Now: ").append(fps).append(" fps, ").append(kbps).append(" kbit/s, peak ").append(peak).append(" kbit/s\n");
         sb.append(act.awakeReport()).append('\n');
+        sb.append("Last \"Hotspot on\" from this tablet: ").append(HotspotJoin.last.isEmpty() ? "none yet" : HotspotJoin.last).append('\n');
         sb.append("Touch channel: ").append(ctlText).append('\n');
         sb.append("Phone screen: ").append(phoneOn ? "on" : "off").append(phoneLocked ? ", locked" : "").append('\n');
         sb.append("Phone says: ").append(lastPollAwake == null ? "nothing yet" : (lastPollAwake ? "awake" : "asleep"))

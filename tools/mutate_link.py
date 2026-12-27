@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Deliberate breakages of the Bluetooth link's rules: each must make tools/test/LinkProtocolTest.java (or, for the names that start with "reach:", tools/test/ReachTest.java; for "holds:", tools/test/HoldsTest.java; for "words:", tools/test/SwitchWordsTest.java; for "state:", tools/test/LinkStateTest.java; for "pace:", tools/test/PollPaceTest.java; for "follow:", tools/test/FollowUpTest.java; for "trouble:", tools/test/TroubleTest.java; for "saver:", tools/test/SaverPlanTest.java; for "safety:", tools/test/SafetyReportTest.java; for "pace2:", tools/test/ScreenPaceTest.java; for "power:", tools/test/PhonePowerTest.java; for "quality:", tools/test/QualityPresetsTest.java; for "address:", tools/test/PhoneAddressTest.java; for "phonetab:", tools/test/PhoneTabRulesTest.java; for "leg:", tools/test/NrLegTest.java; for "types:", tools/test/TypesFlagTest.java; for "lever:", tools/test/LeverRunTest.java; for "signal:", tools/test/SignalRulesTest.java; for "search:", tools/test/SearchFollowTest.java; for "phonescreen:", tools/test/PhoneScreenRulesTest.java; for "typing:", tools/test/TypingMirrorTest.java; for "sms2:", tools/test/SmsV2Test.java; for "texts:", tools/test/TextsLogicTest.java; for "wififollow:", tools/test/TabletWifiRulesTest.java; for "deep:", tools/test/DeepSleepRulesTest.java; for "syssaver:", tools/test/SystemSaverTest.java) fail.
+"""Deliberate breakages of the Bluetooth link's rules: each must make tools/test/LinkProtocolTest.java (or, for the names that start with "reach:", tools/test/ReachTest.java; for "holds:", tools/test/HoldsTest.java; for "words:", tools/test/SwitchWordsTest.java; for "state:", tools/test/LinkStateTest.java; for "pace:", tools/test/PollPaceTest.java; for "follow:", tools/test/FollowUpTest.java; for "trouble:", tools/test/TroubleTest.java; for "saver:", tools/test/SaverPlanTest.java; for "safety:", tools/test/SafetyReportTest.java; for "pace2:", tools/test/ScreenPaceTest.java; for "power:", tools/test/PhonePowerTest.java; for "quality:", tools/test/QualityPresetsTest.java; for "address:", tools/test/PhoneAddressTest.java; for "phonetab:", tools/test/PhoneTabRulesTest.java; for "leg:", tools/test/NrLegTest.java; for "types:", tools/test/TypesFlagTest.java; for "lever:", tools/test/LeverRunTest.java; for "signal:", tools/test/SignalRulesTest.java; for "search:", tools/test/SearchFollowTest.java; for "phonescreen:", tools/test/PhoneScreenRulesTest.java; for "typing:", tools/test/TypingMirrorTest.java; for "sms2:", tools/test/SmsV2Test.java; for "texts:", tools/test/TextsLogicTest.java; for "wififollow:", tools/test/TabletWifiRulesTest.java; for "join:", tools/test/JoinRulesTest.java; for "deep:", tools/test/DeepSleepRulesTest.java; for "syssaver:", tools/test/SystemSaverTest.java) fail.
 
-Run it after changing LinkAuth, RemoteRoutes, LinkServer, LinkClient, BtAddr, Reach, Holds, SwitchWords, LinkState, PollPace, FollowUp, Trouble, SaverPlan, SafetyReport, ScreenPace, PhonePower, QualityPresets, PhoneAddress, PhoneTabRules, NrLeg, TypesFlag, LeverRun, SignalRules, SearchFollow, PhoneScreenRules, TypingMirror, ChangeGate, SmsApi (the version 2 routes), SmsLength, SmsReactions, SmartReply, TextsLocal, TextsCache, ThreadListRules, ThreadRows, FileBlobStore, TabletWifiRules, DeepSleepRules or their tests: `python3 tools/mutate_link.py` (about 4 minutes).
+Run it after changing LinkAuth, RemoteRoutes, LinkServer, LinkClient, BtAddr, Reach, Holds, SwitchWords, LinkState, PollPace, FollowUp, Trouble, SaverPlan, SafetyReport, ScreenPace, PhonePower, QualityPresets, PhoneAddress, PhoneTabRules, NrLeg, TypesFlag, LeverRun, SignalRules, SearchFollow, PhoneScreenRules, TypingMirror, ChangeGate, SmsApi (the version 2 routes), SmsLength, SmsReactions, SmartReply, TextsLocal, TextsCache, ThreadListRules, ThreadRows, FileBlobStore, TabletWifiRules, JoinRules, DeepSleepRules or their tests: `python3 tools/mutate_link.py` (about 4 minutes).
 Every line must say "caught". Not part of tools/test.sh (it is a test of the test). An argument limits it to the breakages whose name contains it.
 """
 import os, shutil, subprocess, sys, tempfile
@@ -734,16 +734,35 @@ WF = [
  ("wififollow: no network is not a reason to switch off", "TabletWifiRules.java", "return noNetwork || hotspotsNetwork ?", "return hotspotsNetwork ?"),
  ("wififollow: leaving the Wi-Fi on says it is off", "TabletWifiRules.java", 'return "The tablet\'s Wi-Fi was left on: the tablet is on another network.";', 'return "The tablet\'s Wi-Fi is off.";'),
  ("wififollow: a panel that was opened is called done", "TabletWifiRules.java", "if (way == Way.DONE) {", "if (way == Way.DONE || way == Way.ASKED) {"),
- ("wififollow: a failure is called done", "TabletWifiRules.java", 'return "LinkMeter could not switch the tablet\'s Wi-Fi " + state + ". Do it in Android\'s quick settings.";', 'return "The tablet\'s Wi-Fi is " + state + ".";'),
+ ("wififollow: a failure is called done", "TabletWifiRules.java", 'return "LinkMeter could not switch the tablet\'s Wi-Fi " + state + ", and no Android screen for it came up. Do it in Android\'s "\n                        + "quick settings: pull the screen down from the top and tap Wi-Fi.";', 'return "The tablet\'s Wi-Fi is " + state + ".";'),
  ("wififollow: on is said as off", "TabletWifiRules.java", 'String state = v == Verdict.SWITCH_ON ? "on" : "off";', 'String state = v == Verdict.SWITCH_ON ? "off" : "on";'),
  ("wififollow: a failed Wi-Fi switch looks good", "TabletWifiRules.java", "return phoneOk && way != Way.FAILED;", "return phoneOk;"),
  ("wififollow: a failed phone switch looks good", "TabletWifiRules.java", "return phoneOk && way != Way.FAILED;", "return way != Way.FAILED;"),
  ("wififollow: the Wi-Fi sentence replaces the phone's", "TabletWifiRules.java", 'return phoneSaid + " " + wifiSaid;', "return wifiSaid;"),
  ("wififollow: the Wi-Fi sentence sticks to the phone's", "TabletWifiRules.java", 'return phoneSaid + " " + wifiSaid;', "return phoneSaid + wifiSaid;"),
- ("wififollow: the Wi-Fi waits for the confirmation at Sent (the report of 2026-11-12)", "TabletWifiRules.java", "return wish == Wish.ON && Boolean.FALSE.equals(wifiOnNow) ? Verdict.SWITCH_ON : Verdict.NOTHING;", "return Verdict.NOTHING;"),
- ("wififollow: switched OFF at Sent, before the phone confirmed", "TabletWifiRules.java", "return wish == Wish.ON && Boolean.FALSE.equals(wifiOnNow) ? Verdict.SWITCH_ON : Verdict.NOTHING;", "return wish == Wish.ON && Boolean.FALSE.equals(wifiOnNow) ? Verdict.SWITCH_ON : wish == Wish.OFF ? Verdict.SWITCH_OFF : Verdict.NOTHING;"),
- ("wififollow: switched on at Sent when it is on already", "TabletWifiRules.java", "return wish == Wish.ON && Boolean.FALSE.equals(wifiOnNow) ? Verdict.SWITCH_ON", "return wish == Wish.ON && !Boolean.TRUE.equals(wifiOnNow) ? Verdict.SWITCH_ON"),
- ("wififollow: switched at Sent for any wish", "TabletWifiRules.java", "return wish == Wish.ON && Boolean.FALSE.equals(wifiOnNow) ? Verdict.SWITCH_ON", "return wish != Wish.NONE && Boolean.FALSE.equals(wifiOnNow) ? Verdict.SWITCH_ON"),
+]
+JOIN_FILES = ["JoinRules.java"]
+JOIN_TEST = ROOT + "/tools/test/JoinRulesTest.java"
+JR = [
+ ("join: a tablet on another network is taken away from it", "JoinRules.java", "if (wifiOn == null || onNetwork) {", "if (wifiOn == null) {"),
+ ("join: a Wi-Fi state not known is acted on", "JoinRules.java", "if (wifiOn == null || onNetwork) {", "if (onNetwork) {"),
+ ("join: the user's setting is ignored with the Wi-Fi off", "JoinRules.java", "        if (!wifiOn) {\n            return follow ? How.PAGE : How.NONE;", "        if (!wifiOn) {\n            return How.PAGE;"),
+ ("join: the user's setting is ignored with the Wi-Fi on", "JoinRules.java", "            return How.QUIET;\n        }\n        return follow ? How.PAGE : How.NONE;", "            return How.QUIET;\n        }\n        return How.PAGE;"),
+ ("join: quiet looks without the permission", "JoinRules.java", "        if (canLook) {\n            return How.QUIET;", "        if (true) {\n            return How.QUIET;"),
+ ("join: more looks than Android grants", "JoinRules.java", "        if (done >= LOOKS) {\n            return false;", "        if (done >= LOOKS + 3) {\n            return false;"),
+ ("join: the phone's news is not a reason to look", "JoinRules.java", "if (sincePhoneOn >= 0 && lastBeforePhoneOn && (done == 0 || sinceLast >= LOOK_TAKES_MS)) {", "if (false) {"),
+ ("join: a look for the news every time", "JoinRules.java", "if (sincePhoneOn >= 0 && lastBeforePhoneOn && (done == 0", "if (sincePhoneOn >= 0 && (done == 0"),
+ ("join: a look on top of a running one", "JoinRules.java", "(done == 0 || sinceLast >= LOOK_TAKES_MS)", "true"),
+ ("join: looks before the hotspot can be up", "JoinRules.java", "{5_000L, 6_000L, 10_000L, 20_000L}", "{0L, 6_000L, 10_000L, 20_000L}"),
+ ("join: the last look is spent before the phone's news", "JoinRules.java", "done == LOOKS - 1 && sincePhoneOn < 0 ? KEEP_LAST_MS : GAPS_MS[done]", "GAPS_MS[done]"),
+ ("join: it never ends by itself", "JoinRules.java", "return sincePress >= LIMIT_MS ? End.TIME : null;", "return null;"),
+ ("join: a dark screen does not end it", "JoinRules.java", "        if (!screenOn) {\n            return End.SCREEN_OFF;\n        }\n", ""),
+ ("join: the time wins over a join", "JoinRules.java", "        if (joined) {\n            return End.JOINED;\n        }\n        if (!screenOn) {", "        if (joined && sincePress < LIMIT_MS) {\n            return End.JOINED;\n        }\n        if (!screenOn) {"),
+ ("join: Android's settings stay open after the join", "JoinRules.java", "return e == End.JOINED || e == End.REFUSED", "return e == End.REFUSED"),
+ ("join: Android's settings are closed under a user who is busy there", "JoinRules.java", "|| e == End.SCREEN_OFF;", "|| e == End.SCREEN_OFF || e == End.TIME;"),
+ ("join: the settings are offered while they are open", "JoinRules.java", "return !pageOpen && (", "return ("),
+ ("join: the settings are not offered when nobody looks", "JoinRules.java", "(!canLook || sincePress >= OFFER_PAGE_MS)", "(sincePress >= OFFER_PAGE_MS)"),
+ ("join: the hotspot is said to be on before the phone says so", "JoinRules.java", "        if (on) {\n            return \"Phone: its hotspot is on.\";", "        if (on || sent) {\n            return \"Phone: its hotspot is on.\";"),
 ]
 DEEP_FILES = ["SwitchWords.java", "DeepSleepRules.java"]
 DEEP_TEST = ROOT + "/tools/test/DeepSleepRulesTest.java"
@@ -842,6 +861,7 @@ SUITES = [(FILES, TEST, "com.tj.linkmeter.LinkProtocolTest", M), (REACH_FILES, R
           (SMS2_FILES, SMS2_TEST, "com.tj.linkmeter.SmsV2Test", S2, SMS2_JAVAC),
           (TEXTS_FILES, TEXTS_TEST, "com.tj.linkmeter.TextsLogicTest", TX, TEXTS_JAVAC),
           (WIFI_FILES, WIFI_TEST, "com.tj.linkmeter.TabletWifiRulesTest", WF),
+          (JOIN_FILES, JOIN_TEST, "com.tj.linkmeter.JoinRulesTest", JR),
           (DEEP_FILES, DEEP_TEST, "com.tj.linkmeter.DeepSleepRulesTest", DP),
           (SYSSAVER_FILES, SYSSAVER_TEST, "com.tj.linkmeter.SystemSaverTest", YS)]
 only = sys.argv[1:]
