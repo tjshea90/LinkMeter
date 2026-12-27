@@ -557,3 +557,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-27T06:18:51Z WORK IN PROGRESS (not finished, not built): round 72: the phone's half of the WARP switch is tested against a pretend phone (10 cases); settings take over after two looks
 - 2026-12-27T06:20:19Z WORK IN PROGRESS (not finished, not built): round 72: handoff, docs and review file brought up to date
 - 2026-12-27T06:47:31Z WORK IN PROGRESS (not finished, not built): round 72: one test covers settings that never come up; review file named for the coming release
+- 2026-12-27T06:52:38Z WORK IN PROGRESS (not finished, not built): round 72: the last emulator results
