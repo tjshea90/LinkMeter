@@ -41,7 +41,7 @@ final class VolumeView extends LinearLayout {
         setOrientation(VERTICAL);
         int btn = Ui.dp(c, compact ? 34 : 48);
         float scale = compact ? 0.5f : 0.46f;
-        int bg = compact ? Ui.CARD_HI : 0xFF2A2F38;
+        int bg = Ui.CARD_HI;
 
         LinearLayout line = new LinearLayout(c);
         line.setOrientation(HORIZONTAL);

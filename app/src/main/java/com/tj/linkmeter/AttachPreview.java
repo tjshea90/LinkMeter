@@ -183,7 +183,7 @@ final class AttachPreview {
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         names.addView(name);
-        final TextView sub = Ui.text(act, kind.label + (it.size >= 0 ? " · " + FsFormat.size(it.size) : ""), 12, 0xFFB8BEC8, false);
+        final TextView sub = Ui.text(act, kind.label + (it.size >= 0 ? " · " + FsFormat.size(it.size) : ""), 12, 0xFFBABDBB, false);
         names.addView(sub);
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         np.leftMargin = Ui.dp(act, 6);
@@ -197,7 +197,7 @@ final class AttachPreview {
 
         final FrameLayout.LayoutParams full = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         final int topPad = Ui.dp(act, 64);
-        final TextView busy = Ui.text(act, "Loading…", 15, 0xFFB8BEC8, false);
+        final TextView busy = Ui.text(act, "Loading…", 15, 0xFFBABDBB, false);
         busy.setGravity(Gravity.CENTER);
 
         if (kind == FileKind.IMAGE) {
@@ -321,7 +321,7 @@ final class AttachPreview {
             pic.setImageDrawable(new FileIcon(kind, it.name));
             col.addView(pic, new LinearLayout.LayoutParams(Ui.dp(act, 220), Ui.dp(act, 220)));
             TextView about = Ui.text(act, it.name + "\n" + kind.label + (it.size >= 0 ? " · " + FsFormat.size(it.size) : "")
-                    + "\nThis kind of file cannot be shown here. It will be sent as it is.", 15, 0xFFB8BEC8, false);
+                    + "\nThis kind of file cannot be shown here. It will be sent as it is.", 15, 0xFFBABDBB, false);
             about.setGravity(Gravity.CENTER);
             col.addView(about, Ui.lp(act, 16));
             col.addView(Ui.button(act, "Open in another app", v -> openElsewhere(act, it)), Ui.lp(act, 18));

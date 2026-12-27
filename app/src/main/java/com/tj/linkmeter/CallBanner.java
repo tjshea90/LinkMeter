@@ -38,7 +38,7 @@ final class CallBanner extends LinearLayout {
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
         setPadding(Ui.dp(a, 12), Ui.dp(a, 8), Ui.dp(a, 12), Ui.dp(a, 8));
-        setBackgroundColor(0xFF16301F);
+        setBackgroundColor(0xFF12231C);
         setVisibility(GONE);
 
         IconButton icon = CallsViews.round(a, Icons.Kind.HANDSET, CallsViews.CALL_GREEN, 40, 0.5f, "Call", null);
@@ -48,7 +48,7 @@ final class CallBanner extends LinearLayout {
         title = Ui.text(a, "", 16, Ui.FG, true);
         title.setSingleLine(true);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        detail = Ui.text(a, "", 12.5f, 0xFFB8D8C2, false);
+        detail = Ui.text(a, "", 12.5f, 0xFFB9D6CA, false);
         words.addView(title);
         words.addView(detail);
         words.setClickable(true);
@@ -104,7 +104,7 @@ final class CallBanner extends LinearLayout {
         }
         setVisibility(VISIBLE);
         boolean ring = ringing();
-        setBackgroundColor(ring ? 0xFF1F4A2C : 0xFF16301F);
+        setBackgroundColor(ring ? 0xFF1B3D30 : 0xFF12231C);
         answer.setVisibility(ring ? VISIBLE : GONE);
         hang.setContentDescription(ring ? "Decline" : "End call");
         paintText();

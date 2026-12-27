@@ -122,7 +122,7 @@ final class MiniPhoneView extends LinearLayout {
     private static final String[] TAB_NAMES = {"Keypad", "Recents", "Contacts"};
     /** The height of the Recents and Contacts lists (the keypad is about as tall). */
     private static final int LIST_DP = 232;
-    private static final int ACCENT_ON = 0xFF2F6BFF;
+    private static final int ACCENT_ON = Ui.ACCENT;
 
     private final Host host;
     private final GradientDrawable bg;
@@ -194,7 +194,8 @@ final class MiniPhoneView extends LinearLayout {
         touchSlop = ViewConfiguration.get(c).getScaledTouchSlop();
         setOrientation(VERTICAL);
         setPadding(Ui.dp(c, 10), Ui.dp(c, 6), Ui.dp(c, 10), Ui.dp(c, 8));
-        bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xF51C2330, 0xF50E1218});
+        bg = new GradientDrawable();
+        bg.setColor(Look.FLOAT);
         bg.setCornerRadius(Ui.dp(c, 22));
         bg.setStroke(Ui.dp(c, 1), 0x44FFFFFF);
         setBackground(bg);
@@ -208,7 +209,7 @@ final class MiniPhoneView extends LinearLayout {
         header.setOnTouchListener(this::dragTouch);
         header.setContentDescription("Floating phone. Drag to move, tap to open the dial pad, recents and contacts.");
         dot = new View(c);
-        dot.setBackground(Ui.round(0xFF8A8F98, Ui.dp(c, 6)));
+        dot.setBackground(Ui.round(Ui.GREY, Ui.dp(c, 6)));
         header.addView(dot, new LayoutParams(Ui.dp(c, 12), Ui.dp(c, 12)));
         LinearLayout words = new LinearLayout(c);
         words.setOrientation(VERTICAL);
@@ -313,7 +314,7 @@ final class MiniPhoneView extends LinearLayout {
         LinearLayout v = new LinearLayout(c);
         v.setOrientation(VERTICAL);
         v.setGravity(Gravity.CENTER);
-        v.setBackground(CallsViews.ripple(0xFF262C36, Ui.dp(c, 14)));
+        v.setBackground(CallsViews.ripple(Ui.CARD_HI, Ui.dp(c, 14)));
         v.setContentDescription(k == '*' ? "star" : k == '#' ? "pound" : String.valueOf(k));
         TextView digit = Ui.text(c, String.valueOf(k), 20, Ui.FG, false);
         digit.setGravity(Gravity.CENTER);
@@ -822,7 +823,7 @@ final class MiniPhoneView extends LinearLayout {
         title.setText(m.title);
         sub.setText(m.subtitle);
         sub.setTextColor(ringing ? Ui.AMBER : inCall ? Ui.GREEN : m.offline ? Ui.AMBER : Ui.DIM);
-        dot.setBackground(Ui.round(ringing ? Ui.AMBER : inCall ? Ui.GREEN : m.offline ? Ui.RED : 0xFF8A8F98, Ui.dp(getContext(), 6)));
+        dot.setBackground(Ui.round(ringing ? Ui.AMBER : inCall ? Ui.GREEN : m.offline ? Ui.RED : Ui.GREY, Ui.dp(getContext(), 6)));
         battery.setVisibility(m.batteryShown ? VISIBLE : GONE);
         if (m.batteryShown) {
             battery.setLevel(m.battery, true);
@@ -831,18 +832,18 @@ final class MiniPhoneView extends LinearLayout {
         close.setVisibility(VISIBLE); // also during a call: it only hides the card, the call goes on
         close.setContentDescription(inCall ? "Hide the floating phone. The call goes on." : "Close the floating phone");
 
-        // the two Bluetooth buttons: lit blue while the headset is connected there
-        btPhone.set(Icons.Kind.BLUETOOTH, m.headsetOnPhone ? 0xFFFFFFFF : Ui.DIM, m.headsetOnPhone ? ACCENT_ON : Ui.CARD_HI);
+        // the two Bluetooth buttons: lit while the headset is connected there
+        btPhone.set(Icons.Kind.BLUETOOTH, m.headsetOnPhone ? Ui.ON_ACCENT : Ui.DIM, m.headsetOnPhone ? ACCENT_ON : Ui.CARD_HI);
         btPhone.setAlpha(m.phoneBusy ? 0.5f : 1f);
         btPhone.setEnabled(!m.phoneBusy && !m.offline);
         // five buttons share the row: the label is one short word, the state is its colour
         btPhoneLabel.setText(m.phoneBusy ? "…" : "Phone");
-        btPhoneLabel.setTextColor(m.headsetOnPhone ? 0xFF8FB0FF : Ui.DIM);
-        btTablet.set(Icons.Kind.BLUETOOTH, m.tabletOn ? 0xFFFFFFFF : Ui.DIM, m.tabletOn ? ACCENT_ON : Ui.CARD_HI);
+        btPhoneLabel.setTextColor(m.headsetOnPhone ? Ui.FG : Ui.DIM);
+        btTablet.set(Icons.Kind.BLUETOOTH, m.tabletOn ? Ui.ON_ACCENT : Ui.DIM, m.tabletOn ? ACCENT_ON : Ui.CARD_HI);
         btTablet.setAlpha(m.tabletBusy ? 0.5f : m.tabletAble ? 1f : 0.55f);
         btTablet.setEnabled(!m.tabletBusy);
         btTabletLabel.setText(m.tabletBusy ? "…" : "Tablet");
-        btTabletLabel.setTextColor(m.tabletOn ? 0xFF8FB0FF : Ui.DIM);
+        btTabletLabel.setTextColor(m.tabletOn ? Ui.FG : Ui.DIM);
 
         // the green and the red button
         FloatRules.Green g = FloatRules.green(m.call, expanded, typed, m.headsetOnPhone, m.askFirst, m.armed);
@@ -851,13 +852,13 @@ final class MiniPhoneView extends LinearLayout {
         green.setEnabled(greenOn);
         green.setContentDescription(FloatRules.greenLabel(g));
         greenLabel.setText(g == FloatRules.Green.ANSWER ? "Answer" : g == FloatRules.Green.ASK_HEADSET ? "Anyway" : g == FloatRules.Green.OPEN_PAD ? "Dial" : "Call");
-        greenLabel.setTextColor(greenOn ? 0xFF7BE0A4 : Ui.DIM);
+        greenLabel.setTextColor(greenOn ? Ui.GREEN : Ui.DIM);
         boolean redOn = !m.offline && FloatRules.redOn(m.call);
         red.setAlpha(redOn ? 1f : 0.35f);
         red.setEnabled(redOn);
         red.setContentDescription(FloatRules.redLabel(m.call));
         redLabel.setText(ringing ? "Decline" : "End");
-        redLabel.setTextColor(redOn ? 0xFFFF8A8A : Ui.DIM);
+        redLabel.setTextColor(redOn ? Ui.RED : Ui.DIM);
 
         textBtn.set(Icons.Kind.CHAT, Ui.FG, Ui.CARD_HI);
         textLabel.setTextColor(Ui.DIM);
@@ -900,7 +901,7 @@ final class MiniPhoneView extends LinearLayout {
             return;
         }
         if (pulse == null) {
-            pulse = ValueAnimator.ofObject(new ArgbEvaluator(), 0x44FFFFFF, 0xFFFFB300);
+            pulse = ValueAnimator.ofObject(new ArgbEvaluator(), 0x44FFFFFF, Ui.AMBER);
             pulse.setDuration(650);
             pulse.setRepeatMode(ValueAnimator.REVERSE);
             pulse.setRepeatCount(ValueAnimator.INFINITE);

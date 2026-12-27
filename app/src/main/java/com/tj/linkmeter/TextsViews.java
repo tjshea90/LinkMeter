@@ -2,7 +2,6 @@ package com.tj.linkmeter;
 
 import android.app.AlertDialog;
 import android.content.Context;
-import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
@@ -14,12 +13,6 @@ import android.widget.TextView;
 final class TextsViews {
     private TextsViews() {}
 
-    private static final int[] AVATARS = {0xFF3F7CE0, 0xFF2E9E6B, 0xFFC2662D, 0xFF8E5BD6, 0xFFC24A7B, 0xFF2C93A8, 0xFF9A8A2A};
-
-    static int colorOf(String key) {
-        return AVATARS[(key.hashCode() & 0x7fffffff) % AVATARS.length];
-    }
-
     static GradientDrawable shape(int color, float radiusPx) {
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(radiusPx);
@@ -29,28 +22,29 @@ final class TextsViews {
 
     /** A round picture {@code sizeDp} wide; fill it with {@link #bindAvatar}. */
     static TextView avatar(Context c, int sizeDp) {
-        TextView v = Ui.text(c, "", sizeDp >= 44 ? 17 : 14, Color.WHITE, true);
+        TextView v = Ui.text(c, "", sizeDp >= 44 ? 15 : 12.5f, Ui.FG, true);
         v.setGravity(Gravity.CENTER);
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.OVAL);
+        g.setStroke(Math.max(1, Ui.dp(c, 1)), Look.EDGE);
         v.setBackground(g);
         v.setLayoutParams(new ViewGroup.LayoutParams(Ui.dp(c, sizeDp), Ui.dp(c, sizeDp)));
         return v;
     }
 
-    /** The initials of the person on their colour; ticked (a check mark on a dark circle) when the conversation is selected. */
+    /** The initials of the person in a ring; ticked (a check mark on a dark circle) when the conversation is selected. */
     static void bindAvatar(TextView v, String name, String key, boolean selected) {
         GradientDrawable g = (GradientDrawable) v.getBackground();
-        g.setColor(selected ? Ui.ACCENT : colorOf(key));
+        g.setColor(selected ? Ui.ACCENT : 0);
         v.setText(selected ? "✓" : PhoneNumbers.initials(name));
-        v.setTextColor(selected ? Ui.ON_ACCENT : Color.WHITE);
+        v.setTextColor(selected ? Ui.ON_ACCENT : Ui.FG);
     }
 
     /** The round number on a conversation with news (a dot when the number is not known). */
     static TextView badge(Context c) {
         TextView b = Ui.text(c, "", 12, Ui.ON_ACCENT, true);
         b.setGravity(Gravity.CENTER);
-        b.setBackground(shape(Ui.ACCENT, Ui.dp(c, 10)));
+        b.setBackground(shape(Ui.GREEN, Ui.dp(c, 10)));
         b.setMinWidth(Ui.dp(c, 20));
         b.setMinHeight(Ui.dp(c, 20));
         b.setPadding(Ui.dp(c, 6), 0, Ui.dp(c, 6), 0);
@@ -90,7 +84,7 @@ final class TextsViews {
     static TextView pill(Context c) {
         TextView t = Ui.text(c, "Copy code", 12.5f, Ui.ACCENT, true);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(shape(0x334C8DFF, Ui.dp(c, 14)));
+        t.setBackground(Look.outlined(c, 0, Look.EDGE, Ui.dp(c, 14)));
         t.setPadding(Ui.dp(c, 10), Ui.dp(c, 3), Ui.dp(c, 10), Ui.dp(c, 3));
         t.setSingleLine(true);
         t.setClickable(true);
@@ -141,7 +135,7 @@ final class TextsViews {
                 t.setGravity(Gravity.CENTER);
                 t.setContentDescription(mine ? "Take back " + e : "React " + e);
                 if (mine) {
-                    t.setBackground(shape(0x664C8DFF, Ui.dp(c, 24)));
+                    t.setBackground(shape(Ui.PRESS, Ui.dp(c, 24)));
                 }
                 t.setOnClickListener(v -> {
                     box[0].dismiss();

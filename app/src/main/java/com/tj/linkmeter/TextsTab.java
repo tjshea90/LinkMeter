@@ -430,7 +430,7 @@ final class TextsTab extends Tab {
         col.setGravity(Gravity.CENTER);
         int pad = Ui.dp(act, 24);
         col.setPadding(pad, pad, pad, pad * 2);
-        IconButton lockIcon = new IconButton(act, Icons.Kind.LOCK, Ui.ACCENT, 0x264C8DFF, "Locked", null);
+        IconButton lockIcon = new IconButton(act, Icons.Kind.LOCK, Ui.FG, Ui.CARD_HI, "Locked", null);
         lockIcon.setScale(0.42f);
         col.addView(lockIcon, new LinearLayout.LayoutParams(Ui.dp(act, 92), Ui.dp(act, 92)));
         TextView head = Ui.text(act, "Texts are locked", 22, Ui.FG, true);
@@ -1663,7 +1663,7 @@ final class TextsTab extends Tab {
         public View getView(int i, View convert, ViewGroup parent) {
             Object o = rows.get(i);
             if (o instanceof String) {
-                TextView h = convert instanceof TextView ? (TextView) convert : Ui.text(act, "", 12, Ui.ACCENT, true);
+                TextView h = convert instanceof TextView ? (TextView) convert : Ui.text(act, "", 12, Ui.DIM, true);
                 h.setPadding(Ui.dp(act, 16), Ui.dp(act, 14), Ui.dp(act, 16), Ui.dp(act, 6));
                 h.setText(((String) o).toUpperCase(java.util.Locale.ROOT));
                 return h;
@@ -1761,7 +1761,7 @@ final class TextsTab extends Tab {
             row.setBackgroundColor(sel ? Ui.CARD_HI : current ? Ui.CARD : 0);
             TextsViews.bindAvatar(avatar, ThreadListRules.title(t), t.key, sel);
             name.setText(ThreadListRules.title(t));
-            name.setTypeface(null, it.unread ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            name.setTypeface(it.unread ? Look.MEDIUM : Look.REGULAR);
             preview.setText(ThreadListRules.preview(t, prefs.hidePreviews(), known.get(t.key)));
             preview.setTextColor(it.unread ? Ui.FG : Ui.DIM);
             time.setText(TextTime.stamp(t.time, System.currentTimeMillis(), env()));
@@ -1769,7 +1769,7 @@ final class TextsTab extends Tab {
             pinned.setVisibility(it.pinned ? View.VISIBLE : View.GONE);
             muted.setVisibility(it.muted ? View.VISIBLE : View.GONE);
             TextsViews.bindBadge(badge, it.unread && !it.muted ? it.newCount : -1);
-            badge.setBackground(TextsViews.shape(Ui.ACCENT, Ui.dp(act, 10)));
+            badge.setBackground(TextsViews.shape(Ui.GREEN, Ui.dp(act, 10)));
             final String code = OtpCodes.forList(t.snippet, it.unread, t.time, System.currentTimeMillis());
             if (code.isEmpty()) {
                 copyCode.setVisibility(View.GONE);
@@ -1783,7 +1783,7 @@ final class TextsTab extends Tab {
             row.setBackgroundColor(0);
             TextsViews.bindAvatar(avatar, hit.name, hit.msg.key, false);
             name.setText(hit.name);
-            name.setTypeface(null, android.graphics.Typeface.BOLD);
+            name.setTypeface(Look.MEDIUM);
             preview.setText((hit.msg.mine ? "You: " : "") + hit.msg.body.replaceAll("\\s+", " ").trim());
             preview.setTextColor(Ui.DIM);
             time.setText(TextTime.stamp(hit.msg.time, System.currentTimeMillis(), env()));
@@ -2619,7 +2619,7 @@ final class TextsTab extends Tab {
         LinearLayout bar = new LinearLayout(act);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackground(TextsViews.shape(0xF2323843, Ui.dp(act, 12)));
+        bar.setBackground(TextsViews.shape(0xF22A2E30, Ui.dp(act, 12)));
         bar.setPadding(Ui.dp(act, 16), Ui.dp(act, 4), Ui.dp(act, 6), Ui.dp(act, 4));
         bar.setElevation(Ui.dp(act, 8));
         undoText = Ui.text(act, "", 14, Ui.FG, false);

@@ -100,7 +100,8 @@ final class MiniTextView extends LinearLayout {
         touchSlop = ViewConfiguration.get(c).getScaledTouchSlop();
         setOrientation(VERTICAL);
         setPadding(Ui.dp(c, 10), Ui.dp(c, 6), Ui.dp(c, 10), Ui.dp(c, 8));
-        bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xF51C2330, 0xF50E1218});
+        bg = new GradientDrawable();
+        bg.setColor(Look.FLOAT);
         bg.setCornerRadius(Ui.dp(c, 22));
         bg.setStroke(Ui.dp(c, 1), 0x44FFFFFF);
         setBackground(bg);
@@ -183,7 +184,7 @@ final class MiniTextView extends LinearLayout {
                 Sms.Thread th = texts.threads.get(i);
                 String who = MiniTextRules.title(th);
                 r.title.setText(who);
-                r.title.setTextColor(th.unread ? Ui.FG : 0xFFD6DBE4);
+                r.title.setTextColor(th.unread ? Ui.FG : 0xFFD5D7D5);
                 r.detail.setText(MiniTextRules.preview(th));
                 r.detail.setTextColor(th.unread ? Ui.FG : Ui.DIM);
                 r.stamp.setText(TextTime.stamp(th.time, System.currentTimeMillis(), env()));
@@ -409,8 +410,9 @@ final class MiniTextView extends LinearLayout {
                 bubbles.addView(when, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             }
             last = m.time;
-            TextView b = Ui.text(c, bodyOf(m), 13.5f, m.mine ? Ui.ON_ACCENT : Ui.FG, false);
-            b.setBackground(TextsViews.shape(m.mine ? (m.state == Sms.STATE_FAILED ? 0xFF8E3A3A : Ui.ACCENT) : Ui.CARD_HI, Ui.dp(c, 16)));
+            TextView b = Ui.text(c, bodyOf(m), 13.5f, Ui.FG, false);
+            b.setBackground(m.mine ? TextsViews.shape(m.state == Sms.STATE_FAILED ? Look.BUBBLE_FAILED : Look.BUBBLE_ME, Ui.dp(c, 16))
+                    : Look.outlined(c, 0, Look.UNLIT, Ui.dp(c, 16)));
             b.setPadding(Ui.dp(c, 11), Ui.dp(c, 6), Ui.dp(c, 11), Ui.dp(c, 6));
             b.setMaxWidth(Ui.dp(c, 210));
             LayoutParams p = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);

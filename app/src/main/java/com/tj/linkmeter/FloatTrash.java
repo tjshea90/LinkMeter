@@ -40,7 +40,7 @@ final class FloatTrash {
             return;
         }
         int size = Ui.dp(ctx, SIZE_DP);
-        button = new IconButton(ctx, Icons.Kind.CLOSE, 0xFFFFFFFF, 0xCC2A2F38, "Drop the card here to close it", null);
+        button = new IconButton(ctx, Icons.Kind.CLOSE, 0xFFFFFFFF, 0xCC2A2E30, "Drop the card here to close it", null);
         button.setScale(0.5f);
         button.setElevation(Ui.dp(ctx, 8));
         lp = new WindowManager.LayoutParams(size, size, windowType,
@@ -63,7 +63,7 @@ final class FloatTrash {
             return;
         }
         hot = on;
-        button.set(Icons.Kind.CLOSE, 0xFFFFFFFF, on ? 0xF0E53935 : 0xCC2A2F38);
+        button.set(Icons.Kind.CLOSE, 0xFFFFFFFF, on ? 0xF0D9483B : 0xCC2A2E30);
         button.setScaleX(on ? 1.25f : 1f);
         button.setScaleY(on ? 1.25f : 1f);
     }

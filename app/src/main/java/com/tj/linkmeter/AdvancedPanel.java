@@ -63,7 +63,7 @@ final class AdvancedPanel {
         this.prefs = prefs;
         this.host = host;
         view = new ScrollView(c);
-        view.setBackgroundColor(0xF2101216);
+        view.setBackgroundColor(0xF2101214);
         view.setClickable(true);
         build();
     }

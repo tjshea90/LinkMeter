@@ -200,7 +200,7 @@ final class BarButton extends View implements PressFeedback.OwnLook {
             float by = cy - r * 0.78f;
             bx = Math.min(bx, w - bw / 2f - 1 * dp);
             // a ring in the bar's colour keeps the circle apart from the icon under it
-            fill.setColor(Ui.CARD);
+            fill.setColor(Ui.BG);
             rect.set(bx - bw / 2f - 2 * dp, by - bh / 2f - 2 * dp, bx + bw / 2f + 2 * dp, by + bh / 2f + 2 * dp);
             canvas.drawRoundRect(rect, bh / 2f + 2 * dp, bh / 2f + 2 * dp, fill);
             fill.setColor(Ui.GREEN);

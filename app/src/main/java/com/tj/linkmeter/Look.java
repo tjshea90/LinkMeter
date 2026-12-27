@@ -29,6 +29,12 @@ final class Look {
     /** The part of a ring, a meter or a row of bars that is not lit. */
     static final int UNLIT = 0xFF3A3E40;
 
+    /** The floating cards' background: nearly solid, so they can be read over any app. */
+    static final int FLOAT = 0xF50C0E0F;
+    /** My own messages, and one that was not sent. (The other side's are an outline.) */
+    static final int BUBBLE_ME = 0xFF2C3033;
+    static final int BUBBLE_FAILED = 0xFF6B2D27;
+
     static final Typeface REGULAR = Typeface.DEFAULT;
     static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
     /** For big numbers and states. (An Android without it shows them in the regular weight.) */
@@ -55,6 +61,15 @@ final class Look {
         g.setColor(orOff(fill, 0));
         g.setStroke(Math.max(1, Ui.dp(c, 1)), orOff(edge, EDGE_OFF));
         return new InsetDrawable(g, Ui.dp(c, 3));
+    }
+
+    /** A shape with a fine edge: a round picture, a small button of words, a message bubble. fill 0: the edge only. */
+    static GradientDrawable outlined(Context c, int fill, int edge, float radiusPx) {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(radiusPx);
+        g.setColor(fill);
+        g.setStroke(Math.max(1, Ui.dp(c, 1)), edge);
+        return g;
     }
 
     /** One of a row of choices: a line under it, strong under the one that is on. */

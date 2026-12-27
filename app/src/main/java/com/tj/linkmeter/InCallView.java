@@ -149,7 +149,8 @@ final class InCallView extends LinearLayout {
         mute.set(n.muted ? Icons.Kind.MIC_OFF : Icons.Kind.MIC, n.muted ? Ui.BG : 0xFFFFFFFF, n.muted ? 0xFFFFFFFF : Ui.CARD_HI);
         muteLabel.setText(n.muted ? "Unmute" : "Mute");
         boolean hs = !n.headset.isEmpty();
-        audio.set(Calls.ROUTE_HEADSET.equals(n.route) ? Icons.Kind.HEADSET : Icons.Kind.VOL_UP, 0xFFFFFFFF,
+        audio.set(Calls.ROUTE_HEADSET.equals(n.route) ? Icons.Kind.HEADSET : Icons.Kind.VOL_UP,
+                Calls.ROUTE_SPEAKER.equals(n.route) ? Ui.ON_ACCENT : 0xFFFFFFFF,
                 Calls.ROUTE_SPEAKER.equals(n.route) ? Ui.ACCENT : Ui.CARD_HI);
         audioLabel.setText(HeadsetRules.routeButton(n.route, hs));
         ring.removeAllViews();

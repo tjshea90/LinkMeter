@@ -12,8 +12,8 @@ import android.view.View;
  * buttons work and grey while they do not (no headset, the sound goes elsewhere), so a bar that cannot be changed never looks alive.
  */
 final class VolumeBarView extends View {
-    private static final int OFF_BAR = 0xFF333A44;
-    private static final int DEAD_BAR = 0xFF5A616C;
+    private static final int OFF_BAR = 0xFF303436;
+    private static final int DEAD_BAR = 0xFF5B605F;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF r = new RectF();

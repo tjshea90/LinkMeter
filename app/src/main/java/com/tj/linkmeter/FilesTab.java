@@ -437,7 +437,7 @@ final class FilesTab extends Tab implements Transfers.Listener {
             if (h.tick != null) {
                 h.tick.setVisibility(sel ? View.VISIBLE : View.GONE);
             }
-            v.setBackgroundColor(sel ? 0xFF24344F : Color.TRANSPARENT);
+            v.setBackgroundColor(sel ? Ui.CARD_HI : Color.TRANSPARENT);
             bindIcon(h.icon, b, e, grid ? Ui.dp(act, 88) : Ui.dp(act, 44));
             return v;
         }
@@ -489,7 +489,7 @@ final class FilesTab extends Tab implements Transfers.Listener {
         h.icon = new ImageView(act);
         h.icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
         frame.addView(h.icon, new FrameLayout.LayoutParams(Ui.dp(act, 88), Ui.dp(act, 88)));
-        h.tick = Ui.text(act, "✓", 14, Color.WHITE, true);
+        h.tick = Ui.text(act, "✓", 14, Ui.ON_ACCENT, true);
         h.tick.setGravity(Gravity.CENTER);
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.OVAL);
@@ -676,7 +676,7 @@ final class FilesTab extends Tab implements Transfers.Listener {
         }
         for (int i = 0; i < parts.size(); i++) {
             final String[] p = parts.get(i);
-            TextView t = Ui.text(act, p[0], 14, p[1] == null || i == parts.size() - 1 ? Ui.FG : Ui.ACCENT, i == parts.size() - 1);
+            TextView t = Ui.text(act, p[0], 14, p[1] == null || i == parts.size() - 1 ? Ui.FG : Ui.DIM, i == parts.size() - 1);
             t.setPadding(Ui.dp(act, 4), Ui.dp(act, 6), Ui.dp(act, 4), Ui.dp(act, 6));
             if (p[1] != null && i < parts.size() - 1 || (p[1] != null && !b.isFolderView())) {
                 t.setOnClickListener(v -> {

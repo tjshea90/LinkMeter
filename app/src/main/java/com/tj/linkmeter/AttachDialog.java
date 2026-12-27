@@ -165,7 +165,7 @@ final class AttachDialog {
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
             iv.setImageDrawable(new FileIcon(FileKind.IMAGE, e.name));
             cell.addView(iv, new FrameLayout.LayoutParams(Ui.dp(act, 84), Ui.dp(act, 84)));
-            final TextView tick = text("✓", 16, Color.WHITE, true);
+            final TextView tick = text("✓", 16, Ui.ON_ACCENT, true);
             tick.setGravity(Gravity.CENTER);
             GradientDrawable g = new GradientDrawable();
             g.setShape(GradientDrawable.OVAL);

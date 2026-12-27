@@ -47,10 +47,8 @@ import java.util.Set;
  */
 final class TextThread {
     private static final int PAGE = 40;
-    private static final int BUBBLE_ME = 0xFF2F6FE0;
-    private static final int BUBBLE_FAILED = 0xFF8A2F2F;
     /** The reaction pill when one of its reactions is mine. */
-    private static final int REACTION_MINE = 0xFF243A63;
+    private static final int REACTION_MINE = 0xFF44494C;
 
     private final TextsTab tab;
     private final MainActivity act;
@@ -1695,12 +1693,14 @@ final class TextThread {
             g.setCornerRadii(radii(m.mine, r.groupStart, r.groupEnd));
             // a text of only emoji is drawn big, without the bubble (a failed one keeps its colour: it needs to be seen)
             final boolean big = EmojiText.only(m.body, 3) && m.parts.isEmpty() && !(m.mine && m.state == Sms.STATE_FAILED);
-            g.setColor(big && !isSel ? Color.TRANSPARENT : m.mine ? (m.state == Sms.STATE_FAILED ? BUBBLE_FAILED : BUBBLE_ME) : Ui.CARD_HI);
+            g.setColor(big && !isSel ? Color.TRANSPARENT : m.mine ? (m.state == Sms.STATE_FAILED ? Look.BUBBLE_FAILED : Look.BUBBLE_ME) : 0);
             if (isSel) {
                 g.setStroke(Ui.dp(act, 2), Ui.FG);
+            } else if (!m.mine && !big) {
+                g.setStroke(Math.max(1, Ui.dp(act, 1)), Look.UNLIT);
             }
             bubble.setBackground(g);
-            int ink = m.mine ? Color.WHITE : Ui.FG;
+            int ink = Ui.FG;
             final int maxText = (int) (act.getResources().getDisplayMetrics().widthPixels * (tab.isWide() ? 0.34f : 0.72f));
 
             if (group && !m.mine && r.groupStart && !r.sender.isEmpty()) {
@@ -1769,7 +1769,7 @@ final class TextThread {
             body.setMovementMethod(null);
             if (m.body.contains("://") || m.body.contains("www.") || m.body.contains("@")) {
                 Linkify.addLinks(body, Linkify.WEB_URLS | Linkify.EMAIL_ADDRESSES); // never phone numbers: nothing here dials
-                body.setLinkTextColor(m.mine ? Color.WHITE : Ui.ACCENT);
+                body.setLinkTextColor(Ui.ACCENT);
             }
             View.OnClickListener tap = v -> onMessageTap(m);
             View.OnLongClickListener hold = v -> onMessageLong(m);

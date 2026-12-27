@@ -48,7 +48,7 @@ import org.json.JSONObject;
  * are sent one at a time instead. Nothing runs unless this tab is open.
  */
 final class ScreenTab extends Tab {
-    private static final int BAR_BG = 0xFF0B0D11;
+    private static final int BAR_BG = Ui.BG;
     private static final int STILL_IDLE_MS = 450;
 
     private ScreenPrefs prefs;

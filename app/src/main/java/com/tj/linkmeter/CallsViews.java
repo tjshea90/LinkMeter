@@ -15,8 +15,8 @@ import java.io.IOException;
 final class CallsViews {
     private CallsViews() {}
 
-    static final int CALL_GREEN = 0xFF2E9E5B;
-    static final int END_RED = 0xFFD94040;
+    static final int CALL_GREEN = 0xFF2B9A70;
+    static final int END_RED = 0xFFD9483B;
 
     /**
      * What to call the other person: the name Texts shows for the number (contacts are shared), else the phone's name for them, else
@@ -96,7 +96,7 @@ final class CallsViews {
 
     /** A line of small words under a heading in a list ("A", "B", ...). */
     static TextView sectionHeader(Context c, String s) {
-        TextView t = Ui.text(c, s, 13, Ui.ACCENT, true);
+        TextView t = Ui.text(c, s, 13, Ui.DIM, true);
         t.setPadding(Ui.dp(c, 8), Ui.dp(c, 10), Ui.dp(c, 8), Ui.dp(c, 2));
         return t;
     }

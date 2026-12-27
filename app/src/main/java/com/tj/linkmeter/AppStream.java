@@ -544,7 +544,7 @@ final class AppStream {
         locBtn.setActive(locOn);
         bar.addView(locBtn);
         panel = new FrameLayout(c);
-        panel.setBackgroundColor(0xEE0B0D10);
+        panel.setBackgroundColor(0xEE0A0B0C);
         panel.setClickable(true); // a tap on the panel must not reach the app behind it
         panel.addView(bar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         panel.setVisibility(View.GONE);

@@ -81,7 +81,7 @@ final class AppDrawer extends FrameLayout {
         final Context app = c.getApplicationContext();
         // the phone's address and the pairing are read at each fetch (the hotspot can give the phone a new address)
         this.icons = thumbs.bytes((path, px) -> fetch(Net.phoneHost(app), Cfg.token(app), path, px), ".png", true);
-        setBackgroundColor(0xF5101216);
+        setBackgroundColor(Look.FLOAT);
         setClickable(true); // nothing under the drawer (the app's picture) gets a touch while it is open
         setFocusable(true);
         setFocusableInTouchMode(true);
