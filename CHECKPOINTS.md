@@ -571,3 +571,5 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-27T12:53:30Z WORK IN PROGRESS (not finished, not built): round 73: how the look is compared (tools/lookcheck), handoff
 - 2026-12-27T13:32:30Z WORK IN PROGRESS (not finished, not built): round 73: the review's eight findings fixed
 - 2026-12-27T13:35:36Z WORK IN PROGRESS (not finished, not built): round 73: chosen lines stand out more; review file
+- 2026-12-27T13:42:12Z WORK IN PROGRESS (not finished, not built): round 73: screens and code compared again on the final code
+- 2026-12-27T13:42:59Z WORK IN PROGRESS (not finished, not built): round 73: handoff: reviewed, fixed, compared; last measurements running

@@ -17,3 +17,4 @@ Limits (Tj's words): "skin ONLY ... should not change or affect any features or 
 ## 2026-12-27 18:37 UTC, after the review
 - All eight findings fixed (commit c9796a3) and looked at in pictures; then chosen lines in Files/Texts a little lighter (Look.CHOSEN). docs/PRERELEASE_REVIEW_v0.2.364.md written (numbers of emulator run 52111253433 on b2ea481).
 - Running: all preview tests again on the final code (W=/home/claude/rob/r73b), then compare.py, bytecode.py, offline tests, emulators again on the final code; then release.
+- Final code 7b82189: preview tests 339 ok / 5 failed (the known ones; the Bluetooth WARP one is a load flake: run nine at once the OLD version fails 3 of 9, the new 0 of 9). Screens: 613 of 614 identical, the other has measured milliseconds. Bytecode: 897 of 940 the same, the extra four are the fixes of the review. Emulator run on the final code: 52116545309. Offline tests running.
