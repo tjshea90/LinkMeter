@@ -145,8 +145,11 @@ final class Warp {
         busy = true;
     }
 
-    /** "warp_on" and "warp_off". Returns what was read back, or throws the reason. Not on the screen's thread. */
-    static synchronized String set(Context c, boolean on) throws IOException {
+    /**
+     * "warp_on" and "warp_off". Returns what was read back, or throws the reason. Not on the screen's thread. viaBluetooth: asked over the Bluetooth
+     * link, which no VPN touches.
+     */
+    static synchronized String set(Context c, boolean on, boolean viaBluetooth) throws IOException {
         aboutToSwitch();
         String words = "";
         PowerManager pm = c.getSystemService(PowerManager.class);
@@ -180,7 +183,12 @@ final class Warp {
             know(line, 2);
             SwitchWords.Said s = WarpRules.said(on, line);
             if (!s.done) {
-                throw new Actions.NotDone(s.text + (km.isKeyguardLocked() ? " The phone is locked: unlock it and try again." : ""));
+                throw new Actions.NotDone(s.text + (km.isDeviceLocked() ? " The phone is locked: unlock it and try again." : ""));
+            }
+            if (on && !viaBluetooth && line.endsWith(" " + WarpRules.SHUT)) {
+                // the tablet could not even ask for "off" any more: taken back at once, and said
+                SwitchWords.Said back = WarpRules.said(false, SwitchWords.resultLine(Cells.shellMain(c, "warp off").out));
+                throw new Actions.NotDone(WarpRules.takenBack(back.done));
             }
             words = s.text;
             return words;

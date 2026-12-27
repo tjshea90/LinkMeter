@@ -551,3 +551,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-27T04:27:56Z WORK IN PROGRESS (not finished, not built): round 72: docs corrected after the review (R6, R10), 11 more deliberate breakages; next: run them, emulator checks
 - 2026-12-27T04:38:44Z WORK IN PROGRESS (not finished, not built): round 72: the breakage run: two of 42 were not caught, the test now sees them
 - 2026-12-27T04:52:12Z WORK IN PROGRESS (not finished, not built): round 72: emulator findings: whose VPN it is must come from dumpsys; a VPN that takes everything shuts the tablet out; next: both in WarpHelper/Warp
+- 2026-12-27T04:54:11Z WORK IN PROGRESS (not finished, not built): round 72: whose VPN it is comes from Android's list (dumpsys vpn_management); a VPN that shuts the tablet out is taken back; next: phone emulator again

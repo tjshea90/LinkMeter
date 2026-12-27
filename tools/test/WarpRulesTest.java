@@ -75,6 +75,26 @@ public final class WarpRulesTest {
         eq(WarpRules.Lock.LEAVE, WarpRules.lock(false, true, false, false), "not locked for good, no PIN: tried");
         yes(WarpRules.didNot(true).contains("connect there") && !WarpRules.didNot(false).contains("connect there"), "the hint fits what was asked");
 
+        // whose VPN place it is, from Android's own list (as Android 17 prints it)
+        String dump = "VPNs:\n  0: com.cloudflare.onedotonedotonedotone\n    Active package name: com.cloudflare.onedotonedotonedotone\n    Active vpn type: 1\n"
+                + "    NetworkCapabilities: [ Transports: VPN Capabilities: INTERNET Uids: <{0-99999}> OwnerUid: 10238]\n\n  10: com.work.vpn\n    Active package name: com.work.vpn\n";
+        eq("com.cloudflare.onedotonedotonedotone", WarpRules.vpnPackage(dump, 0), "the phone's user");
+        eq("com.work.vpn", WarpRules.vpnPackage(dump, 10), "the work profile");
+        eq("", WarpRules.vpnPackage(dump, 1), "no such user");
+        eq("[Legacy VPN]", WarpRules.vpnPackage("VPNs:\n  0: [Legacy VPN]\n", 0), "none of an app");
+        for (String bad : new String[] {null, "", "Can't find service: vpn_management", "Permission Denial: can't dump", "VPNs:\n", "0: com.a", "VPNs:\n  0: null\n"}) {
+            eq("", WarpRules.vpnPackage(bad, 0), "not known: " + bad);
+        }
+
+        // a VPN that takes everything shuts the tablet out; one that leaves something out, or one family of addresses alone, does not
+        yes(WarpRules.shutsOut("46") && WarpRules.shutsOut("-4-6-"), "all of IPv4 and all of IPv6, also when that goes nowhere");
+        yes(!WarpRules.shutsOut("46xxx"), "private networks left out, as WARP is documented");
+        yes(!WarpRules.shutsOut("-----6") && !WarpRules.shutsOut("4") && !WarpRules.shutsOut(""), "many smaller routes instead of one for everything");
+        SwitchWords.Said shut = WarpRules.said(true, "OK on 10234 99 shut");
+        yes(shut.done && shut.text.contains("only over Bluetooth"), "asked over Bluetooth: on, with what that means: " + shut.text);
+        eq("WARP is off.", WarpRules.said(false, "OK off -1 0").text, "off has nothing to add");
+        yes(WarpRules.takenBack(true).endsWith("switched off again.") && WarpRules.takenBack(false).contains("on the phone"), "taken back, or not even that");
+
         String list = "internet,bt,custom(com.a/.T), custom(com.b/com.b.x.T),flashlight";
         yes(WarpRules.hasTile(list, "com.a", "com.a.T"), "written short");
         yes(WarpRules.hasTile(list, "com.b", "com.b.x.T"), "written in full");
