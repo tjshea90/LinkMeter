@@ -31,7 +31,7 @@ def ask(tab, word, name):
     print("not found:", word)
 
 
-walk(at, "")
+walk(at, "s-")
 if ROLE == "tablet":
     ask("Home", "Hotspot off", "ask-hotspot-off")
     phone.hotspot = False
