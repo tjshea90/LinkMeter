@@ -563,3 +563,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-27T08:06:00Z docs: round 72, hotspot and WARP released as v0.2.362; the new look waits for the user's pick
 - 2026-12-27T12:26:56Z WORK IN PROGRESS (not finished, not built): round 73 begins: the Instrument look, a skin only
 - 2026-12-27T12:31:09Z WORK IN PROGRESS (not finished, not built): round 73: Look, Ui tokens and pieces, MeterView, HotspotDial (Instrument look, in progress)
+- 2026-12-27T12:32:31Z WORK IN PROGRESS (not finished, not built): round 73: Home ring, speed gauge, bottom bar, press tint (Instrument look, in progress)

@@ -30,6 +30,8 @@ import org.json.JSONObject;
  * ({@link PollPace}); or switch the tablet's Bluetooth on just to read the status.
  */
 final class HomeTab extends Tab {
+    /** The ring under the title: the hotspot's state once more, as a picture. It only shows what the card and the switches below say. */
+    private HotspotDial dial;
     private MeterView mBat;
     private MeterView mCell;
     private MeterView mWifi;
@@ -274,9 +276,12 @@ final class HomeTab extends Tab {
         tStatus = Ui.text(act, "Looking for the phone…", 13, Ui.DIM, false);
         col.addView(tStatus, Ui.lp(act, 2));
 
+        dial = new HotspotDial(act);
+        col.addView(dial, Ui.lp(act, 14));
+
         // Only shown when it has something to say: the phone is not reached through its hotspot, or the way back to it is not ready.
         banner = Ui.card(act);
-        bannerTitle = Ui.heading(act, "");
+        bannerTitle = Ui.headline(act, "");
         banner.addView(bannerTitle);
         bannerText = Ui.hint(act, "");
         banner.addView(bannerText, Ui.lp(act, 2));
@@ -303,9 +308,14 @@ final class HomeTab extends Tab {
         mBat = new MeterView(act);
         mCell = new MeterView(act);
         mWifi = new MeterView(act);
-        col.addView(mBat, Ui.lp(act, 10));
-        col.addView(mCell, Ui.lp(act, 8));
-        col.addView(mWifi, Ui.lp(act, 8));
+        LinearLayout meters = new LinearLayout(act);
+        meters.setOrientation(LinearLayout.HORIZONTAL);
+        meters.setBackground(Look.hairline(act));
+        meters.setPadding(0, Ui.dp(act, 14), 0, Ui.dp(act, 4));
+        meters.addView(mBat, Ui.weight());
+        meters.addView(mCell, Ui.weight());
+        meters.addView(mWifi, Ui.weight());
+        col.addView(meters, Ui.lp(act, 10));
         mBat.set("Phone battery", "--", "waiting for the phone", -1, 0f, Ui.GREY);
         mCell.set("Phone cell signal", "--", "waiting for the phone", -1, -1f, Ui.GREY);
         mWifi.set("Tablet Wi-Fi to phone", "--", "checking", -1, -1f, Ui.GREY);
@@ -693,6 +703,26 @@ final class HomeTab extends Tab {
         if (bannerSends) {
             bannerMain.setEnabled(canTurnOn());
         }
+        paintDial();
+    }
+
+    /** The ring: what is known already, drawn again only when it has changed. */
+    private void paintDial() {
+        if (turningOn || join.active()) {
+            boolean phoneOn = join.phoneIsOn();
+            dial.set(turningOn ? "Starting" : "Joining", phoneOn ? "the phone's is on" : turnSent || !turningOn ? "waiting for the phone"
+                    : "calling the phone", phoneOn ? 0.66f : turnSent || !turningOn ? 0.33f : 0.12f, Ui.AMBER, true);
+            return;
+        }
+        JSONObject p = lastPhone;
+        Boolean hs = p == null ? null : Call.flag(p, "hs");
+        if (hs == null) {
+            dial.set("--", p == null ? "waiting for the phone" : "not known", 0f, Ui.DIM, false);
+            return;
+        }
+        String how = !reachable ? "when last seen" : Reach.WIFI.equals(lastVia) ? "tablet connected"
+                : !hs && Boolean.TRUE.equals(Call.flag(p, "air")) ? "phone in airplane mode" : "reached over Bluetooth";
+        dial.set(hs ? "On" : "Off", how, hs ? 1f : 0f, Ui.GREEN, reachable);
     }
 
     /** Both halves of "Hotspot on" while they are at work: the phone's (the request and its result), the tablet's (joining). */
@@ -927,6 +957,7 @@ final class HomeTab extends Tab {
             fast.setHomeBusy(busy); // the Internet card's "Turn the hotspot on" waits while a switch of Home is on its way
         }
         paintHeadset();
+        paintDial();
         JSONObject p = lastPhone;
         // A phone app from before these switches says neither "hs" nor "bt". A newer one always says "bt", and leaves "hs" out
         // only when it cannot tell whether its hotspot is on: that is "not known", never "off".

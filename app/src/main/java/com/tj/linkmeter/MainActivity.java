@@ -516,7 +516,7 @@ public class MainActivity extends Activity {
         // The bottom bar: one icon with its name per screen; the one on show is lit.
         LinearLayout barRow = new LinearLayout(this);
         barRow.setOrientation(LinearLayout.HORIZONTAL);
-        barRow.setBackgroundColor(Ui.CARD);
+        barRow.setBackgroundColor(Ui.BG);
 
         tabs = t;
         bar = new BarButton[tabs.length];
@@ -529,6 +529,7 @@ public class MainActivity extends Activity {
                 showTab(idx, true);
             });
             b.setLabelSize(11f);
+            b.asTab();
             barRow.addView(b, new LinearLayout.LayoutParams(0, Ui.dp(this, 58), 1f));
             bar[i] = b;
         }

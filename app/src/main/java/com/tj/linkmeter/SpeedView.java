@@ -2,30 +2,24 @@ package com.tj.linkmeter;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Matrix;
 import android.graphics.Paint;
-import android.graphics.RectF;
-import android.graphics.Shader;
-import android.graphics.SweepGradient;
-import android.graphics.Typeface;
 import android.util.TypedValue;
 import android.view.View;
 import java.util.Locale;
 
 /**
- * The speed-test screen: a gauge with a colour sweep, a live graph of the test so far,
- * and the three results. It redraws only when a value changes, and the needle glides
+ * The speed-test screen: a gauge of fine ticks, a live graph of the test so far,
+ * and the three results. It redraws only when a value changes, and the gauge glides
  * to each new value with a few frames of easing (no Animator, so it also works with
  * system animations switched off).
  */
 final class SpeedView extends View {
     private static final float START = 135f;
     private static final float SWEEP = 270f;
+    private static final int TICKS = 101;
     private static final float[] SCALES = {10f, 25f, 50f, 100f, 200f, 300f, 500f, 1000f, 2000f};
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF r = new RectF();
-    private final Matrix m = new Matrix();
 
     private float target;
     private float shown;
@@ -37,7 +31,7 @@ final class SpeedView extends View {
     private final float[] sv = new float[600];
     private final int[] sph = new int[600];
     private int sn;
-    private Shader sweep;
+    private float[] ring = new float[0];
     private float gcx;
     private float gcy;
 
@@ -136,90 +130,73 @@ final class SpeedView extends View {
 
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
-        float g = gaugeSize(w);
-        float stroke = dp(18);
-        float radius = g / 2f - stroke;
+        float radius = gaugeSize(w) / 2f - dp(6);
         gcx = w / 2f;
-        gcy = stroke + radius;
-        SweepGradient sg = new SweepGradient(gcx, gcy,
-                new int[] {Ui.ACCENT, Ui.GREEN, Ui.AMBER, Ui.RED, Ui.RED},
-                new float[] {0f, 0.25f, 0.5f, 0.75f, 1f});
-        m.setRotate(START, gcx, gcy);
-        sg.setLocalMatrix(m);
-        sweep = sg;
+        gcy = dp(6) + radius;
+        ring = Look.ticks(gcx, gcy, radius, TICKS, START, SWEEP, dp(13), dp(22));
     }
 
     @Override
     protected void onDraw(Canvas cv) {
         float w = getWidth();
         float g = gaugeSize(w);
-        float stroke = dp(18);
-        float radius = g / 2f - stroke;
-        r.set(gcx - radius, gcy - radius, gcx + radius, gcy + radius);
+        float radius = g / 2f - dp(6);
 
-        // track and value arc
+        // the ticks up to the value are lit
         p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(stroke);
-        p.setStrokeCap(Paint.Cap.ROUND);
-        p.setColor(0xFF2A2F37);
-        cv.drawArc(r, START, SWEEP, false, p);
+        p.setStrokeCap(Paint.Cap.BUTT);
         float frac = Math.max(0f, Math.min(1f, shown / scaleMax));
-        if (frac > 0.002f) {
-            p.setShader(sweep);
-            cv.drawArc(r, START, SWEEP * frac, false, p);
-            p.setShader(null);
+        int lit = frac > 0.002f ? Math.min(TICKS, 1 + Math.round(frac * (TICKS - 1))) : 0;
+        p.setStrokeWidth(dp(1.6f));
+        p.setColor(Look.UNLIT);
+        cv.drawLines(ring, lit * 4, ring.length - lit * 4, p);
+        if (lit > 0) {
+            p.setStrokeWidth(dp(2.2f));
+            p.setColor(Ui.FG);
+            cv.drawLines(ring, 0, lit * 4, p);
         }
 
-        // ticks and scale labels
-        p.setStrokeCap(Paint.Cap.BUTT);
-        p.setStrokeWidth(dp(2));
-        p.setColor(0xFF4A515C);
-        for (int i = 0; i <= 10; i++) {
-            double a = Math.toRadians(START + SWEEP * i / 10f);
-            float r1 = radius - stroke * 0.8f;
-            float r2 = r1 - dp(7);
-            cv.drawLine(gcx + (float) Math.cos(a) * r1, gcy + (float) Math.sin(a) * r1,
-                    gcx + (float) Math.cos(a) * r2, gcy + (float) Math.sin(a) * r2, p);
-        }
+        // scale labels
         p.setStyle(Paint.Style.FILL);
+        p.setTypeface(Look.REGULAR);
         p.setTextSize(sp(11));
         p.setColor(Ui.DIM);
         p.setTextAlign(Paint.Align.CENTER);
-        label(cv, "0", START, radius - stroke - dp(20));
-        label(cv, fmt(scaleMax / 2f), START + SWEEP / 2f, radius - stroke - dp(24));
-        label(cv, fmt(scaleMax), START + SWEEP, radius - stroke - dp(20));
+        label(cv, "0", START, radius - dp(36));
+        label(cv, fmt(scaleMax / 2f), START + SWEEP / 2f, radius - dp(36));
+        label(cv, fmt(scaleMax), START + SWEEP, radius - dp(36));
 
         // centre readout
-        p.setTextAlign(Paint.Align.CENTER);
-        p.setColor(Ui.DIM);
-        p.setTextSize(sp(13));
+        p.setTypeface(Look.MEDIUM);
+        p.setLetterSpacing(0.08f);
+        p.setTextSize(sp(11));
         cv.drawText(phaseName(), gcx, gcy - dp(46), p);
+        p.setLetterSpacing(0f);
         p.setColor(Ui.FG);
-        p.setTextSize(sp(46));
-        p.setTypeface(Typeface.DEFAULT_BOLD);
-        cv.drawText(fmt(shown), gcx, gcy + dp(12), p);
-        p.setTypeface(Typeface.DEFAULT);
+        p.setTextSize(sp(56));
+        p.setTypeface(Look.LIGHT);
+        cv.drawText(fmt(shown), gcx, gcy + dp(18), p);
+        p.setTypeface(Look.REGULAR);
         p.setColor(Ui.DIM);
         p.setTextSize(sp(14));
-        cv.drawText("Mbps", gcx, gcy + dp(36), p);
+        cv.drawText("Mbps", gcx, gcy + dp(46), p);
 
         // live graph
         float gTop = g * 0.86f + dp(10);
         float gH = dp(70);
         p.setStyle(Paint.Style.FILL);
-        p.setColor(Ui.CARD);
-        r.set(dp(4), gTop, w - dp(4), gTop + gH);
-        cv.drawRoundRect(r, dp(10), dp(10), p);
+        p.setColor(Ui.LINE);
+        cv.drawRect(0, gTop + gH - dp(1), w, gTop + gH, p);
         if (sn > 1) {
             float max = 1f;
             for (int i = 0; i < sn; i++) {
                 max = Math.max(max, sv[i]);
             }
-            float left = dp(14);
-            float right = w - dp(14);
+            float left = dp(1);
+            float right = w - dp(1);
             float step = (right - left) / Math.max(63, sn - 1);
             p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(dp(2.5f));
+            p.setStrokeWidth(dp(2));
             p.setStrokeCap(Paint.Cap.ROUND);
             for (int i = 1; i < sn; i++) {
                 p.setColor(sph[i] == SpeedTest.UP ? Ui.ACCENT : Ui.GREEN);
@@ -234,10 +211,10 @@ final class SpeedView extends View {
         // results
         float rTop = gTop + gH + dp(10);
         p.setStyle(Paint.Style.FILL);
-        p.setTextAlign(Paint.Align.CENTER);
-        column(cv, w * 1f / 6f, rTop, "Ping ms", ping > 0 ? fmt((float) ping) : "--", Ui.FG);
-        column(cv, w * 3f / 6f, rTop, "Download Mbps", down > 0 ? fmt((float) down) : "--", Ui.GREEN);
-        column(cv, w * 5f / 6f, rTop, "Upload Mbps", up > 0 ? fmt((float) up) : "--", Ui.ACCENT);
+        p.setTextAlign(Paint.Align.LEFT);
+        column(cv, 0, rTop, "Ping ms", ping > 0 ? fmt((float) ping) : "--", 0);
+        column(cv, w / 3f, rTop, "Download Mbps", down > 0 ? fmt((float) down) : "--", Ui.GREEN);
+        column(cv, w * 2f / 3f, rTop, "Upload Mbps", up > 0 ? fmt((float) up) : "--", Ui.ACCENT);
     }
 
     private void label(Canvas cv, String s, float deg, float rad) {
@@ -245,16 +222,23 @@ final class SpeedView extends View {
         cv.drawText(s, gcx + (float) Math.cos(a) * rad, gcy + (float) Math.sin(a) * rad + dp(4), p);
     }
 
-    private void column(Canvas cv, float cx, float top, String name, String value, int color) {
-        p.setTypeface(Typeface.DEFAULT);
+    /** One result; dot: the colour its line has in the graph, 0 for the one that has no line. */
+    private void column(Canvas cv, float left, float top, String name, String value, int dot) {
+        float x = left;
+        if (dot != 0) {
+            p.setColor(dot);
+            cv.drawCircle(left + dp(3), top + dp(12), dp(3), p);
+            x += dp(12);
+        }
+        p.setTypeface(Look.REGULAR);
         p.setColor(Ui.DIM);
         p.setTextSize(sp(12));
-        cv.drawText(name, cx, top + dp(16), p);
-        p.setColor(color);
-        p.setTextSize(sp(26));
-        p.setTypeface(Typeface.DEFAULT_BOLD);
-        cv.drawText(value, cx, top + dp(54), p);
-        p.setTypeface(Typeface.DEFAULT);
+        cv.drawText(name, x, top + dp(16), p);
+        p.setColor(Ui.FG);
+        p.setTextSize(sp(28));
+        p.setTypeface(Look.LIGHT);
+        cv.drawText(value, left, top + dp(56), p);
+        p.setTypeface(Look.REGULAR);
     }
 
     private String phaseName() {

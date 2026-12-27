@@ -17,7 +17,7 @@ import android.widget.EditText;
 
 /**
  * One look for "this was pressed", for every button of a screen: at the moment the finger lands, a tint comes over the button
- * (accent blue on an ordinary button, darker on a coloured one), and goes again when the finger lifts, but never sooner than
+ * (light on an ordinary button, darker on a filled one), and goes again when the finger lifts, but never sooner than
  * {@link #MIN_SHOW_MS} after it came, so even a quick tap is seen.
  *
  * Why not Android's own ripple: the tablet's launcher turns the animation scales to zero while Quickstep is in front ("Remove
@@ -115,16 +115,16 @@ final class PressFeedback {
         GradientDrawable g = new GradientDrawable();
         if (v instanceof IconButton) {
             g.setShape(GradientDrawable.OVAL);
-            g.setColor(((IconButton) v).hasBackground() ? 0x59000000 : 0x704C8DFF);
+            g.setColor(((IconButton) v).hasBackground() ? 0x59000000 : Ui.PRESS);
             return g;
         }
         if (v instanceof Button) {
-            boolean main = ((Button) v).getCurrentTextColor() == Ui.ON_ACCENT; // the blue "main" button: a tint of its own colour is invisible
-            g.setColor(main ? 0x59000000 : 0x804C8DFF);
-            g.setCornerRadius(10 * dp);
-            return new InsetDrawable(g, Math.round(3 * dp)); // the button's shape has a 3 dp margin (Ui.buttonShape)
+            boolean main = ((Button) v).getCurrentTextColor() == Ui.ON_ACCENT; // the white "main" button: a tint of its own colour is invisible
+            g.setColor(main ? 0x59000000 : Ui.PRESS);
+            g.setCornerRadius(24 * dp);
+            return new InsetDrawable(g, Math.round(3 * dp)); // the button's shape has a 3 dp margin (Look.pill)
         }
-        g.setColor(0x594C8DFF);
+        g.setColor(Ui.PRESS);
         if (Math.abs(w - h) < 4 * dp && w <= 72 * dp) {
             g.setShape(GradientDrawable.OVAL);
         } else {

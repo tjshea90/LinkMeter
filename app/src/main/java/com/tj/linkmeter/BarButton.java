@@ -108,6 +108,15 @@ final class BarButton extends View implements PressFeedback.OwnLook {
         invalidate();
     }
 
+    private boolean tab;
+
+    /** A button of the bottom bar: the screen on show has a short line at the bar's edge, the others are drawn quietly. */
+    void asTab() {
+        tab = true;
+        text.setTypeface(Look.MEDIUM);
+        invalidate();
+    }
+
     /** Highlights the button (a mode that is on). */
     void setActive(boolean a) {
         if (a != active) {
@@ -120,7 +129,7 @@ final class BarButton extends View implements PressFeedback.OwnLook {
     private final Paint badgeText = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     /**
-     * A number of new things on this screen (the Texts tab's unread texts), 0 for none: the icon lights up and a small red circle with
+     * A number of new things on this screen (the Texts tab's unread texts), 0 for none: the icon lights up and a small circle with
      * the number sits on its corner, as in the messaging apps.
      */
     void setBadge(int n) {
@@ -148,13 +157,17 @@ final class BarButton extends View implements PressFeedback.OwnLook {
         float w = getWidth();
         float h = getHeight();
         float dp = getResources().getDisplayMetrics().density;
-        if (isPressed() || active) {
-            fill.setColor(isPressed() ? 0x40FFFFFF : 0x334C8DFF);
+        if (isPressed() || active && !tab) {
+            fill.setColor(isPressed() ? Ui.PRESS : 0x2EF3F4F2);
             rect.set(3 * dp, 3 * dp, w - 3 * dp, h - 3 * dp);
             canvas.drawRoundRect(rect, 10 * dp, 10 * dp, fill);
         }
+        if (tab && active) {
+            fill.setColor(Ui.ACCENT);
+            canvas.drawRect(w / 2f - 11 * dp, 0, w / 2f + 11 * dp, 2 * dp, fill);
+        }
         // lit when it is the screen on show, and when it has news
-        int color = !isEnabled() ? 0x55F2F4F7 : (active || badge > 0 ? Ui.ACCENT : Ui.FG);
+        int color = !isEnabled() ? 0x55F2F4F7 : active || badge > 0 ? Ui.ACCENT : tab ? Ui.DIM : Ui.FG;
         float labelH = label.isEmpty() ? 0 : text.getTextSize() + 3 * dp;
         float r = Math.min(w, h - labelH) * 0.30f;
         float cx = w / 2f;
@@ -165,7 +178,6 @@ final class BarButton extends View implements PressFeedback.OwnLook {
         Icons.draw(kind, pen, cx, cy, r);
         if (!label.isEmpty()) {
             text.setColor(color);
-            text.setFakeBoldText(badge > 0 && !active);
             // round 42 (L9): a label wider than the button is drawn smaller instead of running over the panel's edge
             float size = text.getTextSize();
             float tw = text.measureText(label);
@@ -179,9 +191,9 @@ final class BarButton extends View implements PressFeedback.OwnLook {
         if (badge > 0) {
             String s = badge > 99 ? "99+" : String.valueOf(badge);
             badgeText.setTextAlign(Paint.Align.CENTER);
-            badgeText.setTypeface(Typeface.DEFAULT_BOLD);
+            badgeText.setTypeface(Look.MEDIUM);
             badgeText.setTextSize(10.5f * dp);
-            badgeText.setColor(0xFFFFFFFF);
+            badgeText.setColor(Ui.ON_ACCENT);
             float bh = 17 * dp;
             float bw = Math.max(bh, badgeText.measureText(s) + 9 * dp);
             float bx = cx + r * 0.62f + bw / 2f - 6 * dp; // over the icon's top right corner
@@ -191,7 +203,7 @@ final class BarButton extends View implements PressFeedback.OwnLook {
             fill.setColor(Ui.CARD);
             rect.set(bx - bw / 2f - 2 * dp, by - bh / 2f - 2 * dp, bx + bw / 2f + 2 * dp, by + bh / 2f + 2 * dp);
             canvas.drawRoundRect(rect, bh / 2f + 2 * dp, bh / 2f + 2 * dp, fill);
-            fill.setColor(Ui.RED);
+            fill.setColor(Ui.GREEN);
             rect.set(bx - bw / 2f, by - bh / 2f, bx + bw / 2f, by + bh / 2f);
             canvas.drawRoundRect(rect, bh / 2f, bh / 2f, fill);
             Paint.FontMetrics fm = badgeText.getFontMetrics();
