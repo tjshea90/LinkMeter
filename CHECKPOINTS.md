@@ -558,3 +558,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-27T06:20:19Z WORK IN PROGRESS (not finished, not built): round 72: handoff, docs and review file brought up to date
 - 2026-12-27T06:47:31Z WORK IN PROGRESS (not finished, not built): round 72: one test covers settings that never come up; review file named for the coming release
 - 2026-12-27T06:52:38Z WORK IN PROGRESS (not finished, not built): round 72: the last emulator results
+- 2026-12-27T07:50:32Z WORK IN PROGRESS (not finished, not built): round 72: no Wi-Fi settings over the question of Hotspot off (third review, D1)

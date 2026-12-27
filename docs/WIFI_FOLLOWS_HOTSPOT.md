@@ -142,7 +142,7 @@ press starts both halves at once: the request to the phone (which waits for the 
 | At the press the tablet's Wi-Fi is | How the tablet looks |
 |---|---|
 | off (the usual case after "Hotspot off") | Android's own Wi-Fi settings open **at the press**. They hold the switch (an app may not flip it on Android 10) and look every 10 s |
-| on, and Android lets LinkMeter look (location permission given, location on) | no screen at first: LinkMeter asks for looks itself, at most four in two minutes (Android's own limit), one of them kept for the moment the phone says "on". If the tablet has not joined 10 seconds after the first look that followed that word (`JoinRules.pageAfterAll`), or Android refuses the looks, Android's Wi-Fi settings take over, which look every 10 s: once per press, and not when the setting is off |
+| on, and Android lets LinkMeter look (location permission given, location on) | no screen at first: LinkMeter asks for looks itself, at most four in two minutes (Android's own limit), one of them kept for the moment the phone says "on". If the tablet has not joined 10 seconds after the first look that followed that word (`JoinRules.pageAfterAll`), or Android refuses the looks, Android's Wi-Fi settings take over, which look every 10 s: once per press, not when the setting is off, and not once "Hotspot off" or Standby has been pressed |
 | on, but LinkMeter may not look | the settings, as in the first line |
 | on a network already | nothing to do |
 
@@ -168,5 +168,5 @@ it does so without any screen, which is the suggestion; the settings follow only
 LinkMeter's looks were spent, Android's own came so rarely that the tablet joined after 65 s or not at all within 100 s).
 
 **Tests:** `tools/test/JoinRulesTest.java` (also a small model of Android 10's looks: the worst wait for a hotspot that just came up is 82 s with Android alone,
-12 s with the settings, 6 s with LinkMeter's looks), `WifiFollowPreviewTest` (48 scenarios on the real screens), `JoinLinkPreviewTest` (the real Bluetooth link), `python3 tools/mutate_link.py join wififollow`,
+12 s with the settings, 6 s with LinkMeter's looks), `WifiFollowPreviewTest` (49 scenarios on the real screens), `JoinLinkPreviewTest` (the real Bluetooth link), `python3 tools/mutate_link.py join wififollow`,
 `tools/mutate_wifi_glue.py`. **On a simulated Android 10 tablet:** see `docs/PRERELEASE_REVIEW` of this round's version and HANDOFF.

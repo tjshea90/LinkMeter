@@ -1351,6 +1351,33 @@ public class WifiFollowPreviewTest {
         mustNotShow(a, "Phone: its hotspot is on.");
     }
 
+    /** Hotspot off is asked about while the tablet still looks: the settings do not come up over the question, nor after it was cancelled. */
+    @Test
+    public void noSettingsOpenOverTheHotspotOffQuestion() throws Exception {
+        looksAllowed();
+        likeTheTablet();
+        Pretend p = hotspotOffOverBluetooth();
+        wifiIs(true);
+        MainActivity a = tablet();
+        settle();
+        p.actReply = "{\"ok\":true,\"out\":\"The hotspot is on.\"}";
+        p.status = Pretend.status(true, true);
+        press(a, "Turn the hotspot on");
+        settle();
+        later(2000);
+        check(a.join.active() && a.join.phoneIsOn(), "the tablet looks for it");
+        press(a, "Hotspot off");
+        settle();
+        check(ShadowAlertDialog.getLatestAlertDialog().isShowing(), "the question");
+        for (int i = 0; i < 20; i++) {
+            later(1000);
+        }
+        check(nothingWasOpened(a), "nothing over it: " + HotspotJoin.last);
+        ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+        settle();
+        check(nothingWasOpened(a), "nothing after it: " + HotspotJoin.last);
+    }
+
     /** On the hotspot, but the phone answers over Bluetooth only: back from the Wi-Fi settings on the same network, nothing is looked for. */
     @Test
     public void backOnTheSameNetworkNothingIsLookedFor() throws Exception {

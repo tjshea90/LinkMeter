@@ -58,6 +58,20 @@ Each fix has a deliberate breakage in `tools/mutate_wifi_glue.py` or `tools/muta
 (65 s, or not within 100 s; v0.2.357 did the same). Now Android's Wi-Fi settings take over 10 seconds after the first look that followed the phone's "on" (`JoinRules.pageAfterAll`), once per
 press and only with the setting "Switch the tablet's Wi-Fi with the hotspot" on (`aLookThatFindsNothingOpensTheSettings`, `withTheSettingOffTheSettingsAreOnlyOffered`, `aRefusedLookOpensTheSettings`).
 
+**On the simulated devices with that** (runs 52068004332 and 52069832559 of the check branch; the simulated access point can be joined only about 19 s after it comes up): Wi-Fi off at the
+press: on the network after 28 s, as v0.2.357. Wi-Fi on: 35 s against 71 s, and 65 to 68 s against 71 s or not within 100 s when the hotspot came up 40 s after the press. The settings closed by themselves
+every time, 20 to 40 ms of processor time in the 20 s after leaving. The phone's 40-odd WARP cases all right, app-lab's six ordinary jobs green, no crash.
+
+## A third fresh reviewer, on the lines that are newer than the recheck (48c673e..91d9f59): no High, no Medium, one Low
+
+| # | What | Done | Test |
+|---|---|---|---|
+| D1 | "Hotspot off" or Standby pressed while the tablet still looks: the settings could open by themselves over the question, or before the phone's answer, and the looking then went on | Fixed as proposed (`HotspotJoin.noPage`, `HomeTab.confirmOff`) | `noSettingsOpenOverTheHotspotOffQuestion` |
+
+It also ran 152 cases and 120 random orders of the new opening, and 88 random orders of the WARP lock handling (Wake, Sleep, finger, call, wrong PIN): the phone never left open or lit, never "busy" for
+good. Left as they are, with the reason: a call that begins in the two seconds between the look for a call and the PIN gets the PIN (Wake has had the same gap); how quickly One UI locks after its
+sleep key is known only on the phone.
+
 ## Checked and found right
 
 - **HotspotJoin / JoinRules:** double taps, the quiet thread, Stop, tab change, dark screen, activity destroyed, Back, settings that do not come up; the request-code numbers do not clash.

@@ -58,7 +58,7 @@ final class JoinRules {
     static final long KEEP_LAST_MS = 60_000L;
     /** The phone has just said "on": no second look this soon after one (it is still running). */
     static final long LOOK_TAKES_MS = 3_000L;
-    /** LinkMeter's looks since the phone said "on" (two of them in this time) and the joining after them take less than this, if the hotspot was found. */
+    /** LinkMeter's looks since the phone said "on" (one or two of them in this time) and the joining after them take less than this, if the hotspot was found. */
     static final long FOUND_MS = 10_000L;
     /** After this long without a join, with every look spent or refused, Wi-Fi settings are offered on the card (a button, not opened by itself). */
     static final long OFFER_PAGE_MS = 25_000L;

@@ -154,6 +154,11 @@ final class HotspotJoin {
         start(true, phoneOn || phoneIsOn(), true);
     }
 
+    /** "Hotspot off" or Standby was pressed: Android's Wi-Fi settings do not open by themselves any more, over its question or before the phone's answer. */
+    void noPage() {
+        mayOpen = false;
+    }
+
     void stop(JoinRules.End why) {
         if (active) {
             end(why);

@@ -95,6 +95,7 @@ M = [
   "TabletWifiRules.wishOf(action) == TabletWifiRules.Wish.OFF && !join.covers()", "!sentOnly && TabletWifiRules.wishOf(action) == TabletWifiRules.Wish.OFF && !join.covers()", W + "theDeepHotspotOffEndsTheLookingToo"),
  ("back on the same network, and still looking", J + "HotspotJoin.java",
   "networkBefore != TabletWifiRules.NO_NETWORK && TabletWifi.network(act) == networkBefore) {\n            end(", "false) {\n            end(", W + "backOnTheSameNetworkNothingIsLookedFor"),
+ ("the settings come up over the question of Hotspot off", J + "HomeTab.java", "        join.noPage();\n", "", W + "noSettingsOpenOverTheHotspotOffQuestion"),
  ("the settings come up again and again", J + "HotspotJoin.java",
   "        mayOpen = false; // once per press", "        // once per press", W + "aLookThatFindsNothingOpensTheSettings"),
  ("the settings come up by themselves against the user's setting", J + "HotspotJoin.java",

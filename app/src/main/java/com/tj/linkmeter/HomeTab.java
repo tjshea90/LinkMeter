@@ -1271,6 +1271,7 @@ final class HomeTab extends Tab {
             return;
         }
         touched();
+        join.noPage();
         if (!BtLink.ready(act)) {
             askOff(standby, false, linkWords()); // there is nothing to call: say why
             return;
