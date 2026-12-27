@@ -1,9 +1,13 @@
 """Pictures of every screen of the new version on one simulated device, nothing measured: python3 check/shots.py tablet|phone OLD.apk NEW.apk OUTDIR"""
 import re
 exec(compile(open("check/look_speed.py").read().split("\nphone = Phone()")[0], "check/look_speed.py", "exec"))
+def snap(name):
+    adb.shot("%s/%s.png" % (OUT, name))
+
+
 phone = Phone()
 phone.hotspot = True
-sh("settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; "
+sh("mkdir -p /data/local/tmp/lab; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; "
    "settings put system screen_off_timeout 1800000; settings put system font_scale %s; input keyevent 224; wm dismiss-keyguard" % ("1.2" if ROLE == "tablet" else "1.0"))
 print(install(NEW))
 start(); time.sleep(10)
@@ -11,11 +15,8 @@ at = bar()
 if len(at) < len(TABS):
     sh("input keyevent 4"); time.sleep(2)
     at = bar()
-print("bar:", sorted(at))
-
-
-def snap(name):
-    adb.shot("%s/%s.png" % (OUT, name))
+print("bar:", sorted(at), "| on the screen:", [x[0][:40] for x in ui.nodes() if x[0]][:12])
+snap("first")
 
 
 def ask(tab, word, name):
