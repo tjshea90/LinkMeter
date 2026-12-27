@@ -30,7 +30,7 @@ public class Vpn extends VpnService {
                     b.addRoute("1.1.1.1", 32).addDnsServer("1.1.1.1");
                 } else {
                     b.addRoute("0.0.0.0", 0);
-                    if (!what.equals("on-everything") && android.os.Build.VERSION.SDK_INT >= 33) { // as Cloudflare documents WARP: private networks stay out of it
+                    if (!new java.io.File("/data/local/tmp/everything").exists() && android.os.Build.VERSION.SDK_INT >= 33) { // as Cloudflare documents WARP: private networks stay out of it
                         for (String net : new String[] {"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"}) {
                             b.excludeRoute(new android.net.IpPrefix(java.net.InetAddress.getByName(net.split("/")[0]), Integer.parseInt(net.split("/")[1])));
                         }
