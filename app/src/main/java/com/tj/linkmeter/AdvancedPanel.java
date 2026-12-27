@@ -124,12 +124,12 @@ final class AdvancedPanel {
             Button b = Ui.button(c, names[i], v -> {
                 pick.accept(idx);
                 for (int j = 0; j < bs.length; j++) {
-                    bs[j].setAlpha(j == idx ? 1f : 0.5f);
+                    Ui.paintChoice(bs[j], j == idx);
                 }
             });
             b.setTextSize(12);
             b.setPadding(0, 0, 0, 0);
-            b.setAlpha(i == selected ? 1f : 0.5f);
+            Ui.paintChoice(b, i == selected);
             bs[i] = b;
             row.addView(b, Ui.weight());
         }

@@ -228,8 +228,7 @@ final class CallsTab extends Tab {
     private void paintSegments() {
         for (int i = 0; i < segs.length; i++) {
             boolean on = i == segment;
-            segs[i].setBackground(Look.underline(act, on));
-            segs[i].setTextColor(on ? Ui.FG : Ui.DIM);
+            Ui.paintChoice(segs[i], on);
         }
     }
 

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Colours only (round 73, the "Instrument" look): what Android itself draws for LinkMeter (its questions, the cursor in a field, the background while the
+     app opens) gets the colours of Ui.java. The themes under them stay Android's own dark ones, dark day and night (tools/test/test_theme_switch.py). -->
+<resources>
+    <color name="look_background">#FF0A0B0C</color>
+    <color name="look_floating">#FF17191B</color>
+    <color name="look_accent">#FFF3F4F2</color>
+
+    <style name="Look" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:colorAccent">@color/look_accent</item>
+        <item name="android:colorBackgroundFloating">@color/look_floating</item>
+        <item name="android:windowBackground">@color/look_background</item>
+        <item name="android:alertDialogTheme">@style/LookDialog</item>
+    </style>
+
+    <style name="LookDialog" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+        <item name="android:colorAccent">@color/look_accent</item>
+        <item name="android:colorBackgroundFloating">@color/look_floating</item>
+        <item name="android:dialogCornerRadius">14dp</item>
+    </style>
+</resources>

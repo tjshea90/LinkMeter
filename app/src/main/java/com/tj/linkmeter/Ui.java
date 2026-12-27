@@ -316,6 +316,12 @@ final class Ui {
         void picked(int index);
     }
 
+    /** One of a row of choices: the one that is on has a strong line under it, the others are quieter. */
+    static void paintChoice(TextView t, boolean on) {
+        t.setBackground(Look.underline(t.getContext(), on));
+        t.setTextColor(on ? ColorStateList.valueOf(FG) : Look.orOff(DIM, DISABLED));
+    }
+
     /** A row of choices of which one is on ("15 s | 5 s | 2 s"). */
     static final class Choice {
         final LinearLayout view;
@@ -340,10 +346,7 @@ final class Ui {
         void select(int idx) {
             selected = idx;
             for (int i = 0; i < buttons.length; i++) {
-                Context c = buttons[i].getContext();
-                boolean on = i == idx;
-                buttons[i].setBackground(Look.underline(c, on));
-                buttons[i].setTextColor(on ? ColorStateList.valueOf(FG) : Look.orOff(DIM, DISABLED));
+                paintChoice(buttons[i], i == idx);
             }
         }
 

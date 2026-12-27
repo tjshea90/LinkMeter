@@ -28,7 +28,14 @@ turned = {"orientation", "screenSize", "screenLayout", "smallestScreenSize", "ke
 check(turned <= handled, "turning the tablet or connecting a keyboard does not rebuild it either: " + (", ".join(sorted(turned - handled)) or "nothing missing"))
 
 theme = (main.get(A + "theme") or app.get(A + "theme") or "")
+styles = {s.get("name"): s for f in glob.glob(MAIN + "res/values/*.xml") for s in ET.parse(f).getroot().findall("style")}
+for _ in range(5):  # the app's own theme only gives colours to the Android theme it is made from (round 73): that one counts
+    if theme.startswith("@style/"):
+        theme = styles[theme[len("@style/"):]].get("parent") or ""
 check(theme == "@android:style/Theme.DeviceDefault.NoActionBar", "its theme is the one that is dark day and night: " + theme)
+parents = sorted(set((s.get("parent") or "none") for s in styles.values()))
+check(all(p in ("@android:style/Theme.DeviceDefault.NoActionBar", "@android:style/Theme.DeviceDefault.Dialog.Alert") for p in parents),
+      "the app's own themes are made from Android's dark ones only: " + ", ".join(parents))
 night = [d for d in glob.glob(MAIN + "res/*") if "night" in os.path.basename(d).split("-")]
 check(not night, "no night resources: " + (", ".join(night) or "none"))
 follows = re.compile(r"DayNight|UI_MODE_NIGHT|isNightModeActive|setForceDarkAllowed")

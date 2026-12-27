@@ -513,8 +513,7 @@ final class MiniPhoneView extends LinearLayout {
     private void paintTabs() {
         for (int i = 0; i < 3; i++) {
             boolean on = i == tab;
-            tabViews[i].setTextColor(on ? Ui.FG : Ui.DIM);
-            tabViews[i].setBackground(on ? Ui.round(Ui.CARD_HI, Ui.dp(getContext(), 14)) : null);
+            Ui.paintChoice(tabViews[i], on);
         }
         padBox.setVisibility(tab == TAB_KEYPAD ? VISIBLE : GONE);
         recentsBox.setVisibility(tab == TAB_RECENTS ? VISIBLE : GONE);

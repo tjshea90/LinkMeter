@@ -124,7 +124,7 @@ final class Look {
     private static Drawable knob(int size, int color, int inset) {
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.OVAL);
-        g.setSize(size, size);
+        g.setSize(size - 2 * inset, size - 2 * inset);
         g.setColor(color);
         LayerDrawable l = new LayerDrawable(new Drawable[] {g}); // (an InsetDrawable would add its insets to the size Android gives the knob)
         l.setLayerInset(0, inset, inset, inset, inset);

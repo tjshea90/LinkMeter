@@ -565,3 +565,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-27T12:31:09Z WORK IN PROGRESS (not finished, not built): round 73: Look, Ui tokens and pieces, MeterView, HotspotDial (Instrument look, in progress)
 - 2026-12-27T12:32:31Z WORK IN PROGRESS (not finished, not built): round 73: Home ring, speed gauge, bottom bar, press tint (Instrument look, in progress)
 - 2026-12-27T12:34:27Z WORK IN PROGRESS (not finished, not built): round 73: colours of the Texts, Calls, Files, floating cards, battery (Instrument look, in progress)
+- 2026-12-27T12:40:58Z WORK IN PROGRESS (not finished, not built): round 73: choices underlined everywhere, dialogs' colours, switch size (Instrument look, in progress)

@@ -1196,8 +1196,8 @@ final class TextsTab extends Tab {
 
         FrameLayout body = new FrameLayout(act);
         listView = new ListView(act);
-        listView.setDivider(null);
-        listView.setDividerHeight(0);
+        listView.setDivider(new android.graphics.drawable.ColorDrawable(Ui.LINE));
+        listView.setDividerHeight(Math.max(1, Ui.dp(act, 1)));
         listView.setSelector(android.R.color.transparent);
         adapter = new RowAdapter();
         listView.setAdapter(adapter);

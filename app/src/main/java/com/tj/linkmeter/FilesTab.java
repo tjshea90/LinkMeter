@@ -582,8 +582,8 @@ final class FilesTab extends Tab implements Transfers.Listener {
             return;
         }
         FileBrowser b = cur();
-        bThis.setAlpha(side == 0 ? 1f : 0.55f);
-        bOther.setAlpha(side == 1 ? 1f : 0.55f);
+        Ui.paintChoice(bThis, side == 0);
+        Ui.paintChoice(bOther, side == 1);
 
         // space
         if (b.total > 0 && b.free >= 0) {
