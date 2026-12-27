@@ -560,3 +560,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-27T06:52:38Z WORK IN PROGRESS (not finished, not built): round 72: the last emulator results
 - 2026-12-27T07:50:32Z WORK IN PROGRESS (not finished, not built): round 72: no Wi-Fi settings over the question of Hotspot off (third review, D1)
 - 2026-12-27T08:01:06Z round 72: Hotspot on answers at once and gets the tablet joined sooner (Android's Wi-Fi settings open at the press and close by themselves); a switch for the phone's WARP (1.1.1.1 app) on Home
+- 2026-12-27T08:06:00Z docs: round 72, hotspot and WARP released as v0.2.362; the new look waits for the user's pick
