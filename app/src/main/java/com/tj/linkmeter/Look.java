@@ -197,7 +197,11 @@ final class Look {
         }
     }
 
-    /** A dot at the left edge, in the middle of the height. */
+    /**
+     * A dot at the left edge, in the middle of the height. Drawn as a rounded square whose corners are a hair short of half its side: Android 10's drawing has
+     * one little graphics program for circles and one for rounded shapes, each has to be ready before the first picture of a start can be shown, and the
+     * outlined buttons need the second one anyway. (Measured on simulated tablets: a real circle here made every cold start about 20 ms slower.)
+     */
     private static final class Dot extends Flat {
         private final int size;
 
@@ -209,7 +213,8 @@ final class Look {
         @Override
         public void draw(Canvas cv) {
             Rect b = getBounds();
-            cv.drawCircle(b.left + size / 2f, b.exactCenterY(), size / 2f, p);
+            float top = b.exactCenterY() - size / 2f;
+            cv.drawRoundRect(b.left, top, b.left + size, top + size, size * 0.49f, size * 0.49f, p);
         }
     }
 }
