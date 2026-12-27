@@ -1,4 +1,4 @@
-# Before the release of v0.2.364: the Instrument look (round 73)
+# Before the release of v0.2.365: the Instrument look (round 73)
 
 The user's order (2026-12-27): "build the instrument look for linkmeter. This should be a skin ONLY. It should not change or affect any features or code dealing with
 features or functions of the app. [...] If it cannot be done without affecting the features and performance of the app is it is now, then do not build it. The gui update
@@ -53,7 +53,7 @@ on each of four tablets and four phones:
 | :- | :- | :- |
 | Tablets | 671, 554, 540, 949 ms | 669, 547, 541, 937 ms: the same or a little faster |
 | Tablets, processor time of the start | 765, 635, 622, 1038 ms | 737, 602, 613, 1007 ms |
-| Phones (three; the fourth was still running) | 1062, 992, 741 ms | 980, 911, 692 ms: about 8% faster |
+| Phones | 1062, 992, 741, 1015 ms | 980, 911, 692, 940 ms: about 8% faster |
 
 App-lab's six ordinary runs (starts, breaks, old settings kept, both roles, three sets of settings) on the final code: all green, no crash. Pictures of every tab on the simulated
 tablet and phone were looked at (folder `shots/` on the check branch): everything as in the previews, the thin letters of the big numbers are there on plain Android 10 too.

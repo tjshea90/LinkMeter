@@ -11,4 +11,4 @@ Three checks for a change that may touch nothing but the look. "Old" is the last
    compiled into every class that uses them, so first give a copy of the old source the new numbers in `Ui.java`: what is still listed was changed by hand.
 3. **As quick and as light.** On simulated devices, old and new in the order A B B A: `check/look_speed.py` on the branch `claude/instrument-look-r73-check`.
 
-Result for the Instrument look: `docs/PRERELEASE_REVIEW_v0.2.364.md`.
+Result for the Instrument look: `docs/PRERELEASE_REVIEW_v0.2.365.md`.
