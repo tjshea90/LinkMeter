@@ -577,3 +577,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-27T14:08:03Z WORK IN PROGRESS (not finished, not built): round 73: the review file has the final numbers
 - 2026-12-27T14:23:29Z WORK IN PROGRESS (not finished, not built): round 73: the tablet's cold start is a little slower with the look; no release before that is gone
 - 2026-12-27T14:53:24Z WORK IN PROGRESS (not finished, not built): round 73: the dot is drawn without a graphics program of its own, so a cold start is not slower
+- 2026-12-27T14:58:44Z WORK IN PROGRESS (not finished, not built): round 73: the start's cause and fix in the review file

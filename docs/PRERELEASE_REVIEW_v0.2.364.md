@@ -23,7 +23,7 @@ Compared with: the released v0.2.362. How: `tools/lookcheck/README.md`.
 ## Is it as quick and as light?
 
 Simulated devices on GitHub (3 tablets with Android 10, 2 GB, low-memory mode; 3 phones with Android 17), each in the order old, new, new, old; branch
-`claude/instrument-look-r73-check`, run 52116545309 on the final code (7b82189). Middle values, lowest and highest in brackets:
+`claude/instrument-look-r73-check`, run 52116545309 on the final code (7b82189; only the dot below changed after it). Middle values, lowest and highest in brackets:
 
 | | v0.2.362 | the look |
 | :- | :- | :- |
@@ -42,7 +42,11 @@ Simulated devices on GitHub (3 tablets with Android 10, 2 GB, low-memory mode; 3
 An earlier run (52111253433, before the review's fixes) said the same: tablets 14.3 s before and 11.2 s with the look, phones 1.6 s and 1.35 s.
 It is lighter because outlines and lines cover far less of the screen than the filled boxes did.
 
-START. STARTS_HERE
+START, measured on its own because the table above could not settle it. First answer (run 52120304504, 12 starts a turn, 6 turns each): phones 850 ms before, 745 with the look; tablets
+SLOWER with the look: 541 to 588, 793 to 823, 645 to 655 ms. Cause (run 52122301295, seven versions in turn on four tablets, with Android's own times of the first frame): not the
+layout (the same), but the drawing of the first picture. Android 10 needs one small graphics program for every kind of shape, and a real circle, the little dot in front of
+"Hotspot" at the top, was a kind the old look did not use: about 20 ms. FIXED: the dot is a rounded square whose corners are a hair short of round (`Look.Dot`); it looks the same.
+Middle of the four tablets in that run: 0.2.362 775 ms, the look with the circle 790, with the new dot 770. The fixed version old against new again: STARTS_HERE
 
 App-lab's six ordinary runs (starts, breaks, old settings kept, both roles, three sets of settings) on the final code: all green, no crash. Pictures of every tab on the simulated
 tablet and phone were looked at (folder `shots/` on the check branch): everything as in the previews, the thin letters of the big numbers are there on plain Android 10 too.
