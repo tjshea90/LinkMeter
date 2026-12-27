@@ -163,7 +163,8 @@ final class Warp {
                 throw new Actions.NotDone("The phone's Activity Log is on, and Android has room for one VPN. Switch the log off on the phone first, then WARP on.");
             }
             boolean shown = km.isKeyguardSecure() && km.isKeyguardLocked();
-            WarpRules.Lock lock = WarpRules.lock(Boolean.TRUE.equals(WarpRules.reached(on, state(c, warp))), shown, km.isDeviceLocked(), PhonePin.mayType(c));
+            WarpRules.Lock lock = WarpRules.lock(Boolean.TRUE.equals(WarpRules.reached(on, state(c, warp))), shown, km.isDeviceLocked(),
+                    Cfg.screenControl(c) && PhonePin.mayType(c)); // (screen control off on the phone: nobody types on it from the tablet)
             if (lock != WarpRules.Lock.LEAVE) {
                 String typed = "";
                 if (lock == WarpRules.Lock.OPEN) {
