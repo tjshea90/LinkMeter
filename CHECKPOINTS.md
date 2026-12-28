@@ -593,3 +593,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-28T23:22:59Z WORK IN PROGRESS (not finished, not built): Round 74: checks for the review's findings
 - 2026-12-28T23:25:42Z WORK IN PROGRESS (not finished, not built): Round 74: state of the review's findings
 - 2026-12-28T23:41:12Z WORK IN PROGRESS (not finished, not built): Round 74: no wait for an app that is not on its display any more
+- 2026-12-28T23:45:58Z WORK IN PROGRESS (not finished, not built): Round 74: an app that waits no longer keeps the phone's keys
