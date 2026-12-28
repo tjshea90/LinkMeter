@@ -14,36 +14,65 @@ public class DisplayTopTest {
     }
 
     public static void main(String[] a) {
-        String android14 = "Display #0 (activities from top to bottom):\n"
-                + "    topResumedActivity=ActivityRecord{1a2b u0 com.android.chrome/com.google.android.apps.chrome.Main t31}\n"
-                + "  ResumedActivity: ActivityRecord{1a2b u0 com.android.chrome/com.google.android.apps.chrome.Main t31}\n"
-                + "Display #7 (activities from top to bottom):\n"
+        // Round 74: word for word what a (simulated) Android 17 phone prints right after the tablet switched to an app that opened fine: the
+        // tablet's display first, the phone's own screen last, then the line about the whole phone. It was read as "on the phone's own screen".
+        String switched = "Display #4 (activities from top to bottom):\n"
+                + "    topResumedActivity=ActivityRecord{186108371 u0 com.whatsapp/.HomeActivity t12}\n"
+                + "Display #0 (activities from top to bottom):\n"
+                + "      topResumedActivity=ActivityRecord{137832287 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t3}\n"
+                + "  ResumedActivity: ActivityRecord{186108371 u0 com.whatsapp/.HomeActivity t12}\n";
+        check(DisplayTop.where(switched, "com.whatsapp", 4) == DisplayTop.HERE, "Android 17, the app on the tablet's display: here (the false 'already open' error)");
+        check(DisplayTop.where(switched, "com.whatsapp", 4, "com.android.chrome") == DisplayTop.HERE, "the same, with the app from before known");
+        check(DisplayTop.brief(switched).equals("0: com.google.android.apps.nexuslauncher; 4: com.whatsapp"), "each display has its own app: " + DisplayTop.brief(switched));
+        check(DisplayTop.otherDisplay(switched, "com.whatsapp", 4) == -1, "and it is on no other display");
+        // the same phone while the new app is still starting: nothing resumed on the tablet's display, the last line names the phone's launcher
+        String starting = "Display #4 (activities from top to bottom):\n"
+                + "Display #0 (activities from top to bottom):\n"
+                + "      topResumedActivity=ActivityRecord{137832287 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t3}\n"
+                + "  ResumedActivity: ActivityRecord{137832287 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t3}\n";
+        check(DisplayTop.where(starting, "com.whatsapp", 4, "com.android.chrome") == DisplayTop.UNKNOWN, "still starting: not known yet, no error");
+        // the Galaxy A15's own words (its report of 2026-12-12, Android 17), nothing shown on the tablet
+        String a15 = "Display #0 (activities from top to bottom):\n"
+                + "    topResumedActivity=ActivityRecord{18478549 u0 com.google.android.googlequicksearchbox/com.google.android.apps.search.assistant.surfaces.voice.robin.main.MainActivity t187}\n"
+                + "  ResumedActivity: ActivityRecord{18478549 u0 com.google.android.googlequicksearchbox/com.google.android.apps.search.assistant.surfaces.voice.robin.main.MainActivity t187}\n";
+        check(DisplayTop.brief(a15).equals("0: com.google.android.googlequicksearchbox"), "the A15's report: " + DisplayTop.brief(a15));
+        // Android 10 and 11: another name per stack, and Android 10's line per display with one space
+        String android10 = "Display #7 (activities from top to bottom):\n"
+                + "    mResumedActivity: ActivityRecord{9f9f u0 com.whatsapp/.HomeActivity t40}\n"
+                + " ResumedActivity:ActivityRecord{9f9f u0 com.whatsapp/.HomeActivity t40}\n"
+                + "Display #0 (activities from top to bottom):\n"
+                + "    mResumedActivity: ActivityRecord{1a2b u0 com.android.chrome/.Main t31}\n"
+                + " ResumedActivity:ActivityRecord{1a2b u0 com.android.chrome/.Main t31}\n"
                 + "  ResumedActivity: ActivityRecord{9f9f u0 com.whatsapp/.HomeActivity t40}\n";
-        check(DisplayTop.where(android14, "com.whatsapp", 7) == DisplayTop.HERE, "app on its own display: here");
-        check(DisplayTop.where(android14, "com.android.chrome", 7) == DisplayTop.ELSEWHERE, "app came up on the phone's own screen: elsewhere");
-        check(DisplayTop.otherDisplay(android14, "com.android.chrome", 7) == 0, "elsewhere is display 0");
-        check(DisplayTop.where(android14, "com.spotify.music", 7) == DisplayTop.NOT_THERE, "app not started, the old one still shows: not there");
+        check(DisplayTop.brief(android10).equals("0: com.android.chrome; 7: com.whatsapp"), "Android 10: " + DisplayTop.brief(android10));
+        String two = "Display #0 (activities from top to bottom):\n"
+                + "    topResumedActivity=ActivityRecord{1a2b u0 com.android.chrome/com.google.android.apps.chrome.Main t31}\n"
+                + "Display #7 (activities from top to bottom):\n"
+                + "    topResumedActivity=ActivityRecord{9f9f u0 com.whatsapp/.HomeActivity t40}\n"
+                + "  ResumedActivity: ActivityRecord{1a2b u0 com.android.chrome/com.google.android.apps.chrome.Main t31}\n";
+        check(DisplayTop.where(two, "com.whatsapp", 7) == DisplayTop.HERE, "app on its own display: here");
+        check(DisplayTop.where(two, "com.android.chrome", 7) == DisplayTop.ELSEWHERE, "app came up on the phone's own screen: elsewhere (the last line is not display 7's)");
+        check(DisplayTop.otherDisplay(two, "com.android.chrome", 7) == 0, "elsewhere is display 0");
+        check(DisplayTop.where(two, "com.spotify.music", 7) == DisplayTop.NOT_THERE, "app not started, the old one still shows: not there");
         check(DisplayTop.where("", "com.whatsapp", 7) == DisplayTop.UNKNOWN, "no output: unknown (the switch counts as done)");
         check(DisplayTop.where("something else entirely\n", "com.whatsapp", 7) == DisplayTop.UNKNOWN, "unknown shape: unknown");
         check(DisplayTop.where(null, "com.whatsapp", 7) == DisplayTop.UNKNOWN, "null: unknown");
+        String onlyLast = "Display #7 (activities from top to bottom):\nDisplay #0 (activities from top to bottom):\n"
+                + "  ResumedActivity: ActivityRecord{1 u0 com.whatsapp/.HomeActivity t1}\n";
+        check(DisplayTop.resumed(onlyLast).isEmpty(), "a phone that prints only the last line says nothing per display");
         String bothDisplays = "Display #0 (activities from top to bottom):\n"
-                + "  ResumedActivity: ActivityRecord{1 u0 com.whatsapp/.HomeActivity t1}\n"
+                + "    topResumedActivity=ActivityRecord{1 u0 com.whatsapp/.HomeActivity t1}\n"
                 + "Display #7 (activities from top to bottom):\n"
-                + "  ResumedActivity: ActivityRecord{2 u0 com.whatsapp/.Chat t2}\n";
+                + "    topResumedActivity=ActivityRecord{2 u0 com.whatsapp/.Chat t2}\n";
         check(DisplayTop.where(bothDisplays, "com.whatsapp", 7) == DisplayTop.HERE, "on both: here wins");
-        String nullResumed = "Display #0 (activities from top to bottom):\n  mResumedActivity: null\nDisplay #7 (activities from top to bottom):\n";
+        String nullResumed = "Display #0 (activities from top to bottom):\n    mResumedActivity: null\nDisplay #7 (activities from top to bottom):\n";
         check(DisplayTop.where(nullResumed, "com.whatsapp", 7) == DisplayTop.UNKNOWN, "nothing resumed on the display yet: unknown");
-        check(DisplayTop.resumed(android14).get(7).size() == 1, "one app resumed on display 7");
-        String globalLast = "Display #0 (activities from top to bottom):\n"
-                + "  ResumedActivity: ActivityRecord{1 u0 com.android.chrome/.Main t1}\n"
-                + "Display #7 (activities from top to bottom):\n"
-                + "  ResumedActivity: ActivityRecord{2 u0 com.whatsapp/.Home t2}\n"
-                + "  topResumedActivity=ActivityRecord{1 u0 com.android.chrome/.Main t1}\n";
-        check(DisplayTop.where(globalLast, "com.android.chrome", 7) == DisplayTop.ELSEWHERE, "global top line after display 7 is not display 7's (R5)");
+        check(DisplayTop.resumed(two).get(7).size() == 1, "one app resumed on display 7");
         // round 41: the app from before is known
-        String handed = "Display #0 (activities from top to bottom):\n"
-                + "  ResumedActivity: ActivityRecord{1 u0 com.android.chrome/.Main t1}\n"
-                + "Display #7 (activities from top to bottom):\n"
+        String handed = "Display #7 (activities from top to bottom):\n"
+                + "    topResumedActivity=ActivityRecord{2 u0 com.google.android.gms/.SignInHub t9}\n"
+                + "Display #0 (activities from top to bottom):\n"
+                + "    topResumedActivity=ActivityRecord{1 u0 com.android.chrome/.Main t1}\n"
                 + "  ResumedActivity: ActivityRecord{2 u0 com.google.android.gms/.SignInHub t9}\n";
         check(DisplayTop.where(handed, "com.example.bank", 7, "com.whatsapp") == DisplayTop.HANDED_OFF,
                 "the display shows neither the new app nor the old one (a sign-in screen it opened): handed off");
@@ -52,17 +81,17 @@ public class DisplayTopTest {
         check(DisplayTop.where(handed, "com.example.bank", 7, null) == DisplayTop.NOT_THERE, "before not known: not there, as in round 40");
         check(DisplayTop.where(handed, "com.example.bank", 7, "") == DisplayTop.NOT_THERE, "before empty: not there");
         check(DisplayTop.where(handed, "com.android.chrome", 7, "com.whatsapp") == DisplayTop.ELSEWHERE, "elsewhere still wins over handed off");
-        check(DisplayTop.where(android14, "com.whatsapp", 7, "com.spotify.music") == DisplayTop.HERE, "here still wins");
-        check(DisplayTop.brief(android14).equals("0: com.android.chrome; 7: com.whatsapp"), "brief: one line per display, in order");
+        check(DisplayTop.where(two, "com.whatsapp", 7, "com.spotify.music") == DisplayTop.HERE, "here still wins");
         check(DisplayTop.brief("").equals("none") && DisplayTop.brief(null).equals("none"), "brief of nothing: none");
         // when to look again and when to answer
         check(DisplayTop.decide(DisplayTop.UNKNOWN, false, 0) == DisplayTop.ASSUMED, "a shape this phone does not give: taken as done at once");
         check(DisplayTop.decide(DisplayTop.HERE, true, 0) == DisplayTop.CONFIRMED, "here: confirmed");
         check(DisplayTop.decide(DisplayTop.HANDED_OFF, true, 50) == DisplayTop.CONFIRMED, "handed off: confirmed");
         check(DisplayTop.decide(DisplayTop.ELSEWHERE, true, 300) == DisplayTop.AGAIN, "elsewhere early: look again (a task being moved)");
-        check(DisplayTop.decide(DisplayTop.ELSEWHERE, true, 1000) == DisplayTop.FAIL_ELSEWHERE, "elsewhere after 1 s: fails");
-        check(DisplayTop.decide(DisplayTop.NOT_THERE, true, 2500) == DisplayTop.AGAIN, "old app still shown at 2.5 s: a slow cold start, look again");
-        check(DisplayTop.decide(DisplayTop.NOT_THERE, true, 4000) == DisplayTop.FAIL_NOT_THERE, "old app still shown at 4 s: fails");
+        check(DisplayTop.decide(DisplayTop.ELSEWHERE, true, 2900) == DisplayTop.AGAIN, "elsewhere at 2.9 s: a slow phone may still be moving it");
+        check(DisplayTop.decide(DisplayTop.ELSEWHERE, true, 3000) == DisplayTop.FAIL_ELSEWHERE, "elsewhere after 3 s: a true failure, said");
+        check(DisplayTop.decide(DisplayTop.NOT_THERE, true, 4500) == DisplayTop.AGAIN, "old app still shown at 4.5 s: a slow cold start, look again");
+        check(DisplayTop.decide(DisplayTop.NOT_THERE, true, 6000) == DisplayTop.FAIL_NOT_THERE, "old app still shown at 6 s: a true failure, said");
         check(DisplayTop.decide(DisplayTop.UNKNOWN, true, 1500) == DisplayTop.AGAIN, "nothing resumed yet at 1.5 s: look again");
         check(DisplayTop.decide(DisplayTop.UNKNOWN, true, 2000) == DisplayTop.ASSUMED, "nothing resumed at 2 s: taken as done");
         long total = 0;
@@ -70,7 +99,7 @@ public class DisplayTopTest {
         while (total < DisplayTop.NOT_THERE_LIMIT_MS) {
             total += DisplayTop.delayBefore(looks++);
         }
-        check(DisplayTop.delayBefore(0) == 100 && looks <= 12, "the waits alone reach the 4 s limit in at most 12 looks (fewer with each dump's own time) (" + looks + ")");
+        check(DisplayTop.delayBefore(0) == 100 && looks <= 14, "the waits alone reach the 6 s limit in at most 14 looks (fewer with each dump's own time) (" + looks + ")");
         check(DisplayTop.delayBefore(99) == DisplayTop.delayBefore(8), "the wait stops growing");
         System.out.println("DisplayTopTest: " + checks + " checks, " + failed + " failed");
         if (failed > 0) {

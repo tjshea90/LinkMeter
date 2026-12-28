@@ -580,3 +580,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-27T14:58:44Z WORK IN PROGRESS (not finished, not built): round 73: the start's cause and fix in the review file
 - 2026-12-27T15:09:44Z round 73: the Instrument look on every screen of the tablet and the phone: black, white type, fine lines, a ring for the hotspot on Home; only the look changed, every button, setting and text works as before
 - 2026-12-27T15:14:40Z docs: round 73 closed, the Instrument look released as v0.2.365
+- 2026-12-28T21:54:48Z WORK IN PROGRESS (not finished, not built): Run app switching: read Android 17's list of open apps right (the last line speaks of the whole phone), a slow phone gets longer before an error

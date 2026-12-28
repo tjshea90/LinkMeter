@@ -23,6 +23,16 @@ final class DisplayTop {
     /** One shell call: the display headings and every resumed-activity line of the activity manager's dump. */
     static final String READ = "dumpsys activity activities 2>/dev/null | grep -E 'Display #[0-9]+|ResumedActivity' | cut -c1-300 | head -60";
 
+    /**
+     * Round 74 (Tj: "linkmeter thinks a different app is open on screen than the app which is actually open"): the dump's own last line,
+     * "  ResumedActivity: ..." with exactly two spaces, is printed after ALL displays and names the app in use on the whole phone. Android 17
+     * prints the display made last first and the phone's own screen last, so the app that had just opened on the tablet's display was read as
+     * "on the phone's own screen", and every switch ended after a second with "it was already open there". The lines that belong to a display
+     * stand deeper ("    topResumedActivity=", in Android 11 and before "    mResumedActivity: "), and Android 10 adds one of its own with a
+     * single space. Read on an Android 17 phone (simulated) and in the A15's own report of 2026-12-12; tools/test/DisplayTopTest.java has both.
+     */
+    private static final Pattern WHOLE_PHONE = Pattern.compile("^ {2}(?:topR|mR|R)esumedActivity");
+
     static final int HERE = 1;
     static final int ELSEWHERE = 2;
     static final int NOT_THERE = 3;
@@ -58,9 +68,7 @@ final class DisplayTop {
             if (display < 0 || !line.contains("ResumedActivity")) {
                 continue;
             }
-            // round 40 (pre-release R5): "topResumedActivity=" is a global line printed after the last display's section: it names the
-            // focused display's top, not the display listed above it. Only per-display lines count.
-            if (line.trim().startsWith("topResumedActivity")) {
+            if (WHOLE_PHONE.matcher(line).find()) {
                 continue;
             }
             Matcher r = RECORD.matcher(line);
@@ -134,10 +142,10 @@ final class DisplayTop {
 
     /** Nothing resumed on the display yet (still starting): looked at this long, then taken as done, as in round 40. */
     static final long UNKNOWN_LIMIT_MS = 2000;
-    /** The app from before is still (or again) the one shown: a cold start on a phone in Battery Saver may take this long. */
-    static final long NOT_THERE_LIMIT_MS = 4000;
-    /** The app is resumed on another display: Android moves an existing task within a moment, so this is believed after this long. */
-    static final long ELSEWHERE_LIMIT_MS = 1000;
+    /** The app from before is still (or again) the one shown: a cold start on a phone in Battery Saver may take this long (round 74: was 4 s). */
+    static final long NOT_THERE_LIMIT_MS = 6000;
+    /** The app is resumed on another display: Android moves an existing task within a moment; a slow phone gets 3 s (round 74: was 1 s). */
+    static final long ELSEWHERE_LIMIT_MS = 3000;
 
     /** The wait before look number i (0 = the first, right after am start returned). The first look comes after 100 ms (round 40 waited 250 ms). */
     static long delayBefore(int i) {
