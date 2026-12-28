@@ -237,6 +237,7 @@ final class ScreenEncoder {
                     vd.setSurface(null); // before the encoder goes: nothing may draw into a surface that is gone
                     if (awake != null) {
                         awake.stop();
+                        awake.sleep(); // else the phone counts as in use for one more screen timeout
                         awake = null;
                     }
                     synchronized (HOLD_LOCK) {

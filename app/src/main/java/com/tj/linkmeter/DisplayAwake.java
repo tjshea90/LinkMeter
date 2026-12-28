@@ -111,6 +111,24 @@ final class DisplayAwake {
         }
     }
 
+    /**
+     * Round 74: the app on this display waits and nobody looks at it ({@link #stop} was called before). By itself the display would fall
+     * asleep one screen timeout after its last use, and until then Android counts the phone as in use and does not let it sleep; so it is
+     * put to sleep now. Only a display with a sleep of its own: in the phone's own group the same call would switch the phone's screen off.
+     */
+    void sleep() {
+        try {
+            Object all = Class.forName("android.hardware.display.DisplayManagerGlobal").getMethod("getInstance").invoke(null);
+            Object info = all.getClass().getMethod("getDisplayInfo", int.class).invoke(all, displayId);
+            if (info != null && info.getClass().getField("displayGroupId").getInt(info) > 0) { // 0 = the phone's own screen, -1 = none
+                // reason 2 = GO_TO_SLEEP_REASON_TIMEOUT, flag 1 = GO_TO_SLEEP_FLAG_NO_DOZE (an always-on clock has no place there)
+                call("goToSleepWithDisplayId", new Class<?>[] {int.class, long.class, int.class, int.class}, displayId, SystemClock.uptimeMillis(), 2, 1);
+            }
+        } catch (Throwable ignored) {
+            // this Android has no such call: it falls asleep by itself, one screen timeout later
+        }
+    }
+
     /** Whether that display is awake; null when this Android cannot say. */
     private Boolean interactive(int display) {
         try {
