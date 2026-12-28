@@ -83,6 +83,22 @@ public class DisplayTopTest {
         check(DisplayTop.where(handed, "com.android.chrome", 7, "com.whatsapp") == DisplayTop.ELSEWHERE, "elsewhere still wins over handed off");
         check(DisplayTop.where(two, "com.whatsapp", 7, "com.spotify.music") == DisplayTop.HERE, "here still wins");
         check(DisplayTop.brief("").equals("none") && DisplayTop.brief(null).equals("none"), "brief of nothing: none");
+        // round 74: whose app is in front (/screen/top): the task's own app, also with another app's screen on top of it
+        String tasks = "Display #4 (activities from top to bottom):\n"
+                + "        * Hist  #1: ActivityRecord{2 u0 com.android.chrome/org.chromium.CustomTab t14}\n"
+                + "        * Hist  #0: ActivityRecord{3 u0 com.example.bank/.Main t14}\n"
+                + "        * Hist  #0: ActivityRecord{4 u0 com.whatsapp/.HomeActivity t12}\n"
+                + "    topResumedActivity=ActivityRecord{2 u0 com.android.chrome/org.chromium.CustomTab t14}\n"
+                + "Display #0 (activities from top to bottom):\n"
+                + "        * Hist  #0: ActivityRecord{9 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t3}\n"
+                + "      topResumedActivity=ActivityRecord{9 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t3}\n"
+                + "  ResumedActivity: ActivityRecord{2 u0 com.android.chrome/org.chromium.CustomTab t14}\n";
+        check(DisplayTop.owner(tasks, 4).equals("com.example.bank"), "a sign-in page of the browser inside the bank app: the bank app: " + DisplayTop.owner(tasks, 4));
+        check(DisplayTop.owner(tasks, 0).equals("com.google.android.apps.nexuslauncher"), "the phone's own screen has its own");
+        check(DisplayTop.owner(tasks, 7).isEmpty(), "a display that is not there: nothing");
+        check(DisplayTop.owner(switched, 4).equals("com.whatsapp"), "no list of screens: the resumed app itself");
+        check(DisplayTop.owner(starting, 4).isEmpty(), "nothing resumed yet: nothing");
+        check(DisplayTop.owner(null, 4).isEmpty() && DisplayTop.owner("nonsense", 4).isEmpty(), "no output: nothing");
         // when to look again and when to answer
         check(DisplayTop.decide(DisplayTop.UNKNOWN, false, 0) == DisplayTop.ASSUMED, "a shape this phone does not give: taken as done at once");
         check(DisplayTop.decide(DisplayTop.HERE, true, 0) == DisplayTop.CONFIRMED, "here: confirmed");

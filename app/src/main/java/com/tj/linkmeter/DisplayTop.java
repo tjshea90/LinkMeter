@@ -78,7 +78,7 @@ final class DisplayTop {
                 continue;
             }
             if (!resumedLine) {
-                if (!first.containsKey(r.group(2))) {
+                if (line.contains("#0:")) { // the screen its task began with
                     first.put(r.group(2), r.group(1));
                 }
             } else if (top.isEmpty() && !WHOLE_PHONE.matcher(line).find()) {
