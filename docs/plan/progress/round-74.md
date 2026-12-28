@@ -69,3 +69,9 @@ OLD app as shown -> its chip "(shown now)" only closes the drawer -> no way to s
 - Check branch claude/runapp-pause-r74-check: check/hold.py PART (basic|over|mixed|switches) on the Android 17 emulator, judged; run 52395853604 is the first one.
 - NEXT: read that run, fix, tablet emulator (Android 10) with the real AppStream against the phone emulator, old/new version mixes, battery/CPU numbers old vs new,
   full tools/test.sh, HANDOFF.md + docs, one fresh reviewer, docs/PRERELEASE_REVIEW, release.
+
+## CI run 52395853604 (hold.py on simulated phone, Android 17), read 2026-12-28 22:50Z
+- mixed: all ok. basic: all ok but "a key reaches it (Back)" (test's own fault or a true fault: now split into touch/key before and after the wait). over: ok but the phone stayed "Awake" up to one screen timeout after the hold: the app display's own power group (mWakefulness=1) stays awake -> FIXED: DisplayAwake.sleep() (goToSleepWithDisplayId, only when displayGroupId > 0), called on hold.
+- switches: 2 "fails" are the test's: /screen/top answers "" while an app is still starting (fine: tablet keeps what it has); lab.hop case landed in the wrong task. Test changed.
+- helper memory while waiting ~50 MB PSS, 0 CPU, no wake lock.
+- OPEN: app opened by its icon ON THE PHONE while it waits: must come up on the phone (am start without a display stays on the waiting display).
