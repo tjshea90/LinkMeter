@@ -54,6 +54,11 @@ final class AppDrawer extends FrameLayout {
 
         /** The drawer's own close button (or Back) closed it without a choice. */
         void dismissed();
+
+        /** The app marked "shown now" was tapped (the drawer is closed already): back to it. */
+        default void current(DrawerModel.App a) {
+            dismissed();
+        }
     }
 
     private final Host host;
@@ -349,7 +354,7 @@ final class AppDrawer extends FrameLayout {
         } else {
             row.setOnClickListener(v -> {
                 hide();
-                host.dismissed(); // the app shown now: back to it
+                host.current(a); // the app shown now: back to it
             });
         }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(c, 44));

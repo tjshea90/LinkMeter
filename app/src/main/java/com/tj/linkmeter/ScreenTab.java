@@ -173,7 +173,9 @@ final class ScreenTab extends Tab {
     // touch and keys
     private CtlChannel ctl;
     private boolean ctlTrying;
-    private long ctlFailedAt;
+    /** Round 74: when the touch line is tried again, and when it is worth a word that it is not there. */
+    private final TouchLineRules touchLine = new TouchLineRules();
+    private final Runnable ctlAgain = this::openCtlAgain;
     private boolean gestureOnCtl;
     private boolean swallow;
     private int fbX;
@@ -649,6 +651,8 @@ final class ScreenTab extends Tab {
         act.ui.removeCallbacks(statePoll);
         act.ui.removeCallbacks(stillTick);
         act.ui.removeCallbacks(tryVideoAgain);
+        act.ui.removeCallbacks(ctlAgain);
+        touchLine.reset(); // the next visit starts from nothing
         stopStreams();
         CtlChannel c = ctl;
         ctl = null;
@@ -1519,11 +1523,22 @@ final class ScreenTab extends Tab {
     // ------------------------------------------------------------ touch, keys and text
 
     private void connectCtl() {
+        if (touchLine.touchWait(SystemClock.elapsedRealtime()) > 0) {
+            return; // it just failed: don't hammer a phone whose touch helper will not start
+        }
+        openCtl();
+    }
+
+    private void openCtlAgain() {
+        if (shown && !appShown) {
+            openCtl();
+        }
+    }
+
+    private void openCtl() {
+        act.ui.removeCallbacks(ctlAgain);
         if ((ctl != null && !ctl.isDead()) || ctlTrying) {
             return;
-        }
-        if (SystemClock.elapsedRealtime() - ctlFailedAt < 5000) {
-            return; // it just failed: don't hammer a phone whose touch helper will not start
         }
         final String host = Net.phoneHost(act);
         if (host.isEmpty()) {
@@ -1554,10 +1569,19 @@ final class ScreenTab extends Tab {
                     old.close(); // the dead one this replaces
                 }
                 if (fc == null) {
-                    ctlFailedAt = SystemClock.elapsedRealtime();
+                    // Round 74: the first try often meets a phone that is still waking up, and the next one works: it is tried again quietly
+                    // (touches go the slower way meanwhile), and said only when the line stays away
+                    long now = SystemClock.elapsedRealtime();
+                    long wait = touchLine.failed(now);
                     ctlText = "slower mode (" + fe + ")";
-                    setStatus("Touch is in slower mode (" + fe + ")");
+                    if (touchLine.tell(now, true)) {
+                        setStatus("Touch is in slower mode (" + fe + ")");
+                    }
+                    if (wait >= 0) {
+                        act.ui.postDelayed(ctlAgain, wait);
+                    }
                 } else {
+                    touchLine.up(SystemClock.elapsedRealtime());
                     ctlText = "live";
                     flushText(fc);
                     if (fc.can("clip") && prefs.clipShare()) {

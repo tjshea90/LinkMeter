@@ -186,6 +186,12 @@ java -cp "$out" com.tj.linkmeter.PhoneReadingsTest || fail=1
 echo "== Where an app came up after a switch (DisplayTop: here, on the phone's own screen, not started, or unknown)"
 javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/DisplayTop.java tools/test/DisplayTopTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.DisplayTopTest || fail=1
+echo "== An app that waits on the phone while the tablet is elsewhere (HoldRules: how long, when it can be shown again as it is, what a return does)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/HoldRules.java app/src/main/java/com/tj/linkmeter/ScreenPace.java tools/test/HoldRulesTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.HoldRulesTest || fail=1
+echo "== The touch line is tried again quietly, and said only when touch really stays away (TouchLineRules)"
+javac -proc:none -d "$out" app/src/main/java/com/tj/linkmeter/TouchLineRules.java tools/test/TouchLineRulesTest.java || fail=1
+java -cp "$out" com.tj.linkmeter.TouchLineRulesTest || fail=1
 echo "== The remote keyboard's text (TypingMirror: the phone's text is kept equal to the tablet's typing field whatever the keyboard does in it: tapped letters, glide typing, corrections, suggestions, re-opened words, a moved cursor, pasted text, emoji, line breaks; over 120,000 random keyboard steps)"
 javac -proc:none -encoding UTF-8 -d "$out" app/src/main/java/com/tj/linkmeter/TypingMirror.java tools/test/TypingMirrorTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.TypingMirrorTest || fail=1

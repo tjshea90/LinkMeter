@@ -23,6 +23,16 @@ final class DisplayTop {
     /** One shell call: the display headings and every resumed-activity line of the activity manager's dump. */
     static final String READ = "dumpsys activity activities 2>/dev/null | grep -E 'Display #[0-9]+|ResumedActivity' | cut -c1-300 | head -60";
 
+    /**
+     * Round 74 (Tj: "linkmeter thinks a different app is open on screen than the app which is actually open"): the dump's own last line,
+     * "  ResumedActivity: ..." with exactly two spaces, is printed after ALL displays and names the app in use on the whole phone. Android 17
+     * prints the display made last first and the phone's own screen last, so the app that had just opened on the tablet's display was read as
+     * "on the phone's own screen", and every switch ended after a second with "it was already open there". The lines that belong to a display
+     * stand deeper ("    topResumedActivity=", in Android 11 and before "    mResumedActivity: "), and Android 10 adds one of its own with a
+     * single space. Read on an Android 17 phone (simulated) and in the A15's own report of 2026-12-12; tools/test/DisplayTopTest.java has both.
+     */
+    private static final Pattern WHOLE_PHONE = Pattern.compile("^ {2}(?:topR|mR|R)esumedActivity");
+
     static final int HERE = 1;
     static final int ELSEWHERE = 2;
     static final int NOT_THERE = 3;
@@ -34,9 +44,51 @@ final class DisplayTop {
      */
     static final int HANDED_OFF = 4;
 
+    /** As {@link #READ}, with the first screen of every task too: whose task it is ({@link #owner}). */
+    static final String READ_OWNER = "dumpsys activity activities 2>/dev/null | grep -E 'Display #[0-9]+|ResumedActivity|Hist +#0:' | cut -c1-300 | head -200";
+
     private static final Pattern DISPLAY = Pattern.compile("Display #(\\d+)");
     /** "ActivityRecord{1a2b u0 com.example.app/.Main t12}": the package before the slash. */
     private static final Pattern RECORD = Pattern.compile("ActivityRecord\\{[^ }]+ u\\d+ ([A-Za-z0-9_.]+)/");
+
+    /** The same with its task's number: "... t12}". */
+    private static final Pattern TASK = Pattern.compile("ActivityRecord\\{[^ }]+ u\\d+ ([A-Za-z0-9_.]+)/[^ }]* t(\\d+)");
+
+    /**
+     * Round 74: the app a person would say is open on that display, as Android's own list of recent apps names it: the app whose task is in
+     * front, also when another app's screen (a sign-in page in the browser) stands on top of it. "" when nothing is, or it cannot be told.
+     */
+    static String owner(String out, int displayId) {
+        if (out == null) {
+            return "";
+        }
+        int display = -1;
+        String top = "";
+        String task = "";
+        Map<String, String> first = new HashMap<>();
+        for (String line : out.split("\n")) {
+            Matcher d = DISPLAY.matcher(line);
+            boolean resumedLine = line.contains("ResumedActivity");
+            if (d.find() && !resumedLine) {
+                display = Integer.parseInt(d.group(1).length() > 9 ? "-1" : d.group(1));
+                continue;
+            }
+            Matcher r = TASK.matcher(line);
+            if (display != displayId || !r.find()) {
+                continue;
+            }
+            if (!resumedLine) {
+                if (line.contains("#0:")) { // the screen its task began with
+                    first.put(r.group(2), r.group(1));
+                }
+            } else if (top.isEmpty() && !WHOLE_PHONE.matcher(line).find()) {
+                top = r.group(1);
+                task = r.group(2);
+            }
+        }
+        String o = first.get(task);
+        return o == null ? top : o;
+    }
 
     /** The packages resumed on each display, read from {@link #READ}'s output. */
     static Map<Integer, Set<String>> resumed(String out) {
@@ -58,9 +110,7 @@ final class DisplayTop {
             if (display < 0 || !line.contains("ResumedActivity")) {
                 continue;
             }
-            // round 40 (pre-release R5): "topResumedActivity=" is a global line printed after the last display's section: it names the
-            // focused display's top, not the display listed above it. Only per-display lines count.
-            if (line.trim().startsWith("topResumedActivity")) {
+            if (WHOLE_PHONE.matcher(line).find()) {
                 continue;
             }
             Matcher r = RECORD.matcher(line);
@@ -134,10 +184,10 @@ final class DisplayTop {
 
     /** Nothing resumed on the display yet (still starting): looked at this long, then taken as done, as in round 40. */
     static final long UNKNOWN_LIMIT_MS = 2000;
-    /** The app from before is still (or again) the one shown: a cold start on a phone in Battery Saver may take this long. */
-    static final long NOT_THERE_LIMIT_MS = 4000;
-    /** The app is resumed on another display: Android moves an existing task within a moment, so this is believed after this long. */
-    static final long ELSEWHERE_LIMIT_MS = 1000;
+    /** The app from before is still (or again) the one shown: a cold start on a phone in Battery Saver may take this long (round 74: was 4 s). */
+    static final long NOT_THERE_LIMIT_MS = 6000;
+    /** The app is resumed on another display: Android moves an existing task within a moment; a slow phone gets 3 s (round 74: was 1 s). */
+    static final long ELSEWHERE_LIMIT_MS = 3000;
 
     /** The wait before look number i (0 = the first, right after am start returned). The first look comes after 100 ms (round 40 waited 250 ms). */
     static long delayBefore(int i) {

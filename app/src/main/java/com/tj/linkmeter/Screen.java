@@ -130,8 +130,12 @@ final class Screen {
                 case "/screen/launch": // round 39: open another app on the display already shown on the tablet (no new display, no restart)
                     Http.json(out, 200, launchHere(c, r.q("app").replaceAll("[^0-9A-Za-z._]", ""), r.q("rw")));
                     break;
+                case "/screen/top": // round 74: which app is really in front on the display shown on the tablet
+                    Http.json(out, 200, topApp(c));
+                    break;
                 case "/screen/appclose": // the tablet's "Close app": stop the app that was shown there
-                    Http.json(out, 200, closeApp(c, r.q("app").replaceAll("[^0-9A-Za-z._]", "")));
+                    // ?end=1 (round 74): the Run app window itself was closed, so nothing of it may wait for the tablet either
+                    Http.json(out, 200, closeApp(c, r.q("app").replaceAll("[^0-9A-Za-z._]", ""), "1".equals(r.q("end"))));
                     break;
                 case "/screen/appdark": // what the black screen / panel off did; ?restore=1 puts the phone's screen back now
                     if ("1".equals(r.q("restore"))) {
@@ -682,6 +686,7 @@ final class Screen {
 
     // ------------------------------------------------------------ live touch channel
 
+    private static final long INJECTOR_WAIT_MS = 17000;
     private static Process injector;
     private static OutputStream injectorIn;
     private static String injectorErr = "";
@@ -739,7 +744,9 @@ final class Screen {
             }, "linkmeter-inject-out");
             t.setDaemon(true);
             t.start();
-            long end = SystemClock.elapsedRealtime() + 10000;
+            // Round 74: 17 s, was 10: this helper starts at the same moment as the video's and the sound's, on a phone that is just waking up,
+            // and one that was given up was ended half started and begun again from nothing. The tablet waits 20 s for the answer.
+            long end = SystemClock.elapsedRealtime() + INJECTOR_WAIT_MS;
             while (first[0] == null && SystemClock.elapsedRealtime() < end) {
                 Thread.sleep(50);
             }
@@ -751,7 +758,7 @@ final class Screen {
                 PhoneClip.ensureWatch(Screen::helperLine);
                 return true;
             }
-            injectorErr = first[0] == null ? "no answer in 10 seconds" : first[0];
+            injectorErr = first[0] == null ? "no answer in " + INJECTOR_WAIT_MS / 1000 + " seconds" : first[0];
             Priv.destroy(p);
         } catch (IOException | InterruptedException e) {
             injectorErr = String.valueOf(e.getMessage());
@@ -1001,8 +1008,8 @@ final class Screen {
             r.sock.setSoTimeout(3 * 60 * 1000);
             // Round 39: what this touch line understands, so a newer tablet never sends a line an older phone would drop (and an older
             // tablet, which reads no such header, keeps working as before). se = Shift+Enter ("k 66 s"), launch = /screen/launch.
-            // round 50: clip = the shared clipboard ("c 1", the "clip" notices and /screen/clip)
-            Http.headOpen(out, "text/plain", "X-Caps: se,launch,clip\r\n");
+            // round 50: clip = the shared clipboard ("c 1", the "clip" notices and /screen/clip); round 74: top = /screen/top
+            Http.headOpen(out, "text/plain", "X-Caps: se,launch,clip,top\r\n");
             out.flush();
             BufferedReader br = new BufferedReader(new InputStreamReader(r.body, StandardCharsets.US_ASCII));
             String line;
@@ -1200,6 +1207,9 @@ final class Screen {
         // made here (round 40), not after the reply's head: a newer app request must be able to end this one from its very start
         final AtomicBoolean gone = new AtomicBoolean();
         final AtomicReference<Process> cur = new AtomicReference<>();
+        // round 74: ?keep=seconds: when this video ends without Close app, the app waits that long for the tablet, as it is (HeldApp)
+        final int keepS = appMode ? HoldRules.seconds(r.qLong("keep", 0), 0) : 0;
+        final LiveApp mine;
         boolean oldMirrorLate = false;
         if (appMode && !mayClose(c, app)) {
             rec.end = "refused: not an app LinkMeter opens";
@@ -1214,18 +1224,26 @@ final class Screen {
             // timeout): its display, its encoder and the app on it would run on for minutes beside the new one, and its end would later take the
             // live display's number with it (every tap dropped). So the old one is ended now, and waited for, before anything is opened. The same
             // for an app that stays on the phone's own screen (Novig): the app display before it is gone before it starts.
-            LiveApp me = new LiveApp(gone, cur, r.sock);
+            LiveApp me = new LiveApp(gone, cur, r.sock, app);
             LIVE_MINE.set(me);
+            mine = me;
             LiveApp old = LIVE_APP.getAndSet(me);
             if (old != null) {
+                if (onScreen) {
+                    old.noKeep = true; // round 74: no display of ours may be left when this app opens
+                }
                 old.endAndWait(10000); // round 40 (pre-release R1): the old one now leaves after at most one start step
+            }
+            if (onScreen) {
+                HeldApp.end("an app on the phone's own screen was opened");
             }
         } else {
             // Round 43 (Mica D4): the newest video of the phone's own screen wins too. The Screen tab asks again after a drop, and the
             // phone may not have heard that the old request lost its tablet: its mirror display and encoder ran on beside the new one
             // (two encoders on one phone, the hotspot carrying both) until TCP gave up. Only the Screen tab asks for this video.
-            LiveApp me = new LiveApp(gone, cur, r.sock);
+            LiveApp me = new LiveApp(gone, cur, r.sock, app);
             LIVE_MINE.set(me);
+            mine = me;
             LiveApp old = LIVE_MIRROR.getAndSet(me);
             if (old != null && !old.endAndWait(10000)) {
                 oldMirrorLate = true; // pre-release R13: a failed start next to it is not the engine's fault
@@ -1352,6 +1370,8 @@ final class Screen {
         // The built-in engine is opt-in for the phone's own screen (?eng=1) and the only way to show an app. If it does not give a
         // first picture the screen falls back to screenrecord, and the reason goes to the tablet in the X-Engine header.
         BuiltInVideo built = null;
+        boolean again = false; // round 74: built is an app that waited, taken back (its first picture is read already)
+        boolean asBefore = false; // and it was still there: the app is exactly where it was
         String codecNote = "";
         boolean hevcUsed = false;
         final StringBuilder why = new StringBuilder();
@@ -1362,8 +1382,42 @@ final class Screen {
         } else if (appMode || eng) {
             final int dpiAsked = (int) Math.max(120, Math.min(640, r.qLong("dpi", 320)));
             final boolean vbr = "1".equals(r.q("vbr"));
+            HeldApp.Kept waited = appMode ? HeldApp.take(app, tw, th, dpiAsked) : null;
+            if (waited != null) {
+                StringBuilder whyNot = new StringBuilder();
+                boolean[] asItWas = new boolean[1];
+                APP_ASKED.set(waited.asked);
+                APP_SHOWN.set(waited.shown);
+                DISPLAY_APPS.clear();
+                DISPLAY_APPS.addAll(waited.apps);
+                int note = showAgain(c, waited, app, (int) (br / 1000), fps, "hevc".equals(r.q("codec")) && SystemClock.elapsedRealtime() >= hevcBadUntil,
+                        vbr, gone, whyNot, asItWas);
+                if (gone.get()) {
+                    rec.end = "ended by the tablet or a newer request";
+                    waitOrClose(c, mine, waited.video, keepS); // left again at once: it goes on waiting
+                    return;
+                }
+                String locked = note == 0 ? lockedNote(c, unlockSaid) : "";
+                if (note != 0) {
+                    built = waited.video;
+                    hevcUsed = note == ScreenEncoder.RESUMED_HEVC;
+                    codecNote = hevcUsed ? ", H.265" : ", H.264";
+                    again = true;
+                    asBefore = asItWas[0];
+                } else if (!locked.isEmpty() && waitOrClose(c, mine, waited.video, keepS)) {
+                    // a locked phone shows nothing of any app: this one goes on waiting, for the moment the phone is unlocked
+                    rec.end = "could not start: the phone is locked";
+                    Http.err(out, 409, "The app still waits on the phone, but it cannot be shown." + locked);
+                    return;
+                } else {
+                    waited.video.close();
+                    HotspotJournal.note("the waiting app " + waited.asked + " was opened new: " + whyNot);
+                }
+            }
             // ?codec=hevc is H.265: about a third fewer bits for the same picture, if this phone's encoder and the tablet's decoder both do it
-            if ("hevc".equals(r.q("codec")) && SystemClock.elapsedRealtime() < hevcBadUntil) {
+            if (again) {
+                rec.kind += ", waited";
+            } else if ("hevc".equals(r.q("codec")) && SystemClock.elapsedRealtime() < hevcBadUntil) {
                 // round 44 (Mica F4): an H.265 encoder that failed is not tried again for 10 minutes: each try cost seconds of every start
                 codecNote = ", H.264 (H.265 not tried again for a few minutes after it failed: " + hevcBadWhy + ")";
             } else if ("hevc".equals(r.q("codec"))) {
@@ -1403,7 +1457,7 @@ final class Screen {
             } else if (built != null && !appMode) {
                 builtInFails = 0;
             }
-            if (built != null && appMode) {
+            if (built != null && appMode && !again) {
                 // the new display is empty: open the app on it, then wait for the first picture (an app that starts cold takes a few seconds;
                 // the tablet gives up on a silent phone after 15 s)
                 // round 41 (Mica B2): a request ended meanwhile opens nothing on its display, and stops waiting for a picture at once
@@ -1449,7 +1503,7 @@ final class Screen {
             Http.err(out, 409, "The phone could not show that app on a display of its own: " + why);
             return;
         }
-        String engine = built != null ? "built-in" + codecNote + built.setupNote(tw, th) : (why.length() > 0
+        String engine = built != null ? "built-in" + codecNote + (again ? ", the app had waited" : built.setupNote(tw, th)) : (why.length() > 0
                 ? "screenrecord (the built-in engine failed: " + why.toString().replaceAll("[^\\x20-\\x7e]", " ") + ")" : "screenrecord");
         engine = (engine + sizeNote).replaceAll("[^\\x20-\\x7e]", " ");
         if (engine.length() > 400) {
@@ -1462,13 +1516,18 @@ final class Screen {
         if (gone.get()) {
             // round 40: a newer app request ended this one while it was still starting (it waited for the first picture): its display goes now
             if (built != null) {
-                built.close();
+                if (again) {
+                    waitOrClose(c, mine, built, keepS); // round 74: the newer request may be for this very app
+                } else {
+                    built.close();
+                }
             }
             return;
         }
         try {
             Http.headOpen(out, "video/h264", "X-Size: " + (appMode ? vw + "x" + vh : real[0] + "x" + real[1]) + "\r\nX-Video: " + vw + "x" + vh
-                    + "\r\nX-Engine: " + engine + "\r\nX-Codec: " + (hevcUsed ? "hevc" : "avc") + "\r\nX-Caps: " + VideoBeat.CAP + "\r\n");
+                    + "\r\nX-Engine: " + engine + "\r\nX-Codec: " + (hevcUsed ? "hevc" : "avc") + "\r\nX-Caps: " + VideoBeat.CAP
+                    + (keepS > 0 ? "," + HoldRules.CAP : "") + (asBefore ? "," + HoldRules.CAP_KEPT : "") + "\r\n");
             try {
                 r.sock.setTrafficClass(0xA0); // Wi-Fi priority class "video" (WMM): the picture goes ahead of ordinary traffic on the hotspot, where the radio supports it
             } catch (java.net.SocketException ignored) {
@@ -1477,7 +1536,11 @@ final class Screen {
             out.flush();
         } catch (IOException e) {
             if (built != null) {
-                built.close(); // round 40: a tablet that left before the head was written no longer leaves the display and encoder running
+                if (again) {
+                    waitOrClose(c, mine, built, keepS);
+                } else {
+                    built.close(); // round 40: a tablet that left before the head was written no longer leaves the display and encoder running
+                }
             }
             throw e;
         }
@@ -1502,21 +1565,32 @@ final class Screen {
             if (q != null) {
                 Priv.destroy(q); // round 57: never throws (a dead Shizuku binder would have ended the app here)
             }
+            Runnable n = mine.nudge.get();
+            if (n != null) {
+                n.run(); // round 74: an app that may wait: its helper lives on, only the pump ends
+            }
         }, "linkmeter-video-watch");
         watch.setDaemon(true);
         watch.start();
         if (built != null) {
-            cur.set(built.proc);
+            cur.set(keepS > 0 ? null : built.proc); // round 74: an app that may wait is not ended through its helper (nudge)
             if (appMode) {
+                if (!again) {
+                    DISPLAY_APPS.clear();
+                }
+                DISPLAY_APPS.add(app);
+                APP_ASKED.set(app);
                 APP_DISPLAY.set(built.displayId); // round 40 (H1): only an app video sets it; the phone's own screen never touches it
-                APP_SHOWN.set(app); // round 41: what the next switch on this display starts from
+                if (!again) {
+                    APP_SHOWN.set(app); // round 41: what the next switch on this display starts from
+                }
                 SHOWN_VIA.set("");
             }
             startDark(c, r, appMode); // black screen and/or panel off, undone by AppDark.stop in serve()
             rec.engine = "built-in " + (hevcUsed ? "H.265" : "H.264");
             rec.firstMs = SystemClock.elapsedRealtime() - rec.t0;
             try {
-                pumpBuiltIn(c, appMode, built, out, r.sock, br, fps, smart, hevcUsed, gone, beat, rec);
+                pumpBuiltIn(c, appMode, built, out, r.sock, br, fps, smart, hevcUsed, gone, beat, rec, mine.nudge);
                 if (rec.end.isEmpty()) {
                     rec.end = !beat.endWhy.isEmpty() ? beat.endWhy : gone.get() ? "ended by the tablet or a newer request" : "the helper ended";
                 }
@@ -1530,7 +1604,14 @@ final class Screen {
                     APP_DISPLAY.compareAndSet(built.displayId, 0); // only while it is still OURS: a newer request's display stays (H1)
                 }
                 cur.set(null);
-                built.close();
+                if (keepS > 0) {
+                    boolean waits = waitOrClose(c, mine, built, keepS);
+                    if (waits) {
+                        rec.end += "; the app waits for the tablet";
+                    }
+                } else {
+                    built.close();
+                }
             }
             return;
         }
@@ -1653,7 +1734,12 @@ final class Screen {
                 || c.getPackageManager().getLaunchIntentForPackage(pkg) == null);
     }
 
-    private static String closeApp(Context c, String pkg) {
+    private static String closeApp(Context c, String pkg, boolean wholeWindow) {
+        if (wholeWindow) {
+            noneWaits(pkg);
+        } else if (HeldApp.is(pkg)) {
+            HeldApp.end("it was closed from the tablet's list");
+        }
         if (!mayClose(c, pkg)) {
             return "{\"err\":\"That is not an app LinkMeter will close.\"}";
         }
@@ -1837,9 +1923,16 @@ final class Screen {
         final AtomicBoolean gone;
         final AtomicReference<Process> cur;
         final java.net.Socket sock;
+        /** The app it was asked for ("" for the phone's own screen). */
+        final String app;
         final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        /** Round 74: this app must not be kept waiting when its video ends (Close app was pressed). Read and set with HeldApp's lock. */
+        volatile boolean noKeep;
+        /** Round 74: wakes the picture pump so that it sees gone. Set instead of cur for an app that may be kept: its helper lives on. */
+        final AtomicReference<Runnable> nudge = new AtomicReference<>();
 
-        LiveApp(AtomicBoolean gone, AtomicReference<Process> cur, java.net.Socket sock) {
+        LiveApp(AtomicBoolean gone, AtomicReference<Process> cur, java.net.Socket sock, String app) {
+            this.app = app;
             this.gone = gone;
             this.cur = cur;
             this.sock = sock;
@@ -1852,6 +1945,10 @@ final class Screen {
             Process p = cur.get();
             if (p != null) {
                 Priv.destroy(p);
+            }
+            Runnable n = nudge.get();
+            if (n != null) {
+                n.run();
             }
             try {
                 sock.close(); // its writes fail and its watcher's read ends at once
@@ -1869,6 +1966,84 @@ final class Screen {
                 return false;
             }
         }
+    }
+
+    /**
+     * Round 74: Close app: the display that app was shown on does not wait for the tablet, neither when it waits already nor when its video
+     * is only now ending. (By the app, so an order that comes late never touches the window opened after it.)
+     */
+    private static void noneWaits(String pkg) {
+        HeldApp.locked(() -> {
+            LiveApp live = LIVE_APP.get();
+            if (live != null && (pkg.equals(live.app) || DISPLAY_APPS.contains(pkg))) {
+                live.noKeep = true;
+            }
+        });
+        if (HeldApp.has(pkg)) {
+            HeldApp.end("Close app");
+        }
+    }
+
+    /** Whether the app of this request may wait for the tablet once its video has ended (asked with HeldApp's lock held). */
+    private static boolean mayWait(LiveApp me) {
+        return me != null && !me.noKeep && SenderService.active && !PhoneTidy.resting();
+    }
+
+    /**
+     * The end of an app's video: the app waits for the tablet as it is (HeldApp) when the tablet asked for that and may have it, else its
+     * helper is closed, and the app's display and screens go with it, as before round 74.
+     */
+    private static boolean waitOrClose(Context c, LiveApp me, BuiltInVideo b, int keepS) {
+        String shown = APP_SHOWN.get();
+        HeldApp.Kept k = new HeldApp.Kept(b, APP_ASKED.get(), shown, new java.util.HashSet<>(DISPLAY_APPS));
+        if (keepS > 0 && HeldApp.keep(c, k, HoldRules.seconds(keepS, Presence.idleMs()), () -> mayWait(me))) {
+            return true;
+        }
+        b.close();
+        return false;
+    }
+
+    /**
+     * Round 74: an app that waited is shown again, as it was: a new encoder on the same display, and nothing opened, unless the display shows
+     * nothing any more (the app ended meanwhile) or the tablet asks for another app that is open there. Returns the note of the helper
+     * (ScreenEncoder.RESUMED_AVC or RESUMED_HEVC) with the first picture read; 0 when it could not, with the words in why.
+     * asItWas[0]: the app was still there (false: it had ended while it waited, and was opened new).
+     */
+    private static int showAgain(Context c, HeldApp.Kept k, String app, int kbps, int fps, boolean hevc, boolean vbr, AtomicBoolean gone,
+            StringBuilder why, boolean[] asItWas) {
+        int note = k.video.resume(kbps, fps, hevc, vbr, 8000);
+        if (note == 0) {
+            why.append("the phone could not show the waiting app again");
+            return 0;
+        }
+        int d = k.video.displayId;
+        boolean there = false;
+        long until = SystemClock.elapsedRealtime() + 2500;
+        while (!there && !gone.get() && SystemClock.elapsedRealtime() < until) {
+            try {
+                java.util.Map<Integer, java.util.Set<String>> on = DisplayTop.resumed(Priv.run(DisplayTop.READ, 8).out);
+                there = on.containsKey(d);
+                if (!there) {
+                    Thread.sleep(150); // its display has only just been switched on again
+                }
+            } catch (IOException e) {
+                break;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        boolean front = app.equals(k.asked) || app.equals(k.shown);
+        asItWas[0] = there;
+        if ((!there || !front) && !gone.get()) {
+            String err = launchOnDisplay(c, app, d);
+            if (err != null) {
+                why.append(err);
+                return 0;
+            }
+            APP_SHOWN.set(app);
+        }
+        return k.video.awaitFirst(there ? 6000 : 12000, why, gone) ? note : 0;
     }
 
     /**
@@ -2073,7 +2248,7 @@ final class Screen {
      * picture, not the link: it runs with Smart bitrate off too.
      */
     private static void pumpBuiltIn(Context c, boolean holdCpu, BuiltInVideo b, OutputStream out, java.net.Socket sock, long capBps, int fps, boolean smart,
-            final boolean hevc, final AtomicBoolean gone, final VideoBeat beat, VideoRing.Rec rec) throws IOException {
+            final boolean hevc, final AtomicBoolean gone, final VideoBeat beat, VideoRing.Rec rec, AtomicReference<Runnable> nudge) throws IOException {
         // a frame cap under 15 fps makes moving pictures 0.1 s apart too: no "the screen stopped" from the gap then (BitrateGovernor.STILL_MIN_MS)
         BitrateGovernor gov = new BitrateGovernor(capBps, fps == 0 || fps >= 15);
         SettleKeyframe settle = new SettleKeyframe(capBps, fps);
@@ -2083,6 +2258,7 @@ final class Screen {
         lastApp = holdCpu; // pre-release R7: the numbers speak of the Run app's video, not of a Screen tab mirror on the same engine
         lastSettle = settle;
         lastQueue = queue;
+        nudge.set(queue::close); // round 74: whoever sets gone ends the wait below at once with this
         long heldAt = 0;
         byte[] buf = b.first;
         synchronized (beat.lock) {
@@ -2110,26 +2286,34 @@ final class Screen {
             try {
                 while (!gone.get()) {
                     beat.reading();
-                    int len = b.in.readInt();
-                    beat.helperAlive();
-                    if (len == 0) { // round 44: a still screen's sign of life from the helper (ScreenEncoder.ALIVE_MS), not a picture
-                        continue;
+                    int len;
+                    byte[] pic;
+                    synchronized (b.in) { // round 74: one packet, whole; after gone, BuiltInVideo.hold reads on from the next one
+                        len = b.in.readInt();
+                        beat.helperAlive();
+                        if (len == 0) { // round 44: a still screen's sign of life from the helper (ScreenEncoder.ALIVE_MS), not a picture
+                            continue;
+                        }
+                        if (len == ScreenEncoder.WOKEN) { // round 61: the app's display had fallen asleep and was woken; said in the Probe
+                            rec.woken++;
+                            continue;
+                        }
+                        if (len == ScreenEncoder.HELD) {
+                            b.heldNote(len); // the video has ended and the app waits (HeldApp)
+                            return;
+                        }
+                        if (len < 0 || len > (4 << 20)) {
+                            return; // the helper ended (or sent nonsense)
+                        }
+                        pic = new byte[len + 4];
+                        pic[0] = (byte) (len >>> 24);
+                        pic[1] = (byte) (len >>> 16);
+                        pic[2] = (byte) (len >>> 8);
+                        pic[3] = (byte) len;
+                        beat.reading();
+                        b.in.readFully(pic, 4, len);
+                        beat.helperAlive();
                     }
-                    if (len == ScreenEncoder.WOKEN) { // round 61: the app's display had fallen asleep and was woken; said in the Probe
-                        rec.woken++;
-                        continue;
-                    }
-                    if (len < 0 || len > (4 << 20)) {
-                        return; // the helper ended (or sent nonsense)
-                    }
-                    byte[] pic = new byte[len + 4];
-                    pic[0] = (byte) (len >>> 24);
-                    pic[1] = (byte) (len >>> 16);
-                    pic[2] = (byte) (len >>> 8);
-                    pic[3] = (byte) len;
-                    beat.reading();
-                    b.in.readFully(pic, 4, len);
-                    beat.helperAlive();
                     queue.put(new VideoQueue.Pic(pic, len + 4, SettleKeyframe.startsWithHeader(pic, 4, len, hevc), SystemClock.elapsedRealtime()));
                 }
             } catch (IOException | RuntimeException ignored) {
@@ -2297,6 +2481,10 @@ final class Screen {
     private static final AtomicInteger LAUNCH_SEQ = new AtomicInteger();
     /** The app last opened on the shown display (its video request's app, then each switch that opened): the "before" of the next switch. */
     private static final AtomicReference<String> APP_SHOWN = new AtomicReference<>("");
+    /** Round 74: the app the tablet takes as shown: its video request's, then each switch that opened (a hand-off to another app or not). */
+    private static final AtomicReference<String> APP_ASKED = new AtomicReference<>("");
+    /** Round 74: every app the tablet opened on the display shown now (each is still open there, behind the one in front). */
+    private static final java.util.Set<String> DISPLAY_APPS = java.util.concurrent.ConcurrentHashMap.newKeySet();
     /** Round 44 (pre-release R2): when APP_SHOWN is another app's screen that a switch handed off to, the app that was asked for; else "". */
     private static final AtomicReference<String> SHOWN_VIA = new AtomicReference<>("");
     /** Round 43: the one app resumed on the shown display at the last look of a switch ("" when none or several). */
@@ -2362,6 +2550,8 @@ final class Screen {
             // the display really shows, so the next switch starts from it and the tablet can show the truth
             APP_SHOWN.set(onIt);
             SHOWN_VIA.set("");
+            APP_ASKED.set(onIt); // the tablet follows it (round 43)
+            DISPLAY_APPS.add(onIt);
             return "{\"err\":" + org.json.JSONObject.quote(err) + ",\"shown\":" + org.json.JSONObject.quote(onIt) + "}";
         }
         if (err == null && APP_DISPLAY.get() == d) {
@@ -2376,8 +2566,42 @@ final class Screen {
             String now = AppShown.after(pkg, sole, !sole.isEmpty() && launchable(c, sole), seen[0], seen[1]);
             APP_SHOWN.set(now);
             SHOWN_VIA.set(!now.isEmpty() && !now.equals(pkg) ? pkg : ""); // pre-release R2: the app that handed off to it
+            APP_ASKED.set(pkg);
+            DISPLAY_APPS.add(pkg);
         }
         return err == null ? "{\"ok\":true}" : "{\"err\":" + org.json.JSONObject.quote(err) + "}";
+    }
+
+    /**
+     * Round 74 (Tj: "linkmeter thinks a different app is open on screen than the app which is actually open"): the app in front on the display
+     * shown on the tablet, read from Android now. An app can open another one (a link, a share), or close itself and leave the one behind it:
+     * the tablet asks before it goes by what it takes as shown. {"top":package,"n":its name}; an empty package when none is shown or it is
+     * no app of the list. Waits for a switch under way, so the answer is what came of it.
+     */
+    private static String topApp(Context c) {
+        synchronized (LAUNCH_LOCK) {
+            int d = APP_DISPLAY.get();
+            String top = "";
+            if (d != 0) {
+                try {
+                    String out = Priv.run(DisplayTop.READ_OWNER, 8).out;
+                    String owner = DisplayTop.owner(out, d);
+                    java.util.Set<String> on = DisplayTop.resumed(out).get(d);
+                    String front = on != null && on.size() == 1 ? on.iterator().next() : "";
+                    if (APP_DISPLAY.get() == d && !owner.isEmpty() && mayClose(c, owner)) {
+                        top = owner;
+                        // what the next switch starts from, as after a switch (launchHereLocked)
+                        APP_SHOWN.set(front.equals(owner) || launchable(c, front) ? front : "");
+                        SHOWN_VIA.set(front.equals(owner) ? "" : owner);
+                        APP_ASKED.set(owner);
+                        DISPLAY_APPS.add(owner);
+                    }
+                } catch (IOException e) {
+                    top = ""; // cannot tell: the tablet goes on with what it has
+                }
+            }
+            return "{\"top\":" + org.json.JSONObject.quote(top) + ",\"n\":" + org.json.JSONObject.quote(top.isEmpty() ? "" : appLabel(c, top)) + "}";
+        }
     }
 
     /** The app's name as the phone's launcher shows it ("" when not known). */
