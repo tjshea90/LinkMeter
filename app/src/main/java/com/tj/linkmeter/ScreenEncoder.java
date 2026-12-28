@@ -237,17 +237,19 @@ final class ScreenEncoder {
                     vd.setSurface(null); // before the encoder goes: nothing may draw into a surface that is gone
                     if (awake != null) {
                         awake.stop();
-                        awake.sleep(); // else the phone counts as in use for one more screen timeout
-                        awake = null;
                     }
                     synchronized (HOLD_LOCK) {
                         liveCodec = null;
                     }
+                    out.writeInt(HELD); // at once: the phone app waits for it, and what follows can take a moment on a busy phone
+                    out.flush();
                     let(codec, surface);
                     codec = null;
                     surface = null;
-                    out.writeInt(HELD);
-                    out.flush();
+                    if (awake != null) {
+                        awake.sleep(); // else the phone counts as in use for one more screen timeout
+                        awake = null;
+                    }
                     String[] back = awaitResume(holdS);
                     if (back == null) {
                         break; // the time is over: the display goes, and the app's screens with it

@@ -718,6 +718,18 @@ location off.
   app shown (the Launcher's `SENT_CAP_MS` of 25 s only matters if tidy + Wi-Fi + saver take longer than that: then the tablet's Wi-Fi goes off a little early and
   Bluetooth carries the rest), whether the phone's own home app answers `Menus.goHome`.
 
+## Run app: an app that waits, which app is in front, quiet touch retries (2026-12-28, round 74)
+
+The story, the causes and the limits: `docs/RUN_APP_PAUSE_R74.md`. The parts:
+- `GET /screen/video?...&keep=<seconds>` (tablet, only when it wants the app kept; phone caps it, `HoldRules.seconds`, at most 30 min). X-Caps of the answer: `hold` = this phone keeps the
+  app when the picture ends, `kept` = this is the app that waited. `HeldApp` (phone) keeps at most one; `HoldRules` (`HoldRulesTest`) has the times and what may be shown again.
+- Helper lines on `ScreenEncoder`'s input ("new" only): `h <seconds>`, `r <kbps> <fps> avc|hevc 0|1`; packet lengths `HELD` -3, `RESUMED_AVC` -4, `RESUMED_HEVC` -5. `DisplayAwake.sleep()` puts the waiting
+  app's display to sleep (only one with a sleep of its own), else Android would count the phone as in use for one more screen timeout.
+- `POST /screen/appclose?app=X&end=1`: the window was closed, nothing may wait. `StreamGuard.releaseAll` ends a waiting app too; `Status.holds` and the Probe say when one waits.
+- `GET /screen/top` -> `{"top":package,"n":name}` ("" when it cannot be told): the app in front on the shown display (`DisplayTop.owner`). The touch line's X-Caps has `top` when the phone knows it.
+  Asked only when the drawer, Last app or Recents is used.
+- `TouchLineRules` (`TouchLineRulesTest`): when a lost or refused touch line is tried again and when it is said. Run app and the Screen tab.
+
 ## Run app: an idle app stays visible, Close app switches the phone off (2026-12-22, round 61, NOT RUN ON A DEVICE)
 
 - `DisplayAwake` / `DisplayAwakeRules` (`DisplayAwakeRulesTest`), in the video helper, only for a display of its own (`stream new`): a dim screen lock for exactly that display, a look every 4 s on a still
