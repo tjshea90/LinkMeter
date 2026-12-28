@@ -44,9 +44,51 @@ final class DisplayTop {
      */
     static final int HANDED_OFF = 4;
 
+    /** As {@link #READ}, with the first screen of every task too: whose task it is ({@link #owner}). */
+    static final String READ_OWNER = "dumpsys activity activities 2>/dev/null | grep -E 'Display #[0-9]+|ResumedActivity|Hist +#0:' | cut -c1-300 | head -200";
+
     private static final Pattern DISPLAY = Pattern.compile("Display #(\\d+)");
     /** "ActivityRecord{1a2b u0 com.example.app/.Main t12}": the package before the slash. */
     private static final Pattern RECORD = Pattern.compile("ActivityRecord\\{[^ }]+ u\\d+ ([A-Za-z0-9_.]+)/");
+
+    /** The same with its task's number: "... t12}". */
+    private static final Pattern TASK = Pattern.compile("ActivityRecord\\{[^ }]+ u\\d+ ([A-Za-z0-9_.]+)/[^ }]* t(\\d+)");
+
+    /**
+     * Round 74: the app a person would say is open on that display, as Android's own list of recent apps names it: the app whose task is in
+     * front, also when another app's screen (a sign-in page in the browser) stands on top of it. "" when nothing is, or it cannot be told.
+     */
+    static String owner(String out, int displayId) {
+        if (out == null) {
+            return "";
+        }
+        int display = -1;
+        String top = "";
+        String task = "";
+        Map<String, String> first = new HashMap<>();
+        for (String line : out.split("\n")) {
+            Matcher d = DISPLAY.matcher(line);
+            boolean resumedLine = line.contains("ResumedActivity");
+            if (d.find() && !resumedLine) {
+                display = Integer.parseInt(d.group(1).length() > 9 ? "-1" : d.group(1));
+                continue;
+            }
+            Matcher r = TASK.matcher(line);
+            if (display != displayId || !r.find()) {
+                continue;
+            }
+            if (!resumedLine) {
+                if (!first.containsKey(r.group(2))) {
+                    first.put(r.group(2), r.group(1));
+                }
+            } else if (top.isEmpty() && !WHOLE_PHONE.matcher(line).find()) {
+                top = r.group(1);
+                task = r.group(2);
+            }
+        }
+        String o = first.get(task);
+        return o == null ? top : o;
+    }
 
     /** The packages resumed on each display, read from {@link #READ}'s output. */
     static Map<Integer, Set<String>> resumed(String out) {

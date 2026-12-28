@@ -82,6 +82,9 @@ final class VideoStream {
         /** The decoder and the stream's own description, once per start. */
         default void onDiag(String text) {}
 
+        /** Round 74: what the phone's answer says it can do (X-Caps), before the first picture. */
+        default void onCaps(String caps) {}
+
         /** Which engine the phone made the video with ("built-in", "screenrecord", or screenrecord and why the built-in one failed). */
         default void onEngine(String text) {}
 
@@ -363,6 +366,7 @@ final class VideoStream {
                 String[] ps = s.size.split("x");
                 final int vw = num(vs[0]);
                 final int vh = num(vs[1]);
+                ev.onCaps(s.caps);
                 ev.onEngine(s.engine);
                 ev.onInfo(num(ps[0]), num(ps[1]), vw, vh);
                 // round 43 (Mica D1/C4): a phone of this round sends a sign of life while the picture is still (each second until round 44, every 2 s since) (VideoBeat):

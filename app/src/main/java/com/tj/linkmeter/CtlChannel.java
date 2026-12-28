@@ -101,9 +101,9 @@ final class CtlChannel {
                     }
                 }
             } catch (IOException | RuntimeException ignored) {
-                // closed: the owner makes a new channel at the next touch
+                // closed: the owner makes a new channel
             }
-            close(); // audit 2026-12-13 (11): the phone ended the line: this channel is dead now (isDead()), not only after a failed write
+            lost(); // audit 2026-12-13 (11): the phone ended the line: this channel is dead now (isDead()), not only after a failed write
         }, "linkmeter-ctl-lines");
         t.setDaemon(true);
         t.start();
@@ -114,7 +114,7 @@ final class CtlChannel {
             out.write((line + "\n").getBytes(StandardCharsets.US_ASCII));
             out.flush();
         } catch (IOException e) {
-            close(); // dead: its thread and its socket go now (it used to wait for its owner to notice, which some never did)
+            lost(); // dead: its thread and its socket go now (it used to wait for its owner to notice, which some never did)
         }
     }
 
@@ -168,7 +168,44 @@ final class CtlChannel {
         }
     }
 
+    /** Run once, on any thread, when the line ends by itself (never after the owner's own {@link #close}). Null: nobody wants to know. */
+    private Runnable onLost;
+    private boolean closed;
+
+    /** Round 74: r is run when the phone or the Wi-Fi ends this line, so its owner can bring it back before the next touch needs it. */
+    void whenLost(Runnable r) {
+        boolean already;
+        synchronized (this) {
+            already = closed;
+            onLost = already ? null : r;
+        }
+        if (already) {
+            r.run(); // it ended in the moment between
+        }
+    }
+
+    private void lost() {
+        Runnable r;
+        synchronized (this) {
+            r = onLost;
+            onLost = null;
+            closed = true;
+        }
+        end();
+        if (r != null) {
+            r.run();
+        }
+    }
+
     void close() {
+        synchronized (this) {
+            onLost = null;
+            closed = true;
+        }
+        end();
+    }
+
+    private void end() {
         dead = true;
         ex.shutdownNow();
         st.close();

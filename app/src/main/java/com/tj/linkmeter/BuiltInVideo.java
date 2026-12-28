@@ -146,6 +146,7 @@ final class BuiltInVideo {
                 return null;
             }
             BuiltInVideo b = new BuiltInVideo(p, din, id, null);
+            b.dpi = dpi;
             try {
                 if (f.length >= 4) {
                     b.width = Integer.parseInt(f[2]);
@@ -186,7 +187,11 @@ final class BuiltInVideo {
      */
     boolean awaitFirst(long ms, StringBuilder why, java.util.concurrent.atomic.AtomicBoolean gone) {
         final byte[][] pic = new byte[1][];
-        Thread t = new Thread(() -> pic[0] = readPacket(in), "linkmeter-stream-first");
+        Thread t = new Thread(() -> {
+            synchronized (in) { // round 74: whoever reads the pipe holds it, so a wait that was given up never reads beside the next reader
+                pic[0] = readPacket(in);
+            }
+        }, "linkmeter-stream-first");
         t.setDaemon(true);
         t.start();
         long until = android.os.SystemClock.elapsedRealtime() + ms;
@@ -244,12 +249,97 @@ final class BuiltInVideo {
         return sb.length() > 0 ? sb.toString() : null;
     }
 
+    // ---- round 74: an app that waits without a picture (HeldApp)
+
+    /** The app's display was made with this density (for {@link HoldRules#fits}). */
+    int dpi;
+
+    /**
+     * No picture for now: the helper lets the encoder go and keeps the app's display that many seconds. True when it said so. The video's
+     * own reader has ended or ends with the packet it is reading ({@link #in} is its lock), so what is still in the pipe is read here.
+     */
+    boolean hold(int seconds, long ms) {
+        heldNote = 0;
+        send("h " + seconds);
+        return awaitNote(ms) == ScreenEncoder.HELD;
+    }
+
+    /**
+     * The picture again, with a new encoder at the display's own size. Returns {@link ScreenEncoder#RESUMED_AVC} or RESUMED_HEVC, 0 when the
+     * helper could not (it has ended then, or must be closed). The first picture is still to come ({@link #awaitFirst}).
+     */
+    int resume(int kbps, int fps, boolean hevc, boolean vbr, long ms) {
+        first = null;
+        heldNote = 0;
+        send("r " + kbps + " " + fps + " " + (hevc ? "hevc" : "avc") + " " + (vbr ? 1 : 0));
+        int n = awaitNote(ms);
+        return n == ScreenEncoder.RESUMED_AVC || n == ScreenEncoder.RESUMED_HEVC ? n : 0;
+    }
+
+    /** The last note about waiting that was read, whoever read it (the video's reader, or {@link #awaitNote}); 0: none since the last ask. */
+    private volatile int heldNote;
+
+    void heldNote(int note) {
+        heldNote = note;
+    }
+
+    /** Reads on until one of the notes about waiting comes (pictures before it are dropped). 0: the helper ended, or it took too long. */
+    private int awaitNote(long ms) {
+        final int[] got = new int[1];
+        Thread t = new Thread(() -> {
+            synchronized (in) {
+                try {
+                    byte[] skip = new byte[16 * 1024];
+                    while (heldNote == 0) {
+                        int len = in.readInt();
+                        if (len == ScreenEncoder.HELD || len == ScreenEncoder.RESUMED_AVC || len == ScreenEncoder.RESUMED_HEVC) {
+                            heldNote = len;
+                        } else if (len > 4 << 20 || (len < 0 && len != ScreenEncoder.WOKEN)) {
+                            return;
+                        }
+                        while (len > 0) {
+                            int n = in.read(skip, 0, Math.min(skip.length, len));
+                            if (n < 0) {
+                                return;
+                            }
+                            len -= n;
+                        }
+                    }
+                    got[0] = heldNote;
+                } catch (IOException | RuntimeException ignored) {
+                    // the helper ended
+                }
+            }
+        }, "linkmeter-stream-note");
+        t.setDaemon(true);
+        t.start();
+        try {
+            t.join(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return t.isAlive() ? 0 : got[0];
+    }
+
+    /** The helper still runs. */
+    boolean alive() {
+        try {
+            return Priv.alive(proc);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     /** One picture: its 4-byte length, then the bytes (the length is kept in front, so the whole thing can be sent as it is). */
-    private static byte[] readPacket(DataInputStream in) {
+    private byte[] readPacket(DataInputStream in) {
         try {
             int len = in.readInt();
             while (len == 0 || len == ScreenEncoder.WOKEN) {
                 len = in.readInt(); // round 44: the helper's sign of life (ScreenEncoder.ALIVE_MS) is not a picture, nor is its note
+            }
+            if (len == ScreenEncoder.HELD) {
+                heldNote = len; // the app is to wait although it was only just being shown again
+                return null;
             }
             if (len < 0 || len > (4 << 20)) {
                 return null;

@@ -99,6 +99,18 @@ final class DisplayAwake {
         return false;
     }
 
+    /** Round 74: an app that was kept waiting (HeldApp) is shown again: its display is woken now, not at the first look 4 s later. */
+    void wake() {
+        try {
+            if (!Boolean.TRUE.equals(interactive(displayId))) {
+                call("wakeUpWithDisplayId", new Class<?>[] {long.class, int.class, String.class, String.class, int.class},
+                        SystemClock.uptimeMillis(), 2, "LinkMeter:app-display", "com.android.shell", displayId);
+            }
+        } catch (Throwable ignored) {
+            // this Android has no such call: its display has no sleep of its own, or the looks (tick) find it asleep
+        }
+    }
+
     /** Whether that display is awake; null when this Android cannot say. */
     private Boolean interactive(int display) {
         try {

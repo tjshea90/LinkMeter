@@ -36,7 +36,9 @@ import java.nio.ByteBuffer;
  * 0 = the lock was refused, -1 = no display of its own>", then packets [int32 big-endian length][bytes of
  * Annex-B H.264], the same as the phone sends the tablet (a length of 0 is a sign of life, {@link #WOKEN} a note; neither has bytes). Or one
  * line "ERR <why>" and the process ends.
- * Standard input: lines "k" (a keyframe now), "b <bits per second>" (a new bitrate), and the end of the input ends the stream.
+ * Standard input: lines "k" (a keyframe now), "b <bits per second>" (a new bitrate), and the end of the input ends the stream. Round 74, mode
+ * "new" only: "h <seconds>" (no picture for now, keep the app's display that long: {@link #HELD}) and "r <kbps> <fps> avc|hevc 0|1" (the
+ * picture again, at the display's own size: {@link #RESUMED_AVC}).
  * This runs in a process where the hidden-API checks do not apply, so reflection works; every hidden call is tried in more than
  * one way and the last failure is reported. NOT TRIED ON A PHONE when written (the sandbox has none): the caller falls back to
  * screenrecord when this does not give a first picture.
@@ -46,6 +48,11 @@ final class ScreenEncoder {
     static final long ALIVE_MS = 2000;
     /** Round 61: a packet length that says "the app's display was asleep and has been woken" (DisplayAwake); no bytes follow it. */
     static final int WOKEN = -2;
+    /** Round 74 (HeldApp): notes about an app that is kept waiting; no bytes follow them. The picture is off, the app's display stays. */
+    static final int HELD = -3;
+    /** The kept app is shown again, with a new encoder: H.264, or H.265. */
+    static final int RESUMED_AVC = -4;
+    static final int RESUMED_HEVC = -5;
     private ScreenEncoder() {}
 
     // DisplayManager.VIRTUAL_DISPLAY_FLAG_*
@@ -61,8 +68,16 @@ final class ScreenEncoder {
     private static final int F_OWN_FOCUS = 1 << 14;
     private static final int F_DEVICE_DISPLAY_GROUP = 1 << 15;
 
-    private static volatile MediaCodec enc;
     private static final Object OUT_LOCK = new Object();
+
+    /** Guards the four below; the picture loop waits on it while the app is kept waiting. */
+    private static final Object HOLD_LOCK = new Object();
+    /** Seconds the app is to be kept waiting without a picture (0: not asked). */
+    private static int holdAsked;
+    /** The words of a "show it again" line (null: none came). */
+    private static String[] resumeAsked;
+    /** The encoder that runs now (null while the app is kept waiting): what the bitrate and keyframe lines are for. */
+    private static MediaCodec liveCodec;
 
     /** Never returns: the process ends when the stream does. */
     static void run(String[] a) {
@@ -109,32 +124,11 @@ final class ScreenEncoder {
         // (three quarters, multiples of 16, the same shape) instead of giving up; the size that worked is in the first line.
         int tried = -1; // which format attempt the encoder took (0 = all the keys; see format)
         for (int shrink = 0; shrink < 3 && codec == null; shrink++) {
-            int level = -1; // the encoder's own highest level for the High profile, looked up once it exists (see FORMAT_TRIES)
-            for (int attempt = 0; attempt < FORMAT_TRIES && codec == null; attempt++) {
-                if ((attempt == 1 && level <= 0) || (attempt == 2 && !mime.equals("video/avc"))) {
-                    continue; // the same format as a try before it (no level known; H.265 is sent no profile at all)
-                }
-                MediaCodec c = null;
-                try {
-                    c = MediaCodec.createEncoderByType(mime);
-                    if (attempt == 0 && mime.equals("video/avc")) {
-                        level = highLevel(c, mime);
-                    }
-                    c.configure(format(mime, w, h, kbps, fps, attempt, level, vbr), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-                    surface = c.createInputSurface();
-                    c.start();
-                    codec = c;
-                    tried = attempt;
-                } catch (Throwable t) {
-                    how.append("encoder ").append(w).append("x").append(h).append(" try ").append(attempt).append(": ").append(brief(t)).append("; ");
-                    if (c != null) {
-                        try {
-                            c.release();
-                        } catch (RuntimeException ignored) {
-                            // already gone
-                        }
-                    }
-                }
+            Opened o = openEncoder(mime, w, h, kbps, fps, vbr, how);
+            if (o != null) {
+                codec = o.codec;
+                surface = o.surface;
+                tried = o.attempt;
             }
             if (codec == null && shrink < 2) {
                 int nw = Math.max(64, Math.round(w * 0.75f / 16f) * 16);
@@ -149,7 +143,6 @@ final class ScreenEncoder {
         if (codec == null) {
             return "no " + (hevc ? "H.265" : "H.264") + " encoder would start (" + how + ")";
         }
-        enc = codec;
 
         VirtualDisplay vd = null;
         lastDisplayTry = -1;
@@ -165,7 +158,7 @@ final class ScreenEncoder {
         }
         final int displayId = vd.getDisplay().getDisplayId();
         // Round 61: a display of its own falls asleep by itself, apart from the phone's screen (an app left idle in Run app went black)
-        final DisplayAwake awake = mirror ? null : DisplayAwake.start(ctx, displayId);
+        DisplayAwake awake = mirror ? null : DisplayAwake.start(ctx, displayId);
 
         final DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 64 * 1024));
         synchronized (OUT_LOCK) {
@@ -181,7 +174,9 @@ final class ScreenEncoder {
         }
 
         // commands from the phone app; the end of the input ends the stream
-        final MediaCodec fc = codec;
+        synchronized (HOLD_LOCK) {
+            liveCodec = codec;
+        }
         Thread cmd = new Thread(() -> {
             try {
                 BufferedReader r = new BufferedReader(new InputStreamReader(System.in));
@@ -192,11 +187,24 @@ final class ScreenEncoder {
                         if (line.equals("k")) {
                             Bundle b = new Bundle();
                             b.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
-                            fc.setParameters(b);
+                            tell(b);
                         } else if (line.startsWith("b ")) {
                             Bundle b = new Bundle();
                             b.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, Math.max(100000, Integer.parseInt(line.substring(2).trim())));
-                            fc.setParameters(b);
+                            tell(b);
+                        } else if (line.startsWith("h ") && !mirror) {
+                            synchronized (HOLD_LOCK) {
+                                holdAsked = Math.max(1, Math.min(HoldRules.MAX_S, Integer.parseInt(line.substring(2).trim())));
+                                resumeAsked = null;
+                                if (liveCodec != null) {
+                                    liveCodec.signalEndOfInputStream(); // the picture loop comes round now, not at its next sign of life
+                                }
+                            }
+                        } else if (line.startsWith("r ") && !mirror) {
+                            synchronized (HOLD_LOCK) {
+                                resumeAsked = line.split(" ");
+                                HOLD_LOCK.notifyAll();
+                            }
                         }
                     } catch (RuntimeException ignored) {
                         // a refused change is not worth ending the stream for
@@ -215,8 +223,65 @@ final class ScreenEncoder {
         byte[] config = new byte[0];
         byte[] tmp = new byte[256 * 1024];
         long lastOut = 0; // round 44: when the last packet went out (0: no picture yet)
+        boolean h265 = hevc;
         try {
             while (true) {
+                int holdS;
+                synchronized (HOLD_LOCK) {
+                    holdS = holdAsked;
+                }
+                if (holdS > 0) {
+                    // Round 74: nobody watches the app now, but it is to stay exactly as it is (HeldApp). The picture, the encoder and the lock
+                    // that keeps the app's display awake go; the display stays, without a surface, so Android switches it off and stops
+                    // the app on it, as when a phone's screen goes off. After holdS seconds with no "show it again" this ends as always.
+                    vd.setSurface(null); // before the encoder goes: nothing may draw into a surface that is gone
+                    if (awake != null) {
+                        awake.stop();
+                        awake = null;
+                    }
+                    synchronized (HOLD_LOCK) {
+                        liveCodec = null;
+                    }
+                    let(codec, surface);
+                    codec = null;
+                    surface = null;
+                    out.writeInt(HELD);
+                    out.flush();
+                    String[] back = awaitResume(holdS);
+                    if (back == null) {
+                        break; // the time is over: the display goes, and the app's screens with it
+                    }
+                    int kb = Math.max(100, Math.min(50000, Integer.parseInt(back[1])));
+                    int fp = Math.max(0, Math.min(240, Integer.parseInt(back[2])));
+                    boolean vb = back[4].equals("1");
+                    Opened o = null;
+                    h265 = back[3].equals("hevc");
+                    if (h265) {
+                        o = openEncoder("video/hevc", w, h, kb, fp, vb, how);
+                    }
+                    if (o == null) {
+                        h265 = false;
+                        o = openEncoder("video/avc", w, h, kb, fp, vb, how);
+                    }
+                    if (o == null) {
+                        System.err.println("no encoder for the kept app: " + how);
+                        break;
+                    }
+                    codec = o.codec;
+                    surface = o.surface;
+                    config = new byte[0];
+                    lastOut = 0;
+                    synchronized (HOLD_LOCK) {
+                        liveCodec = codec;
+                    }
+                    vd.setSurface(surface);
+                    awake = DisplayAwake.start(ctx, displayId);
+                    if (awake != null) {
+                        awake.wake(); // its own sleep ran on while nothing held it awake
+                    }
+                    out.writeInt(h265 ? RESUMED_HEVC : RESUMED_AVC);
+                    out.flush();
+                }
                 // Battery audit 2026-12-21 (LM-P1): a picture wakes this at once, whatever the timeout; the timeout only has to bring the loop
                 // round for the next sign of life, so it is the time left to it (was a flat 0.2 s: five wake-ups a second on a still screen)
                 long waitUs = 200_000;
@@ -253,7 +318,7 @@ final class ScreenEncoder {
                             config = java.util.Arrays.copyOf(tmp, info.size);
                         } else {
                             boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
-                            boolean headed = hevc ? HevcNals.startsWithParameterSet(tmp, info.size) : startsWithParameterSet(tmp, info.size);
+                            boolean headed = h265 ? HevcNals.startsWithParameterSet(tmp, info.size) : startsWithParameterSet(tmp, info.size);
                             int pre = key && config.length > 0 && !headed ? config.length : 0;
                             out.writeInt(pre + info.size);
                             if (pre > 0) {
@@ -268,6 +333,11 @@ final class ScreenEncoder {
                     codec.releaseOutputBuffer(i, false);
                 }
                 if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                    synchronized (HOLD_LOCK) {
+                        if (holdAsked > 0) {
+                            continue; // the end was asked for by "h": the app is kept waiting (the top of this loop)
+                        }
+                    }
                     break;
                 }
             }
@@ -282,11 +352,93 @@ final class ScreenEncoder {
             } catch (RuntimeException ignored) {
                 // already gone
             }
+            let(codec, null);
+        }
+        return null;
+    }
+
+    /** A line of the phone app for the encoder that runs now; dropped while the app is kept waiting. */
+    private static void tell(Bundle b) {
+        synchronized (HOLD_LOCK) {
+            if (liveCodec != null) {
+                liveCodec.setParameters(b);
+            }
+        }
+    }
+
+    /** Waits until the phone app wants the picture again; null when nobody did within that many seconds. Nothing runs meanwhile. */
+    private static String[] awaitResume(int seconds) throws InterruptedException {
+        long until = android.os.SystemClock.elapsedRealtime() + seconds * 1000L;
+        synchronized (HOLD_LOCK) {
+            holdAsked = 0;
+            while (resumeAsked == null) {
+                long left = until - android.os.SystemClock.elapsedRealtime();
+                if (left <= 0) {
+                    return null;
+                }
+                HOLD_LOCK.wait(left);
+            }
+            String[] r = resumeAsked;
+            resumeAsked = null;
+            return r;
+        }
+    }
+
+    /** Lets an encoder and its surface go (either may be null). */
+    private static void let(MediaCodec codec, Surface surface) {
+        if (codec != null) {
             try {
                 codec.stop();
+            } catch (RuntimeException ignored) {
+                // it had ended
+            }
+            try {
                 codec.release();
             } catch (RuntimeException ignored) {
                 // already gone
+            }
+        }
+        if (surface != null) {
+            surface.release();
+        }
+    }
+
+    /** An encoder that runs, the surface it takes its pictures from, and which format attempt it accepted. */
+    private static final class Opened {
+        MediaCodec codec;
+        Surface surface;
+        int attempt;
+    }
+
+    /** Starts an encoder for exactly this picture size, with fewer and fewer keys until it accepts one (FORMAT_TRIES); null when it takes none. */
+    private static Opened openEncoder(String mime, int w, int h, int kbps, int fps, boolean vbr, StringBuilder how) {
+        int level = -1; // the encoder's own highest level for the High profile, looked up once it exists (see FORMAT_TRIES)
+        for (int attempt = 0; attempt < FORMAT_TRIES; attempt++) {
+            if ((attempt == 1 && level <= 0) || (attempt == 2 && !mime.equals("video/avc"))) {
+                continue; // the same format as a try before it (no level known; H.265 is sent no profile at all)
+            }
+            MediaCodec c = null;
+            try {
+                c = MediaCodec.createEncoderByType(mime);
+                if (attempt == 0 && mime.equals("video/avc")) {
+                    level = highLevel(c, mime);
+                }
+                c.configure(format(mime, w, h, kbps, fps, attempt, level, vbr), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                Opened o = new Opened();
+                o.surface = c.createInputSurface();
+                c.start();
+                o.codec = c;
+                o.attempt = attempt;
+                return o;
+            } catch (Throwable t) {
+                how.append("encoder ").append(w).append("x").append(h).append(" try ").append(attempt).append(": ").append(brief(t)).append("; ");
+                if (c != null) {
+                    try {
+                        c.release();
+                    } catch (RuntimeException ignored) {
+                        // already gone
+                    }
+                }
             }
         }
         return null;

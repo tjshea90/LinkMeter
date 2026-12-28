@@ -135,6 +135,7 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         FloatingPhone.lookAtAccess(this); // Accessibility is off by default: a service that is not on leaves nothing to switch off (A11yOffRules)
         render();
+        AppStream.restore(this, b); // round 74: Android had ended the app behind another one, with a Run app window open: it comes back
         fastFromTile(getIntent());
         SpeedUp.later(this, SpeedUp.WAIT_MS); // round 67: the first install (no update message then); does nothing once this install is compiled
     }
@@ -143,6 +144,12 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         fastFromTile(i);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        AppStream.save(this, out);
     }
 
     private void fastFromTile(Intent i) {

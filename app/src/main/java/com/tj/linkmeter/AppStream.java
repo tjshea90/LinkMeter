@@ -146,6 +146,16 @@ final class AppStream {
     private boolean started;
     private boolean gotFrame;
     private boolean paused;
+    /**
+     * Round 74, the pause (HoldRules; the phone's half is HeldApp). phoneHolds: this phone keeps the app as it is when the picture stops.
+     * stoppedAt: when the picture last stopped (elapsedRealtime, 0: it never ran): the phone counts its minutes from there. leftSince: the
+     * window was out of sight since it paused. expectKept: the picture asked for now is of an app that waits. UI thread only.
+     */
+    private boolean phoneHolds;
+    private long stoppedAt;
+    private boolean leftSince;
+    private boolean expectKept;
+    private BarButton pauseBtn;
     private int failures;
     /** Round 43: the waits between reconnects (VideoRetry), one per app shown. */
     private final VideoRetry retry = new VideoRetry();
@@ -155,10 +165,14 @@ final class AppStream {
     private boolean gaveUp;
     private int gen;
     private VideoStream video;
-    /** The touch line (UI thread only, like ctlTrying and ctlFailedAt): set only on the UI thread, so a replaced one is always closed. */
+    /** The touch line (UI thread only, like ctlTrying): set only on the UI thread, so a replaced one is always closed. */
     private CtlChannel ctl;
     private boolean ctlTrying;
-    private long ctlFailedAt;
+    /** Round 74: when the touch line is tried again, and when its being down is worth a word (UI thread only). */
+    private final TouchLineRules touchLine = new TouchLineRules();
+    /** Since when a touch has been waiting for the line (0: none is), and whether that was said. */
+    private long touchWaits;
+    private boolean touchWaitSaid;
     private String engine = "";
 
     /** The Screen tab stops its own video while an app is shown (two streams would only cost both batteries) and starts it again after. */
@@ -233,6 +247,11 @@ final class AppStream {
 
     /** Round 58 (audit T5): the same, with the caller's own hooks (the Texts tab rests its questions while the app covers it). */
     static void open(final MainActivity act, final String pkg, final String label, Runnable onOpen, OnClose onClose) {
+        open(act, new AppStream(act, pkg, label), false, onOpen, onClose);
+    }
+
+    /** wokeBefore: this tablet woke the phone for the window that this one comes back from. */
+    private static void open(final MainActivity act, final AppStream window, final boolean wokeBefore, Runnable onOpen, OnClose onClose) {
         payOwed(); // a list that was still loading is dropped below: the tab that waits for it is told while its hooks are still here
         hooksOfPick = false;
         onOpenHook = onOpen;
@@ -244,7 +263,7 @@ final class AppStream {
             if (gen != PICK_GEN.get()) {
                 return; // the app ended (or another was opened) before the phone answered: nothing is woken, nothing is owed
             }
-            wokeIt = goingOff || (okState && jsonState != null && !jsonState.optBoolean("on", true));
+            wokeIt = wokeBefore || goingOff || (okState && jsonState != null && !jsonState.optBoolean("on", true));
             PinSync.ensure(act, () -> act.ui.post(() -> {
                 if (gen != PICK_GEN.get()) {
                     return;
@@ -254,7 +273,45 @@ final class AppStream {
                 });
             }));
         });
-        new AppStream(act, pkg, label).show();
+        window.show();
+    }
+
+    private static final String KEPT = "runapp.";
+
+    /**
+     * Round 74: MainActivity writes down what it needs to come back as it was. On the 2 GB tablet Android often ends LinkMeter while another
+     * app is in front (the mail app with the code); the phone still has the Run app's app waiting, but this window was gone with the tablet's
+     * LinkMeter. Nothing is written when no window is open or its app is not on the phone any more.
+     */
+    static void save(MainActivity act, android.os.Bundle out) {
+        AppStream s = OPEN_NOW;
+        if (s == null || s.act != act || !s.open || s.closeOnPhone || !(s.phoneHolds || s.real)) {
+            return;
+        }
+        long now = android.os.SystemClock.elapsedRealtime();
+        out.putString(KEPT + "pkg", s.pkg);
+        out.putString(KEPT + "label", s.label);
+        out.putLong(KEPT + "at", s.video != null || s.stoppedAt == 0 ? now : s.stoppedAt);
+        out.putBoolean(KEPT + "holds", s.phoneHolds);
+        out.putBoolean(KEPT + "woke", wokeIt);
+    }
+
+    /** The other half: a new main screen in the old one's place opens the window again, while the phone still has the app as it was. */
+    static void restore(final MainActivity act, android.os.Bundle in) {
+        if (in == null || in.getString(KEPT + "pkg", "").isEmpty() || !Cfg.TABLET.equals(Cfg.mode(act))) {
+            return;
+        }
+        final long at = in.getLong(KEPT + "at");
+        final boolean woke = in.getBoolean(KEPT + "woke");
+        final AppStream s = new AppStream(act, in.getString(KEPT + "pkg", ""), in.getString(KEPT + "label", ""));
+        s.phoneHolds = in.getBoolean(KEPT + "holds");
+        s.stoppedAt = at;
+        act.ui.post(() -> {
+            if (!act.isFinishing() && !act.isDestroyed() && OPEN_NOW == null
+                    && !HoldRules.expired(at, android.os.SystemClock.elapsedRealtime())) {
+                open(act, s, woke, null, null);
+            }
+        });
     }
 
     /**
@@ -451,6 +508,9 @@ final class AppStream {
             dlg.dismiss();
         }));
         bar.addView(new BarButton(c, Icons.Kind.BACK, "Back", v -> {
+            if (goOnFirst()) {
+                return;
+            }
             send("k 4");
             pokePanel();
         }));
@@ -458,6 +518,9 @@ final class AppStream {
         // lately; for an app on the phone's own screen they are the phone's own Home and Recents keys, as in the Screen tab.
         // round 42 (A10 of the v0.2.279 Mica audit): on the phone's own screen these are the phone's own keys, and say so
         bar.addView(new BarButton(c, Icons.Kind.HOME, real ? "Phone home" : "Home", v -> {
+            if (goOnFirst()) {
+                return;
+            }
             if (real) {
                 send("k 3");
                 pokePanel();
@@ -467,6 +530,9 @@ final class AppStream {
             }
         }));
         bar.addView(new BarButton(c, Icons.Kind.RECENTS, real ? "Phone recents" : "Recents", v -> {
+            if (goOnFirst()) {
+                return;
+            }
             if (real) {
                 send("k 187");
                 pokePanel();
@@ -477,9 +543,22 @@ final class AppStream {
         }));
         if (!real) {
             // round 42 (G3 of the v0.2.279 Gemini review, Mica A9/B5): back to the app shown before, in one tap (as a phone's "flip")
-            bar.addView(new BarButton(c, Icons.Kind.FLIP, "Last app", v -> lastApp()));
+            bar.addView(new BarButton(c, Icons.Kind.FLIP, "Last app", v -> {
+                if (!goOnFirst()) {
+                    lastApp();
+                }
+            }));
         }
+        // round 74 (Tj: "a way I can temporarily pause apps on screen exactly as they are"): leaving Run app pauses by itself; this does it by hand
+        pauseBtn = new BarButton(c, Icons.Kind.PAUSE, "Pause", v -> {
+            hidePanel();
+            pauseByHand();
+        });
+        bar.addView(pauseBtn);
         bar.addView(new BarButton(c, Icons.Kind.KEYBOARD, "Type", v -> {
+            if (goOnFirst()) {
+                return;
+            }
             hidePanel();
             toggleTyping();
         }));
@@ -583,6 +662,17 @@ final class AppStream {
             @Override
             public void dismissed() {
                 drawerClosed(); // back to the app as it was
+            }
+
+            @Override
+            public void current(DrawerModel.App a) {
+                if (topSeen) {
+                    drawerClosed();
+                } else {
+                    // round 74: the phone has not said that this app is really the one in front (an older phone never does): it is brought
+                    // there. It used to only close the drawer, so with another app in front there was no way back to this one.
+                    switchTo(a.pkg, a.label);
+                }
             }
         });
         if (drawer != null) {
@@ -833,11 +923,14 @@ final class AppStream {
                     + "&fps=" + Math.max(30, prefs.vidFps() == 0 ? 60 : prefs.vidFps()) + "&smart=" + (prefs.smartBitrate() ? 1 : 0)
                     + (prefs.appMatchDensity() ? "&dens=1" : "") + textQuery() + (locOn ? "&loc=1" : "") + prefs.codecQuery() + (prefs.appBlackScreen() ? "&dark=1" : "") + (prefs.appPanelOff() ? "&panel=1" : "") // what the phone's own screen does meanwhile
                     + prefs.motionQuery() // round 39: phone animations off while shown (MotionPlan); an older phone ignores it
+                    + "&keep=" + HoldRules.KEEP_S // round 74: the app waits that long on the phone when the picture stops; an older phone ignores it
                     + (prefs.appAutoKeyboard() ? "&kb=1" : ""); // round 38: the phone tells the tablet when the app wants a keyboard (RemoteKeyboard)
         }
         gotFrame = false;
         final int g = ++gen;
-        say(failures > 0 ? (retry.worked() ? "Reconnecting…" : "Trying again…") : "Starting " + label + (real ? " on the phone's own screen…" : " on the phone…"));
+        expectKept = phoneHolds && !real && stoppedAt > 0 && !HoldRules.expired(stoppedAt, android.os.SystemClock.elapsedRealtime());
+        say(failures > 0 ? (retry.worked() ? "Reconnecting…" : "Trying again…") : expectKept ? "Going back to " + label + "…"
+                : "Starting " + label + (real ? " on the phone's own screen…" : " on the phone…"));
         VideoWifi.use(act);
         final int[] refusal = new int[1]; // audit 2026-12-13 (3): this start's own refusal; one shared field let an old stream's late 4xx stop a newer start
         video = new VideoStream(host, Cfg.token(act), q, vid.getHolder().getSurface(), prefs.decoder(), prefs.lowDelay() != 2,
@@ -859,11 +952,24 @@ final class AppStream {
                         engine = text;
                     }
 
+                    /** The phone's words with this picture; written on the video thread before its first frame is posted. */
+                    private volatile String caps = "";
+
+                    @Override
+                    public void onCaps(String c) {
+                        caps = c == null ? "" : c;
+                    }
+
                     @Override
                     public void onFrame() {
                         act.ui.post(() -> {
                             if (g == gen) {
                                 gotFrame = true;
+                                phoneHolds = TypingMirror.hasCap(caps, HoldRules.CAP);
+                                if (expectKept && phoneHolds && !TypingMirror.hasCap(caps, HoldRules.CAP_KEPT)) {
+                                    Toast.makeText(act, label + " had closed on the phone, so it was opened again.", Toast.LENGTH_LONG).show();
+                                }
+                                expectKept = false;
                                 CtlChannel hc = ctl;
                                 if (hc != null && !hc.isDead()) {
                                     for (String l : held.drain(android.os.SystemClock.elapsedRealtime())) {
@@ -873,6 +979,10 @@ final class AppStream {
                                 failures = 0;
                                 retry.picture(android.os.SystemClock.elapsedRealtime());
                                 msg.setVisibility(View.GONE);
+                                if (touchLine.touchWait(android.os.SystemClock.elapsedRealtime()) == 0) {
+                                    connectCtl(); // a line that was lost with the hotspot comes back with the picture (nothing to do when it is up)
+                                }
+                                sayTouch();
                                 startSound(); // once; a restart of the picture leaves the sound alone
                                 if (!real && !darkReported && (prefs.appBlackScreen() || prefs.appPanelOff() || prefs.appTextPct() != 0 || locOn || prefs.appMatchDensity())) {
                                     darkReported = true; // once per app: say what the phone's black screen / panel off did
@@ -943,6 +1053,9 @@ final class AppStream {
             return;
         }
         video = null;
+        if (gotFrame) {
+            stoppedAt = android.os.SystemClock.elapsedRealtime(); // round 74: the phone keeps the app from about now
+        }
         // Round 43 (Mica D2, Gemini C1): an app that has shown pictures is reconnected with a growing wait (0.6 s up to 5 s), also when a
         // reconnect ended before its first picture, and it no longer stops at "Tap here" after three drops; one whose reconnects keep
         // showing nothing stops (VideoRetry). Round 44 (Mica F2b): a first start that met a busy phone or a weak hotspot is tried again too
@@ -1109,6 +1222,9 @@ final class AppStream {
         video = null;
         if (v != null) {
             v.stop();
+            if (gotFrame) {
+                stoppedAt = android.os.SystemClock.elapsedRealtime(); // round 74: from here on the phone keeps the app waiting
+            }
         }
     }
 
@@ -1130,32 +1246,46 @@ final class AppStream {
      * but the last was left open (each with its own thread, kept alive by its once-a-minute line, and a touch line on the phone).
      * Round 39 (M7): what is touched or typed meanwhile waits in held (HeldLines) and goes as soon as the line is up.
      */
-    /** Round 40 (Mica A4): the try after a failed one's pause, for what is held meanwhile. */
+    /** Round 40 (Mica A4), round 74: the next try by itself (TouchLineRules says when). */
     private final Runnable ctlRetry = this::connectCtl;
-    /** Failed tries of the touch line in a row (round 41): the first pause is short, the next ones the old 5 s. UI thread only. */
-    private int ctlFails;
-
-    /** The pause after a failed try (round 41, Gemini B3): 1 s after the first failure of an outage, then 5 s while it stays down. */
-    private long ctlPause() {
-        return ctlFails <= 1 ? 1000 : 5000;
-    }
 
     /** Round 40 (Mica A11): what the touch line said the last time it was up: null before it ever was, then whether the phone switches in place. */
     private Boolean launchCap;
 
-    private void connectCtl() {
-        if ((ctl != null && !ctl.isDead()) || ctlTrying || !open) {
-            return;
+    /** A touch or key wants the line: now, or as soon as a line that just failed may be tried again (never a pile of tries). */
+    private void touchWantsLine() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        long wait = touchLine.touchWait(now);
+        if (wait <= 0) {
+            connectCtl();
+        } else if (held.hasFresh(now)) {
+            act.ui.removeCallbacks(ctlRetry);
+            act.ui.postDelayed(ctlRetry, wait + 20); // what is held now gets its try, not only the next touch (round 40, Mica A4)
         }
-        long since = android.os.SystemClock.elapsedRealtime() - ctlFailedAt;
-        long pause = ctlPause();
-        if (since < pause) {
-            // it just failed: no new try (and no new message) for every tap. Round 40 (Mica A4): but what is held now gets its try when
-            // the pause is over, not only when the user touches again (by then it would be too old and dropped)
-            if (held.hasFresh(android.os.SystemClock.elapsedRealtime())) {
-                act.ui.removeCallbacks(ctlRetry);
-                act.ui.postDelayed(ctlRetry, pause - since + 50);
-            }
+    }
+
+    /** The line is down: the next try by itself, and one word about it when it stays down although the picture is there (TouchLineRules). */
+    private void touchDown(long wait, String why) {
+        touchWhy = why;
+        act.ui.removeCallbacks(ctlRetry);
+        if (wait >= 0 && open && !paused) {
+            act.ui.postDelayed(ctlRetry, wait);
+        }
+        sayTouch();
+    }
+
+    /** Why the last try failed. */
+    private String touchWhy = "";
+
+    private void sayTouch() {
+        if (open && !paused && touchLine.tell(android.os.SystemClock.elapsedRealtime(), gotFrame)) {
+            Toast.makeText(act, "Touch is not available: " + touchWhy, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void connectCtl() {
+        act.ui.removeCallbacks(ctlRetry);
+        if ((ctl != null && !ctl.isDead()) || ctlTrying || !open || paused) {
             return;
         }
         final String host = Net.phoneHost(act);
@@ -1184,20 +1314,13 @@ final class AppStream {
                 }
                 if (fc == null) {
                     // round 40 (Mica A4): what was held stays for the next try; HeldLines itself drops what is too old to send
-                    ctlFailedAt = android.os.SystemClock.elapsedRealtime();
-                    ctlFails++;
-                    if (ctlFails == 1) {
-                        Toast.makeText(act, "Touch is not available: " + fe, Toast.LENGTH_LONG).show(); // once per outage, not every 5 s
-                    }
-                    if (held.hasFresh(android.os.SystemClock.elapsedRealtime())) {
-                        // Round 41 (Gemini B3, Mica B3; pre-release R4: only while a held line can still be sent): the failure itself schedules the next try for what is held (it used to wait for the
-                        // next touch), and the first pause is 1 s, inside HeldLines' 2.5 s, so a tap from the blip can still land
-                        act.ui.removeCallbacks(ctlRetry);
-                        act.ui.postDelayed(ctlRetry, ctlPause() + 50);
-                    }
+                    // round 74: tried again quietly; the first failure used to be shown at once, although the next try worked
+                    touchDown(touchLine.failed(android.os.SystemClock.elapsedRealtime()), fe);
                     return;
                 }
-                ctlFails = 0;
+                touchLine.up(android.os.SystemClock.elapsedRealtime());
+                touchWaits = 0;
+                touchWaitSaid = false;
                 CtlChannel old = ctl;
                 ctl = fc;
                 launchCap = fc.can("launch"); // round 40 (Mica A11): a phone that switches apps in place, known from now on
@@ -1217,6 +1340,12 @@ final class AppStream {
                         }
                     }));
                 }
+                fc.whenLost(() -> act.ui.post(() -> {
+                    if (ctl == fc && open && !paused) {
+                        // round 74: brought back now, not at the next touch (which had to wait for it)
+                        touchDown(touchLine.ended(android.os.SystemClock.elapsedRealtime()), "the connection to the phone was lost");
+                    }
+                }));
                 if (clipCap) {
                     fc.send("c 1");
                     if (winFocus) {
@@ -1228,6 +1357,9 @@ final class AppStream {
     }
 
     private void send(String line) {
+        if (paused) {
+            return; // round 74: the app is not shown: nothing goes to it (a touch beside the "tap here" words)
+        }
         CtlChannel cc = ctl;
         if (cc != null && !cc.isDead() && !gotFrame && !real) {
             // Round 44 (Mica K5): before the first picture of a start (the first one, or a reconnect) the phone has no display for the app
@@ -1239,8 +1371,15 @@ final class AppStream {
         } else {
             // Round 39 (M7): held, not lost, while the connection comes back; sent in order once it is up (HeldLines keeps only fresh
             // lines and whole touches)
-            held.add(line, android.os.SystemClock.elapsedRealtime());
-            connectCtl();
+            long now = android.os.SystemClock.elapsedRealtime();
+            held.add(line, now);
+            touchWantsLine();
+            if (touchWaits == 0) {
+                touchWaits = now;
+            } else if (gotFrame && !touchWaitSaid && !touchLine.told() && now - touchWaits >= HeldLines.MAX_AGE_MS) {
+                touchWaitSaid = true; // round 74: touched for a while and nothing went: said as what it is
+                Toast.makeText(act, "Touch is still connecting…", Toast.LENGTH_SHORT).show();
+            }
         }
     }
 
@@ -1566,7 +1705,16 @@ final class AppStream {
             return;
         }
         if (recentsOnly && RECENT.others(pkg).isEmpty()) {
-            Toast.makeText(act, "No other app was shown yet. Home lists them all.", Toast.LENGTH_SHORT).show(); // round 42 pre-release R5: said as before
+            askTop(() -> { // round 74: the one app of the list may have another in front of it that it opened itself
+                if (!open || paused) {
+                    return;
+                }
+                if (RECENT.others(pkg).isEmpty()) {
+                    Toast.makeText(act, "No other app was shown yet. Home lists them all.", Toast.LENGTH_SHORT).show(); // round 42 pre-release R5: said as before
+                } else {
+                    openDrawer(true);
+                }
+            });
             return;
         }
         openDrawer(recentsOnly);
@@ -1604,6 +1752,12 @@ final class AppStream {
             closeKeyboard();
         }
         hidePanel();
+        final String took = pkg;
+        askTop(() -> {
+            if (!took.equals(pkg) && drawer != null && drawer.showing() && lastApps != null) {
+                drawer.update(AppDrawer.model(lastApps, pkg, RECENT.others(""), prefs.realScreenWords()), lastApps.optInt("ic") == 1);
+            }
+        });
         String words = prefs.realScreenWords();
         String heading = recentsOnly ? "Recent apps" : "Open on the tablet";
         if (lastApps != null) {
@@ -1638,11 +1792,71 @@ final class AppStream {
         });
     }
 
+    /** Round 74: the phone has said, since the drawer was opened, that the app this window takes as shown is the one really in front. */
+    private boolean topSeen;
+
     /**
-     * Round 42 (G3 of the v0.2.279 Gemini review, Mica A9/B5): the panel's Last app button, back to the app shown before this one, in place
+     * Round 74 (Tj: "linkmeter thinks a different app is open on screen than the app which is actually open, which makes me not able to
+     * actually switch apps"): asks the phone which app is really in front, and this window follows it. An app can open another one, or close
+     * itself and leave the one behind it, and nothing tells the tablet. Asked when it matters (the drawer of apps, Last app), one small
+     * question, never on a clock. then runs in any case, at the latest after a second and a half; with an older phone at once.
+     */
+    private void askTop(final Runnable then) {
+        topSeen = false;
+        CtlChannel cc = ctl;
+        if (real || paused || cc == null || cc.isDead() || !cc.can("top")) {
+            then.run();
+            return;
+        }
+        final int sw = switchGen;
+        final boolean[] ran = new boolean[1];
+        final Runnable once = () -> {
+            if (!ran[0]) {
+                ran[0] = true;
+                then.run();
+            }
+        };
+        act.ui.postDelayed(once, 1500);
+        Call.runOverHotspot(act, "GET", "/screen/top", 4000, (ok, text, json) -> {
+            String top = ok && json != null ? json.optString("top").replaceAll("[^0-9A-Za-z._]", "") : "";
+            if (open && !paused && sw == switchGen && !top.isEmpty() && !ran[0]) { // a switch asked for meanwhile knows better
+                topSeen = true;
+                if (!top.equals(pkg)) {
+                    held.clear();
+                    pkg = top;
+                    label = json.optString("n").isEmpty() ? labelOf(top) : json.optString("n");
+                    RECENT.shown(top, label);
+                }
+            }
+            act.ui.removeCallbacks(once);
+            if (open) {
+                once.run();
+            }
+        });
+    }
+
+    /** The panel's Last app button: back to the app before the one that is really in front (round 74: asked first). */
+    private void lastApp() {
+        if (lastAsked) {
+            return; // pressed twice: one switch
+        }
+        lastAsked = true;
+        askTop(() -> {
+            lastAsked = false;
+            toLastApp();
+        });
+    }
+
+    private boolean lastAsked;
+
+    /**
+     * Round 42 (G3 of the v0.2.279 Gemini review, Mica A9/B5): back to the app shown before this one, in place
      * (the same switch as Home's). RecentApps.previous had been written for it in round 39 and never used.
      */
-    private void lastApp() {
+    private void toLastApp() {
+        if (!open) {
+            return;
+        }
         final String[] prev = RECENT.previous(pkg);
         if (prev == null) {
             Toast.makeText(act, "No other app was shown yet. Home lists them all.", Toast.LENGTH_SHORT).show();
@@ -1950,34 +2164,128 @@ final class AppStream {
 
     // ------------------------------------------------------------ leaving, and saving the batteries
 
-    private final Runnable autoPause = new Runnable() {
-        @Override
-        public void run() {
-            if (!open) {
-                return;
-            }
-            // the tablet's screen went elsewhere (Home, another app, the screen turning off): the video would only waste both batteries
-            paused = true;
-            act.ui.removeCallbacks(reopenOnField);
-            stopVideo();
-            stopSound();
-            CtlChannel cc = ctl;
-            ctl = null;
-            if (cc != null) {
-                cc.close();
-            }
-            sleepPhoneWhileAway();
-            keepScreenOn(false); // round 57 review R1: a paused window must not hold the tablet's screen on for ever
-            say("Paused to save the batteries.\nTap here to continue " + label + ".");
-            msg.setOnClickListener(v -> {
-                msg.setOnClickListener(null);
-                paused = false;
-                started = false;
-                keepScreenOn(true);
-                maybeStart();
-            });
+    /** The tablet's screen went elsewhere (Home, another app, the screen turning off): the video would only waste both batteries. */
+    private final Runnable autoPause = this::pauseNow;
+
+    /**
+     * The picture, the sound and the touch line end. Round 74: the app stays on the phone exactly as it is (HeldApp there) for
+     * HoldRules.KEEP_S, counted from when the picture stopped, and then closes by itself; the words say until when.
+     */
+    private void pauseNow() {
+        if (!open || paused) {
+            return;
+        }
+        paused = true;
+        act.ui.removeCallbacks(reopenOnField);
+        act.ui.removeCallbacks(ctlRetry);
+        stopVideo();
+        stopSound();
+        CtlChannel cc = ctl;
+        ctl = null;
+        if (cc != null) {
+            cc.close();
+        }
+        held.clear();
+        sleepPhoneWhileAway();
+        keepScreenOn(false); // round 57 review R1: a paused window must not hold the tablet's screen on for ever
+        if (pauseBtn != null) {
+            pauseBtn.set(Icons.Kind.PLAY, "Continue");
+            pauseBtn.setActive(true);
+        }
+        sayPaused();
+        msg.setOnClickListener(v -> goOn());
+    }
+
+    /** What the paused window says; when the phone's time is over it says that (looked at again then, if this window is still here). */
+    private void sayPaused() {
+        act.ui.removeCallbacks(pausedWords);
+        if (!phoneHolds || real || stoppedAt == 0) {
+            say("Paused to save the batteries.\nTap here to continue " + label + "."); // an older phone, or an app on the phone's own screen
+            return;
+        }
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (HoldRules.expired(stoppedAt, now)) {
+            say(label + " was closed on the phone, because nobody came back to it for " + HoldRules.KEEP_S / 60 + " minutes.\nTap here to open it again.");
+            return;
+        }
+        long left = stoppedAt + HoldRules.KEEP_S * 1000L - now;
+        String until = android.text.format.DateFormat.getTimeFormat(act).format(new java.util.Date(System.currentTimeMillis() + left));
+        say(label + " is paused.\nIt waits on the phone exactly as it is until " + until + ", then it closes by itself.\nTap here to continue.");
+        act.ui.postDelayed(pausedWords, left + 200);
+    }
+
+    private final Runnable pausedWords = () -> {
+        if (open && paused) {
+            sayPaused();
         }
     };
+
+    /** The Pause button of the side panel; while the app is paused the same button goes on. */
+    private void pauseByHand() {
+        if (goOnFirst()) {
+            return;
+        }
+        if (!real && !phoneHolds) {
+            // never a pause that would lose the app: before the first picture nothing is known yet; after it, the phone's LinkMeter is too old
+            Toast.makeText(act, gotFrame ? "The phone needs the newest LinkMeter before it can keep an app waiting. Update it on the phone first."
+                    : "Wait until " + label + " is shown.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (typingOn || keyboardUp()) {
+            closeKeyboard();
+        }
+        cancelPause();
+        leftSince = false; // pressed by somebody who is here: it stays paused until they tap, or leave and come back
+        pauseNow();
+    }
+
+    /** A button that needs the app: a paused one goes on first (true: it does now, and the button does nothing else). */
+    private boolean goOnFirst() {
+        if (!paused) {
+            return false;
+        }
+        hidePanel();
+        goOn();
+        return true;
+    }
+
+    /** The pause ends: the picture is asked for again. The phone shows the app that waited, or opens it anew when its time was over. */
+    private void goOn() {
+        if (!open || !paused) {
+            return;
+        }
+        act.ui.removeCallbacks(pausedWords);
+        msg.setOnClickListener(null);
+        paused = false;
+        started = false;
+        failures = 0;
+        retry.reset(); // a start of its own: a phone that refuses says why at once
+        touchLine.reset();
+        touchWaits = 0;
+        touchWaitSaid = false;
+        if (pauseBtn != null) {
+            pauseBtn.set(Icons.Kind.PAUSE, "Pause");
+            pauseBtn.setActive(false);
+        }
+        keepScreenOn(true);
+        maybeStart();
+    }
+
+    /**
+     * Round 74: the user is back at this window. A paused app goes on by itself, with no tap, while the phone still has it as it was (or it
+     * is on the phone's own screen); one that was closed meanwhile says so and waits for a tap.
+     */
+    private void cameBack() {
+        if (!open || !paused || !winFocus || !screenIsOn() || !(phoneHolds || real)) {
+            return;
+        }
+        int d = HoldRules.back(leftSince, stoppedAt, android.os.SystemClock.elapsedRealtime());
+        if (d == HoldRules.GO_ON) {
+            goOn();
+        } else if (d == HoldRules.OVER) {
+            sayPaused();
+        }
+    }
 
     /** Round 50: this window has the focus now (the tablet may read its own clipboard only then). */
     private boolean winFocus;
@@ -2053,6 +2361,11 @@ final class AppStream {
             } else if (step == ScreenPace.RUN_STAY) {
                 cancelPause(); // back within the half minute, and the window still has the focus: it goes on
             }
+            if (android.content.Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
+                leftSince = true;
+            } else {
+                cameBack(); // a tablet with no lock screen may leave the focus here: nothing else tells of the return
+            }
         }
     };
     private boolean screenWatchOn;
@@ -2088,8 +2401,12 @@ final class AppStream {
             CtlChannel cc = ctl;
             // round 50: a copy made in a tablet app while this was in the background goes to the phone's clipboard now
             ClipShare.tabletFocus(act, cc != null && !cc.isDead() && cc.can("clip"));
-        } else if (!paused) {
-            schedulePause();
+            cameBack();
+        } else {
+            leftSince = true;
+            if (!paused) {
+                schedulePause();
+            }
         }
     }
 
@@ -2168,10 +2485,12 @@ final class AppStream {
         }
         act.ui.removeCallbacks(hidePanelLater);
         act.ui.removeCallbacks(ctlRetry);
+        act.ui.removeCallbacks(pausedWords);
         if (closeOnPhone) {
-            // "Close app" closes it on the phone too (its process is stopped; a paused or dropped picture leaves it alone)
+            // "Close app" closes it on the phone too (its process is stopped; a paused or dropped picture leaves it alone). end=1 (round 74):
+            // nor does its display wait for this window
             RECENT.closed(pkg); // round 40 (Gemini B4, Mica A9): a closed app leaves Recents
-            Call.runOverHotspot(act, "POST", "/screen/appclose?app=" + Http.enc(pkg), 10000, (ok, text, json) -> {
+            Call.runOverHotspot(act, "POST", "/screen/appclose?app=" + Http.enc(pkg) + "&end=1", 10000, (ok, text, json) -> {
                 if (!ok) {
                     Toast.makeText(act, "The app could not be closed on the phone: " + text, Toast.LENGTH_LONG).show();
                 }

@@ -28,7 +28,9 @@ final class Icons {
         // the Run app's Clipboard button (round 50): a clipboard with its clip and two lines of text
         CLIPBOARD,
         // the Screenshot button of the Screen tab and Run app (round 62): a phone with a picture's corners on it
-        SCREENSHOT
+        SCREENSHOT,
+        // the Run app's Pause button (round 74) and what it is while an app waits: two bars, and a triangle to go on
+        PAUSE, PLAY
     }
 
     /** The drawing operations the icons need. Angles are degrees, clockwise from 3 o'clock. */
@@ -167,6 +169,13 @@ final class Icons {
                 break;
             case RECENTS:
                 p.rrect(cx - 0.5f * r, cy - 0.5f * r, cx + 0.5f * r, cy + 0.5f * r, 0.14f * r);
+                break;
+            case PAUSE:
+                p.line(cx - 0.3f * r, cy - 0.6f * r, cx - 0.3f * r, cy + 0.6f * r);
+                p.line(cx + 0.3f * r, cy - 0.6f * r, cx + 0.3f * r, cy + 0.6f * r);
+                break;
+            case PLAY:
+                p.poly(pts(cx, cy, r, -0.4f, -0.65f, 0.65f, 0f, -0.4f, 0.65f), true, false);
                 break;
             case FLIP:
                 p.line(cx - 0.6f * r, cy - 0.3f * r, cx + 0.6f * r, cy - 0.3f * r);
