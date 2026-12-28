@@ -74,6 +74,15 @@ always.
   is LinkMeter's (it shows nothing on the phone); your own keyboard is put back when you close the app. Switch it off in Options >
   Keyboard > "Run app: open the tablet's keyboard by itself" (then only the Type button opens it). Type opens the keyboard on the
   first press either way.
+- **Run app > leave an app and come back:** when you go to another tablet app (to fetch a code from your mail, say), the app on the phone
+  waits exactly as it is: same page, same half-typed text. Go back to LinkMeter within 10 minutes and it goes on by itself, nothing to
+  tap. While it waits nothing is sent and the app is stopped, as when a phone's screen goes off, so it uses next to no battery. After 10
+  minutes it closes by itself; LinkMeter then says so and offers to open it again. The same happens when the hotspot drops, and when
+  the tablet's screen goes off (then the wait starts 30 seconds later). A login that an app ends by itself while it is not
+  shown (some banks do) is the app's own rule. One app waits at a time: opening another one from the list ends the wait.
+  **Pause** in the side panel does the same by hand, **Continue** goes on, **Close app** ends it at once. Both devices need this version.
+- **Run app > switching:** Home, Last app and the Recents list show and use the app that is really in front on the phone, also when an app
+  opened another one by itself.
 - **Run app > Close app** (the first button of the side panel): closes the app on the phone, ends the picture, and switches the phone's
   screen off, also when the phone was already awake before. The Screen tab stays black after it ("Screen sharing is off"): press
   **Wake** or tap the black picture to see the phone again, or open the tab again later. If the phone does not answer, a message
