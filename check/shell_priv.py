@@ -22,6 +22,66 @@ final class LabShell extends Process {
         s = new Socket("127.0.0.1", 9977);
         s.getOutputStream().write(("exec sh -c '" + line.replace("'", "'\\\\''") + "' 2>&1\\n").getBytes("UTF-8")); // what follows on this socket is the command's own input
         s.getOutputStream().flush();
+        if (!line.contains("ShellMain stream")) {
+            // as Shizuku's process: the end of the command is known without anybody reading its output (the video is always read)
+            pumped = new Pumped();
+            final InputStream in = s.getInputStream();
+            Thread t = new Thread(() -> {
+                byte[] b = new byte[8192];
+                try {
+                    for (int n; (n = in.read(b)) >= 0; ) {
+                        pumped.put(java.util.Arrays.copyOf(b, n));
+                    }
+                } catch (IOException ignored) {
+                    // closed
+                }
+                over = true;
+                pumped.put(new byte[0]);
+            }, "lab-shell");
+            t.setDaemon(true);
+            t.start();
+        }
+    }
+
+    private Pumped pumped;
+
+    private static final class Pumped extends InputStream {
+        private final java.util.concurrent.LinkedBlockingQueue<byte[]> q = new java.util.concurrent.LinkedBlockingQueue<>();
+        private byte[] now = new byte[0];
+        private int at;
+        private boolean end;
+
+        void put(byte[] b) {
+            q.add(b);
+        }
+
+        @Override public synchronized int read(byte[] b, int off, int len) throws IOException {
+            while (at == now.length) {
+                if (end) {
+                    return -1;
+                }
+                try {
+                    now = q.take();
+                } catch (InterruptedException e) {
+                    throw new java.io.InterruptedIOException();
+                }
+                at = 0;
+                end = now.length == 0;
+            }
+            int n = Math.min(len, now.length - at);
+            System.arraycopy(now, at, b, off, n);
+            at += n;
+            return n;
+        }
+
+        @Override public int read() throws IOException {
+            byte[] one = new byte[1];
+            return read(one, 0, 1) < 0 ? -1 : one[0] & 255;
+        }
+
+        @Override public synchronized int available() {
+            return now.length - at + (q.isEmpty() ? 0 : 1);
+        }
     }
 
     @Override public OutputStream getOutputStream() {
@@ -33,6 +93,9 @@ final class LabShell extends Process {
     }
 
     @Override public InputStream getInputStream() {
+        if (pumped != null) {
+            return pumped;
+        }
         try {
             final InputStream in = s.getInputStream();
             return new java.io.FilterInputStream(in) {
