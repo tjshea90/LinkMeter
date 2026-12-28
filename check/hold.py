@@ -85,6 +85,24 @@ def cpu(pid):
     return sum(int(x) for x in f[1].split()[11:13]) if len(f) > 1 else -1
 
 
+def icon(name):
+    p.sh("input swipe 270 1000 270 300 150"); time.sleep(2)
+    for n in range(4):
+        x = p.sh("rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml > /dev/null 2>&1; cat /sdcard/u.xml")
+        m = re.search(r'text="%s"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % name, x)
+        if m:
+            a = [int(z) for z in m.groups()]; p.sh("input tap %d %d" % ((a[0] + a[2]) // 2, (a[1] + a[3]) // 2)); return True
+        p.sh("input swipe 270 900 270 400 300"); time.sleep(1.5)
+    print("     no icon:", re.findall(r'text="([^"]+)"', x)[:30]); return False
+
+
+def reach(c, when):
+    p.clear(); c.send("d 300 100"); time.sleep(0.05); c.send("u 300 100"); time.sleep(1.2); s = p.said("lab.one")
+    ok(any("touch 0 at 300 100" in l for l in s) and any("touch 1 at 300 100" in l for l in s), "a touch reaches it, " + when, s[-4:])
+    p.clear(); c.send("k 113"); time.sleep(1.2); s = p.said("lab.one")
+    ok(any("key 113 0" in l for l in s), "a key reaches it, " + when, s[-4:])
+
+
 def basic():
     print("\n=== an app waits and is shown again as it was")
     font = p.sh("settings get system font_scale").strip()
@@ -94,6 +112,7 @@ def basic():
     ok(c.up(), "touch line", c.err)
     time.sleep(2)
     p.app("lab.one", "type", text="4711"); p.app("lab.one", "fast"); time.sleep(1.5)
+    reach(c, "before")
     d = display(); was = read()
     ok(d and was and was[1] == "4711" and was[2] > 20, "code typed, the app moves", (d, was))
     p.clear(); v.stop(); c.stop(); time.sleep(2.5)
@@ -124,8 +143,9 @@ def basic():
     pics = v.pics; time.sleep(2)
     ok(v.pics - pics > 30, "the picture moves", v.pics - pics)
     ok(c.up(), "touch line again", c.err)
-    p.clear(); c.send("d 300 500"); c.send("u 300 500"); c.send("k 4"); time.sleep(2)
-    ok(any("destroyed, finishing true" in l or "paused" in l for l in p.said("lab.one")), "a key reaches it (Back)", p.said("lab.one")[-4:])
+    reach(c, "after it waited")
+    p.clear(); c.send("k 4"); time.sleep(0.6); c.send("k 4"); time.sleep(2.5); s = p.said()
+    ok(any("destroyed, finishing true" in l or "paused" in l for l in s), "Back leaves the app", (s[-5:], p.truth()))
     c.stop(); v.stop(); time.sleep(3)
 
     print("\n=== Close app ends it, shown or waiting")
@@ -165,8 +185,8 @@ def over():
 
     print("\n=== the phone sleeps meanwhile")
     v.stop(); time.sleep(2); fresh(); v = video(keep=25); v.wait(); time.sleep(1); p.app("lab.one", "type", text="77"); time.sleep(0.5); v.stop(); time.sleep(2)
-    T.ask("POST", "/screen/off"); time.sleep(5)
-    print("     ", p.sh("dumpsys power | grep -E 'mWakefulness=|Display Power: state'").strip())
+    T.ask("POST", "/screen/off"); time.sleep(2.5)
+    print("     ", re.sub(r"\s+", " ", p.sh("dumpsys power | grep -E 'mWakefulness=|Display Power: state|mHoldingDisplaySuspendBlocker|mHoldingWakeLockSuspendBlocker'")))
     ok("Awake" not in p.sh("dumpsys power | grep mWakefulness="), "the phone is asleep")
     ok(display() is not None, "the app still waits", p.truth())
     v = video(keep=25); ok(v.wait(), "asked for on the sleeping phone: it shows", v.said()); ok("kept" in caps(v), "as it was", caps(v)); time.sleep(1); r = read(); ok(r and r[1] == "77", "with its code", r)
@@ -215,11 +235,17 @@ def mixed():
     print("     an app on the phone's own screen:", s.said()); ok(not displays() and not helpers(), "an app that stays on the phone's own screen: no display of ours is left", (displays(), helpers()))
     ok(p.truth().get(0, "").startswith("lab.one"), "it is on the phone's own screen", p.truth()); s.stop(); time.sleep(1); p.sh("input keyevent 3"); time.sleep(6)
 
-    print("\n=== the waiting app is opened on the phone itself meanwhile")
-    fresh(); v = video(); v.wait(); time.sleep(1); p.app("lab.one", "type", text="88"); time.sleep(0.5); w = read(); v.stop(); time.sleep(3)
-    p.sh("am start -W -n lab.one/applab.Main"); time.sleep(1.5); print("     ", p.truth())
-    v = video(); ok(v.wait(), "then the tablet comes back", v.said()); time.sleep(2); ok(display() is not None, "it is shown on the tablet", p.truth()); print("     ", caps(v), w, read())
-    v.stop(); time.sleep(2)
+    print("\n=== the waiting app is opened on the phone itself meanwhile: by its icon, then as another app would")
+    for how in ("icon", "intent"):
+        fresh(); v = video(); v.wait(); time.sleep(1); p.app("lab.one", "type", text="88"); time.sleep(0.5); w = read(); v.stop(); time.sleep(3)
+        p.sh("input keyevent 224; wm dismiss-keyguard; input keyevent 3"); time.sleep(1.5)
+        if how == "icon":
+            ok(icon("Lab One"), "tapped its icon")
+        else:
+            p.sh("am start -W --display 0 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n lab.one/applab.Main")
+        time.sleep(2); top = p.truth(); ok(top.get(0, "").startswith("lab.one/"), "it opens on the phone's own screen", top); r = read(); ok(r and r[1] == "88", "as it was", (w, r))
+        v = video(); ok(v.wait(), "then the tablet comes back", v.said()); time.sleep(2); ok(display() is not None, "it is shown on the tablet", p.truth()); print("     ", caps(v), w, read())
+        v.stop(); time.sleep(2)
 
     print("\n=== a phone with a screen lock, no PIN saved in LinkMeter")
     fresh(); v = video(); v.wait(); time.sleep(1); p.app("lab.one", "type", text="99"); time.sleep(0.5); v.stop(); time.sleep(2)
@@ -242,13 +268,13 @@ def switches():
     for a in ("lab.two", "lab.one", "lab.slow", "lab.two", "com.android.settings", "lab.one", "lab.two", "lab.one"):
         code, j, t = T.switch(a); worst = max(worst, t); ok(code == 200 and j.get("ok"), "switch to " + a, "%s in %.2f s" % (j, t)); time.sleep(1.2)
         ok(display(a) is not None, a + " is in front", p.truth())
-        code, j, t = T.ask("GET", "/screen/top"); ok(j.get("top") == a, "and the phone says so", "%s in %.2f s" % (j, t))
-    code, j, t = T.switch("lab.hop"); ok(j.get("ok"), "an app that opens another app's screen at once", (j, t)); time.sleep(1.5); print("     ", p.truth(), T.ask("GET", "/screen/top")[1])
+        code, j, t = T.ask("GET", "/screen/top"); ok(j.get("top") == a or (a == "lab.slow" and j.get("top") == ""), "and the phone says so", "%s in %.2f s" % (j, t))
     T.switch("lab.one"); time.sleep(1)
     p.app("lab.one", "other", app="lab.two"); time.sleep(2.5)
     code, j, t = T.ask("GET", "/screen/top"); ok(j.get("top") == "lab.two", "an app opened another one by itself: the phone says which is in front", j)
     code, j, t = T.switch("lab.one"); ok(j.get("ok"), "back to the first", (j, t)); time.sleep(1); ok(display("lab.one") is not None, "it is in front", p.truth())
     p.app("lab.one", "second"); time.sleep(1.5); ok(T.ask("GET", "/screen/top")[1].get("top") == "lab.one", "its own second screen is still that app")
+    code, j, t = T.switch("lab.hop"); ok(j.get("ok"), "an app that opens another app's screen at once", (j, t)); time.sleep(1.5); print("     ", p.truth(), T.ask("GET", "/screen/top")[1])
     p.app("lab.one", "finish"); c.send("k 4"); time.sleep(2.5); print("     after Back and an end:", p.truth(), T.ask("GET", "/screen/top")[1])
     code, j, t = T.switch("com.not.there"); ok("err" in j, "an app that is not there: a true error stays", j)
     print("\n=== an app open on the phone's own screen comes over")

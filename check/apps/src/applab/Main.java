@@ -129,6 +129,20 @@ public class Main extends Activity {
     }
 
     @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        if (e.getActionMasked() != android.view.MotionEvent.ACTION_MOVE) {
+            say("touch " + e.getActionMasked() + " at " + (int) e.getRawX() + " " + (int) e.getRawY());
+        }
+        return super.dispatchTouchEvent(e);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        say("key " + e.getKeyCode() + " " + e.getAction());
+        return super.dispatchKeyEvent(e);
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
         resumed = false;
