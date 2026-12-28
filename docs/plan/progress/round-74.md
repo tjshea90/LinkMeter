@@ -27,6 +27,14 @@ to the display printed last. When the phone's own display is printed last, the a
 display 0": after 1 s the false error "That app opened on the phone's own screen (it was already open there)", no "shown", so the tablet keeps the
 OLD app as shown -> its chip "(shown now)" only closes the drawer -> no way to switch to it. All of Tj's switching complaints from one parser.
 
+## PROVEN (check run 52390818420, job causes, released 0.2.365 on Android 17 emulator, stock image CE4A)
+- EVERY switch (/screen/launch) to an app that opened fine on the app's display answers after 1.0-1.4 s: err "That app opened on the phone's own
+  screen (it was already open there)..." with no "shown". Dump order: "Display #4" first, "Display #0" last, then the global "  ResumedActivity:".
+- An app open on the phone's own screen IS moved to the app's display by am start --display (stock Android 17).
+- Picture lost and asked again: the app's screen is destroyed and made new, typed code gone (Main#3 destroyed, Main#4 created).
+- First picture 4.4 s (first ever), 0.7-2 s later, 8.2 s from an asleep phone; touch line up in 0.25-0.96 s there (the A15 is much slower).
+- Second run app of the rig: check/phone.py + check/tab.py (python tablet through adb forward) + check/apps (lab.one, two, slow, hop).
+
 ## DESIGN (decided 2026-12-28, build after the emulator says yes)
 - Phone keeps the app's display after the picture ends ("hold"): new request word keep=<seconds> on /screen/video?app=. Picture ended without Close ->
   helper told "h": encoder released, vd.setSurface(null) (display off = app stopped as when a phone's screen goes off), lock let go. The next
@@ -47,6 +55,7 @@ OLD app as shown -> its chip "(shown now)" only closes the drawer -> no way to s
 
 ## Done
 - (start) branch made, no other branch has unmerged LinkMeter work newer than main.
+- causes proven on the emulator (above); check branch claude/runapp-pause-r74-check (worktree /home/claude/lm-check).
 
 ## In the middle of
-- causes found by reading (above); next: read the last files, then reproduce on emulators, then design.
+- building: DisplayTop parser fix, task listener in the stream helper, hold, tablet side.
