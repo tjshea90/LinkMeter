@@ -585,3 +585,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-28T22:07:30Z WORK IN PROGRESS (not finished, not built): Touch line and screen owner rules with their tests; /screen/top is let through
 - 2026-12-28T22:11:10Z WORK IN PROGRESS (not finished, not built): Run app: the paused window in the app's look (until when it waits, Continue, Close app), with its preview checks
 - 2026-12-28T22:16:38Z WORK IN PROGRESS (not finished, not built): Round 74: design and handoff; a return right after a pause waits for the phone's sleep order
+- 2026-12-28T22:20:06Z WORK IN PROGRESS (not finished, not built): Round 74: the waiting app's display is put to sleep, so the phone can sleep
