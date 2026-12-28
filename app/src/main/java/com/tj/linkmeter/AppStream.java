@@ -156,6 +156,10 @@ final class AppStream {
     private boolean leftSince;
     private boolean expectKept;
     private BarButton pauseBtn;
+    /** What a paused window shows (instead of the one line of words, msg): its name, until when it waits, Continue and Close app. */
+    private View pausedCard;
+    private TextView pausedTitle, pausedText;
+    private android.widget.Button pausedGo;
     private int failures;
     /** Round 43: the waits between reconnects (VideoRetry), one per app shown. */
     private final VideoRetry retry = new VideoRetry();
@@ -465,6 +469,26 @@ final class AppStream {
         msg.setBackgroundColor(0xB0000000);
         msg.setPadding(Ui.dp(c, 14), Ui.dp(c, 10), Ui.dp(c, 14), Ui.dp(c, 10));
         stage.addView(msg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        android.widget.LinearLayout card = Ui.card(c, "", null);
+        pausedTitle = (TextView) card.getChildAt(0);
+        pausedText = Ui.hint(c, "");
+        card.addView(pausedText, Ui.lp(c, 4));
+        pausedGo = Ui.primary(c, "Continue", v -> goOn());
+        card.addView(pausedGo, Ui.lp(c, 14));
+        card.addView(Ui.button(c, "Close app", v -> {
+            closeOnPhone = true;
+            dlg.dismiss();
+        }), Ui.lp(c, 6));
+        FrameLayout shade = new FrameLayout(c); // over the app's last picture, which may still be there
+        shade.setBackgroundColor(0xE6000000);
+        shade.setClickable(true); // a touch beside the card goes nowhere
+        FrameLayout.LayoutParams cardAt = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        cardAt.leftMargin = Ui.dp(c, 72); // clear of the side panel when it is out
+        cardAt.rightMargin = Ui.dp(c, 72);
+        shade.addView(card, cardAt);
+        shade.setVisibility(View.GONE);
+        pausedCard = shade;
+        stage.addView(shade, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         statsView = Ui.text(c, "", 11, Ui.FG, false);
         statsView.setTypeface(android.graphics.Typeface.MONOSPACE);
         statsView.setBackgroundColor(0x99000000);
@@ -2192,25 +2216,36 @@ final class AppStream {
             pauseBtn.set(Icons.Kind.PLAY, "Continue");
             pauseBtn.setActive(true);
         }
+        msg.setOnClickListener(null);
         sayPaused();
-        msg.setOnClickListener(v -> goOn());
     }
 
     /** What the paused window says; when the phone's time is over it says that (looked at again then, if this window is still here). */
     private void sayPaused() {
         act.ui.removeCallbacks(pausedWords);
-        if (!phoneHolds || real || stoppedAt == 0) {
-            say("Paused to save the batteries.\nTap here to continue " + label + "."); // an older phone, or an app on the phone's own screen
+        if (!real && (!phoneHolds || stoppedAt == 0)) {
+            say("Paused to save the batteries.\nTap here to continue " + label + "."); // an older phone, which keeps nothing
+            msg.setOnClickListener(v -> goOn());
+            return;
+        }
+        unsay();
+        pausedCard.setVisibility(View.VISIBLE);
+        pausedGo.setText("Continue");
+        pausedTitle.setText(label + " is paused");
+        if (real) {
+            pausedText.setText("It stays open on the phone's own screen.");
             return;
         }
         long now = android.os.SystemClock.elapsedRealtime();
         if (HoldRules.expired(stoppedAt, now)) {
-            say(label + " was closed on the phone, because nobody came back to it for " + HoldRules.KEEP_S / 60 + " minutes.\nTap here to open it again.");
+            pausedTitle.setText(label + " was closed");
+            pausedText.setText("Nobody came back to it for " + HoldRules.KEEP_S / 60 + " minutes, so it was closed on the phone to save its battery.");
+            pausedGo.setText("Open it again");
             return;
         }
         long left = stoppedAt + HoldRules.KEEP_S * 1000L - now;
         String until = android.text.format.DateFormat.getTimeFormat(act).format(new java.util.Date(System.currentTimeMillis() + left));
-        say(label + " is paused.\nIt waits on the phone exactly as it is until " + until + ", then it closes by itself.\nTap here to continue.");
+        pausedText.setText("It waits on the phone exactly as it is until " + until + ", then it closes by itself.");
         act.ui.postDelayed(pausedWords, left + 200);
     }
 
@@ -2256,6 +2291,7 @@ final class AppStream {
         }
         act.ui.removeCallbacks(pausedWords);
         msg.setOnClickListener(null);
+        pausedCard.setVisibility(View.GONE);
         paused = false;
         started = false;
         failures = 0;
@@ -2268,6 +2304,7 @@ final class AppStream {
             pauseBtn.setActive(false);
         }
         keepScreenOn(true);
+        say("Going back to " + label + "…"); // at once, also when the picture's place on the screen is only being made again
         maybeStart();
     }
 
