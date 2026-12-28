@@ -60,7 +60,14 @@ final class HeldApp {
      * takes, so a Close app that comes at the same moment always wins. False: the caller closes the helper as ever.
      */
     static boolean keep(Context c, Kept k, int seconds, BooleanSupplier mayStay) {
-        if (seconds <= 0 || !mayStay.getAsBoolean() || !k.video.alive() || !k.video.hold(seconds + HELPER_SPARE_S, HOLD_WAIT_MS)) {
+        if (seconds <= 0 || !mayStay.getAsBoolean()) {
+            return false;
+        }
+        long t0 = SystemClock.elapsedRealtime();
+        boolean lives = k.video.alive();
+        if (!lives || !k.video.hold(seconds + HELPER_SPARE_S, HOLD_WAIT_MS)) {
+            HotspotJournal.note(k.asked + " could not be kept waiting: " + (lives ? "its helper did not answer in "
+                    + (SystemClock.elapsedRealtime() - t0) + " ms" : "its helper had ended"));
             return false;
         }
         Kept old;
@@ -82,7 +89,6 @@ final class HeldApp {
         if (old != null) {
             old.video.close();
         }
-        HotspotJournal.note("app waits for the tablet: " + k.asked + ", " + seconds + " s");
         return true;
     }
 
