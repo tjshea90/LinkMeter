@@ -87,8 +87,9 @@ def cpu(pid):
 
 
 def icon(name):
-    p.sh("input swipe 270 1000 270 300 150"); time.sleep(2)
-    for n in range(4):
+    for n in range(6):
+        if n in (0, 3):
+            p.sh("input keyevent 3"); time.sleep(1.5); p.sh("input swipe 270 1000 270 200 200"); time.sleep(2.5)
         x = p.sh("rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml > /dev/null 2>&1; cat /sdcard/u.xml")
         m = re.search(r'text="%s"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % name, x)
         if m:

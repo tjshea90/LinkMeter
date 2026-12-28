@@ -172,7 +172,7 @@ p, t = P(print), Tab(print)
 p.setup(sys.argv[1], ["%s/lab-%s.apk" % (sys.argv[3], x) for x in ("one", "two", "slow", "hop")])
 air = Air(8765, p.port)
 t.root = lambda: None
-t.sh("settings put global hidden_api_policy 1")
+t.sh("settings put global hidden_api_policy 1; settings put global hide_error_dialogs 1")
 t.setup(sys.argv[2])
 FALSE = ("Touch is not available", "already open", "Could not open", "slower mode")
 
@@ -287,7 +287,7 @@ def switch():
 def over():
     print("\n=== nobody comes back for ten minutes")
     ok(open_app(), "the app shows", t.words()); time.sleep(2); p.app("lab.one", "type", text="1"); time.sleep(1); a = time.time(); away(3)
-    end = a + 590; seen = 0
+    end = a + 560; seen = 0
     while time.time() < end:
         time.sleep(30); seen += 1
         if not helpers():

@@ -67,7 +67,7 @@ public class Main extends Activity {
                     if ("second".equals(what)) {
                         startActivity(new Intent(Main.this, Second.class));
                     } else if ("other".equals(what)) {
-                        startActivity(getPackageManager().getLaunchIntentForPackage(i.getStringExtra("app")));
+                        startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(i.getStringExtra("app"), "applab.Main").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                     } else if ("finish".equals(what)) {
                         finish();
                     } else if ("fast".equals(what)) {
