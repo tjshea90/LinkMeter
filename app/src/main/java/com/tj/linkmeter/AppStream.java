@@ -996,7 +996,7 @@ final class AppStream {
                                 gotFrame = true;
                                 phoneHolds = TypingMirror.hasCap(caps, HoldRules.CAP);
                                 if (expectKept && phoneHolds && !TypingMirror.hasCap(caps, HoldRules.CAP_KEPT)) {
-                                    Toast.makeText(act, label + " had closed on the phone, so it was opened again.", Toast.LENGTH_LONG).show();
+                                    Toast.makeText(act, label + " was no longer waiting on the phone, so it was opened again.", Toast.LENGTH_LONG).show();
                                 }
                                 expectKept = false;
                                 CtlChannel hc = ctl;
