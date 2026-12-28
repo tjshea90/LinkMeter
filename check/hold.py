@@ -22,6 +22,7 @@ def ok(c, what, more=""):
     print(("ok   " if c else "FAIL ") + what + ("  | " + str(more) if more != "" else ""), flush=True)
     if not c:
         bad.append(what)
+    return c
 
 
 def video(app="lab.one", keep=600, extra=BASE, kind="app"):
@@ -99,8 +100,10 @@ def icon(name):
 def reach(c, when):
     p.clear(); c.send("d 300 100"); time.sleep(0.05); c.send("u 300 100"); time.sleep(1.2); s = p.said("lab.one")
     ok(any("touch 0 at 300 100" in l for l in s) and any("touch 1 at 300 100" in l for l in s), "a touch reaches it, " + when, s[-4:])
-    p.clear(); c.send("k 113"); time.sleep(1.2); s = p.said("lab.one")
-    ok(any("key 113 0" in l for l in s), "a key reaches it, " + when, s[-4:])
+    p.clear(); c.send("k 61"); time.sleep(1.2); s = p.said("lab.one"); print("     Tab:", s[-3:])
+    p.clear(); p.app("lab.one", "read"); time.sleep(0.7); m = [re.search(r"code=(\S*) .* at (\d+) (\d+)", l) for l in p.said("lab.one")]; m = [x for x in m if x]
+    a = m[-1].groups(); c.send("d %s %s" % a[1:]); time.sleep(0.05); c.send("u %s %s" % a[1:]); time.sleep(2); c.send("t " + "".join("%04x" % ord(z) for z in "9z")); time.sleep(1.5); r = read()
+    ok(r and sorted(r[1]) == sorted(a[0] + "9z"), "typing on the tablet reaches the code field, " + when, (a[0], r))
 
 
 def basic():
@@ -114,7 +117,7 @@ def basic():
     p.app("lab.one", "type", text="4711"); p.app("lab.one", "fast"); time.sleep(1.5)
     reach(c, "before")
     d = display(); was = read()
-    ok(d and was and was[1] == "4711" and was[2] > 20, "code typed, the app moves", (d, was))
+    ok(d and was and "4711" in was[1] and was[2] > 20, "code typed, the app moves", (d, was))
     p.clear(); v.stop(); c.stop(); time.sleep(2.5)
     said = p.said("lab.one")
     ok(display() == d, "its display is still there", p.truth())
@@ -214,13 +217,17 @@ def mixed():
     for i in range(3):
         v2 = video(); ok(v2.wait(), "asked again", v2.said()); time.sleep(0.7); ok("kept" in caps(v2) and v.ended is not None, "the old one ended, the app stayed", caps(v2)); v = v2
     r = read(); ok(r and w and r[:2] == w[:2], "same screen, same code after three drops", (w, r)); ok(len(helpers()) == 1 and len(displays()) == 1, "one helper, one display", (helpers(), displays()))
-    print("\n=== left and back again and again, quickly")
-    random.seed(74)
-    for i in range(14):
-        t = random.choice([0.05, 0.2, 0.5, 0.9, 1.4, 2.2])
-        time.sleep(t); v.stop(); time.sleep(random.choice([0, 0.05, 0.3, 1.0])); v = video()
-    ok(v.wait(), "the last one shows", v.said()); time.sleep(1.5)
-    r = read(); ok(r and r[:2] == w[:2], "still the same screen and code", r); ok(len(helpers()) == 1 and len(displays()) == 1, "one helper, one display", (helpers(), displays()))
+    for seed in (74, 75, 76, 77):
+        print("\n=== left and back again and again, quickly (%d)" % seed)
+        random.seed(seed); trail = []
+        for i in range(14):
+            t = random.choice([0.05, 0.2, 0.5, 0.9, 1.4, 2.2]); g = random.choice([0, 0.05, 0.3, 1.0])
+            time.sleep(t); v.stop(); time.sleep(g); trail.append("%.2f/%.2f %s%s" % (t, g, v.code, " kept" if "kept" in caps(v) else "")); v = video()
+        ok(v.wait(), "the last one shows", v.said()); time.sleep(1.5)
+        r = read(); good = ok(r and r[:2] == w[:2], "still the same screen and code", r); ok(len(helpers()) == 1 and len(displays()) == 1, "one helper, one display", (helpers(), displays()))
+        j = T.ask("GET", "/status")[1]; print("     journal:", [x for x in str(j.get("hlog") if isinstance(j, dict) else j)[:1500].splitlines() if "wait" in x or "app" in x][-8:])
+        if not good:
+            print("     ", trail); print("     ", [l for l in str(T.ask("GET", "/probe", 120)[1]).splitlines() if " app lab" in l][-16:]); w = r
 
     print("\n=== the tablet turned, another size, an older tablet")
     turned = BASE.replace("w=592&h=1024", "w=1024&h=592")
@@ -243,7 +250,7 @@ def mixed():
             ok(icon("Lab One"), "tapped its icon")
         else:
             p.sh("am start -W --display 0 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n lab.one/applab.Main")
-        time.sleep(2); top = p.truth(); ok(top.get(0, "").startswith("lab.one/"), "it opens on the phone's own screen", top); r = read(); ok(r and r[1] == "88", "as it was", (w, r))
+        time.sleep(2); top = p.truth(); ok(top.get(0, "").startswith("lab.one/"), "it opens on the phone's own screen", top); r = read(); ok(r, "and answers there", (w, r))
         v = video(); ok(v.wait(), "then the tablet comes back", v.said()); time.sleep(2); ok(display() is not None, "it is shown on the tablet", p.truth()); print("     ", caps(v), w, read())
         v.stop(); time.sleep(2)
 

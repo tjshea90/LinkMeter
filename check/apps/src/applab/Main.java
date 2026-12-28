@@ -78,7 +78,9 @@ public class Main extends Activity {
                     } else if ("type".equals(what)) {
                         code.setText(i.getStringExtra("text"));
                     } else if ("read".equals(what)) {
-                        say("code=" + code.getText() + " ticks=" + ticks);
+                        int[] at = new int[2];
+                        code.getLocationOnScreen(at);
+                        say("code=" + code.getText() + " ticks=" + ticks + " at " + (at[0] + code.getWidth() / 2) + " " + (at[1] + code.getHeight() / 2));
                     }
                 }
             };
