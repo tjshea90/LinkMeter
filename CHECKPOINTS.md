@@ -595,3 +595,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-28T23:41:12Z WORK IN PROGRESS (not finished, not built): Round 74: no wait for an app that is not on its display any more
 - 2026-12-28T23:45:58Z WORK IN PROGRESS (not finished, not built): Round 74: an app that waits no longer keeps the phone's keys
 - 2026-12-28T23:49:46Z WORK IN PROGRESS (not finished, not built): Round 74: the design note
+- 2026-12-28T23:59:14Z WORK IN PROGRESS (not finished, not built): Round 74: an app that opens a page of the app before is no error
