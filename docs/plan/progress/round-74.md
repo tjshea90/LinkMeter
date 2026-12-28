@@ -20,6 +20,25 @@ Sandbox: dl.google.com 403 (no Google Maven), no /dev/kvm; Maven Central works. 
    (DESTROY_CONTENT_ON_REMOVAL) -> the app's screen is destroyed. This is why the code screen was gone.
 5. RemoteKeyboard/AppSession/AppDark all hang on the app video being open (users counters), so a paused app needs its own holder.
 
+## THE LIKELY SINGLE CAUSE of "already open" + "wrong app" (being proven by the check branch, job causes)
+The real A15 dump (docs/review-inputs/v0.2.293/Phprobe_2026-12-12.txt line 458) has per-display lines "    topResumedActivity=" (4 spaces) and ONE
+global line "  ResumedActivity:" (2 spaces) after the last display. DisplayTop does the opposite: it skips topResumedActivity and gives the global line
+to the display printed last. When the phone's own display is printed last, the app that opened fine on the tablet's display is read as "on
+display 0": after 1 s the false error "That app opened on the phone's own screen (it was already open there)", no "shown", so the tablet keeps the
+OLD app as shown -> its chip "(shown now)" only closes the drawer -> no way to switch to it. All of Tj's switching complaints from one parser.
+
+## DESIGN (decided 2026-12-28, build after the emulator says yes)
+- Phone keeps the app's display after the picture ends ("hold"): new request word keep=<seconds> on /screen/video?app=. Picture ended without Close ->
+  helper told "h": encoder released, vd.setSurface(null) (display off = app stopped as when a phone's screen goes off), lock let go. The next
+  /screen/video?app= with the same shape adopts it ("r ..."): new encoder, setSurface(new). Closes by itself: alarm on the phone + the helper's own
+  deadline + Shizuku/app death (stdin EOF). Close app (appclose&end=1), Novig (launch=), hotspot off/rest, service stop end it at once.
+  The app is NOT force-stopped when the time is over (a messaging app would lose its notifications): its screens close with the display.
+- Wait length: 10 minutes. Tablet: leaving the window pauses after 30 s as today, coming back continues by itself (no tap); a Pause button in the
+  side panel does it at once; the text says until when it waits. Tablet app killed meanwhile: the window opens again by itself when LinkMeter returns.
+- Which app is shown: the helper (owns the display) listens to Android's task changes (ITaskStackListener, own Binder) and tells phone -> tablet
+  (new X-Cap "top", line "app <pkg>"); corrected dump parser as the fallback and for confirming a switch.
+- Touch line: a failed first try is retried quietly; the user is told only when it stays down or a touch cannot be delivered.
+
 ## Ideas
 - Start failures: retry quietly in the background, tell only when touch really stays away; error stays for a true failure.
 - Truth about the shown app from the phone after each switch / when the drawer opens / on Close / Last app; the chip of the "shown now" app must reopen it.
