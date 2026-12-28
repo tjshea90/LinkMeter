@@ -845,7 +845,7 @@ final class AppStream {
     // ------------------------------------------------------------ video and touch
 
     private void maybeStart() {
-        if (!open || started || paused || !surfaceReady || stage.getWidth() <= 0 || stage.getHeight() <= 0) {
+        if (!open || started || paused || sleepOnWay || !surfaceReady || stage.getWidth() <= 0 || stage.getHeight() <= 0) {
             return;
         }
         started = true;
@@ -2523,6 +2523,7 @@ final class AppStream {
         act.ui.removeCallbacks(hidePanelLater);
         act.ui.removeCallbacks(ctlRetry);
         act.ui.removeCallbacks(pausedWords);
+        act.ui.removeCallbacks(sleepOver);
         if (closeOnPhone) {
             // "Close app" closes it on the phone too (its process is stopped; a paused or dropped picture leaves it alone). end=1 (round 74):
             // nor does its display wait for this window
@@ -2597,9 +2598,24 @@ final class AppStream {
             // a number of its own, like every other Sleep (end, sleepIfWoken): with the number of the Wake before it, the phone could
             // not tell that this Sleep came after that Wake (PowerOrder compares "lower than")
             int g = PICK_GEN.incrementAndGet();
-            Call.runOverHotspot(act, "POST", PhonePower.sleep(RUN, g), 15000, (ok, text, json) -> {
-                // nothing to show
-            });
+            // round 74: a user who comes back right now waits for this order's answer (4 s at most): a Sleep that arrived after the new start
+            // would switch the phone off under it
+            sleepOnWay = true;
+            act.ui.removeCallbacks(sleepOver);
+            act.ui.postDelayed(sleepOver, 4000);
+            Call.runOverHotspot(act, "POST", PhonePower.sleep(RUN, g), 15000, (ok, text, json) -> sleepOver.run());
+        }
+    }
+
+    /** The phone was told to sleep because this window paused, and has not answered yet. */
+    private boolean sleepOnWay;
+    private final Runnable sleepOver = this::sleepAnswered;
+
+    private void sleepAnswered() {
+        if (sleepOnWay) {
+            sleepOnWay = false;
+            act.ui.removeCallbacks(sleepOver);
+            maybeStart(); // only if the pause has ended meanwhile
         }
     }
 }
