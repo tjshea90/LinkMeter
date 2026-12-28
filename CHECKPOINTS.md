@@ -591,3 +591,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-28T23:11:52Z WORK IN PROGRESS (not finished, not built): Round 74: the reviewer's findings
 - 2026-12-28T23:15:22Z WORK IN PROGRESS (not finished, not built): Round 74: the review's findings fixed (not run yet)
 - 2026-12-28T23:22:59Z WORK IN PROGRESS (not finished, not built): Round 74: checks for the review's findings
+- 2026-12-28T23:25:42Z WORK IN PROGRESS (not finished, not built): Round 74: state of the review's findings
