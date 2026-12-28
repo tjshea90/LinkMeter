@@ -75,3 +75,11 @@ OLD app as shown -> its chip "(shown now)" only closes the drawer -> no way to s
 - switches: 2 "fails" are the test's: /screen/top answers "" while an app is still starting (fine: tablet keeps what it has); lab.hop case landed in the wrong task. Test changed.
 - helper memory while waiting ~50 MB PSS, 0 CPU, no wake lock.
 - OPEN: app opened by its icon ON THE PHONE while it waits: must come up on the phone (am start without a display stays on the waiting display).
+
+## 2026-12-28 23:45Z state
+- The one fresh reviewer is DONE (docs/PRERELEASE_REVIEW_v0.2.366.md: 2 Medium, 8 Low, all fixed in 5aaf..; do not start another one).
+- Pair run 52406145908 (code before the fixes): old/old reproduces the user's report exactly (every switch "already open on the phone's own screen", Last app says "No other app was shown yet"); new/new "use" 35 of 35 ok (12 s and 50 s away, Pause/Continue, tablet dark 45 s, LinkMeter killed on the tablet, hotspot held 14 s and gone 20 s: same screen, code still typed); new phone + old tablet ok; old phone + new tablet not run (the emulator's launcher hung: dialog; now hidden).
+- "switch" new/new: 1 fail: after lab.one opened lab.two by itself the drawer said "Lab Slow (shown now)". OPEN: run 52408106686 prints the dump.
+- cost.py: same processor time and memory as 0.2.365, a switch answers in 0.17 s instead of 1.15 s.
+- OPEN: a start or a return on a phone asleep longer than its lock delay (5 s) takes 7 to 9 s instead of 1.3; seen with both a new start and a waiting app; run 52408363711 (dark.py) prints the timeline, old and new.
+- check/png.sh idea: pictures are printed as base64 in the log (artifacts cannot be downloaded from the sandbox): /home/claude/notes/png.sh LOG.

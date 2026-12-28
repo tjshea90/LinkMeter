@@ -2042,6 +2042,9 @@ final class Screen {
             try {
                 seen = Priv.run(DisplayTop.READ_OWNER, 8).out;
                 there = DisplayTop.resumed(seen).containsKey(d);
+                if (DisplayTop.empty(seen, d)) {
+                    break; // the app closed itself, or was opened on the phone's own screen meanwhile: nothing to wait for
+                }
                 if (!there) {
                     Thread.sleep(150); // its display has only just been switched on again
                 }
