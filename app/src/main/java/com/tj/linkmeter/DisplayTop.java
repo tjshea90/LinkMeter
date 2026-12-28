@@ -90,6 +90,25 @@ final class DisplayTop {
         return o == null ? top : o;
     }
 
+    /**
+     * Round 74: nothing is open on that display: its heading stands in {@link #READ_OWNER}'s output, and no app's screen under it. False also
+     * when the output does not name the display (it could not be read).
+     */
+    static boolean empty(String out, int displayId) {
+        boolean heading = false;
+        int display = -1;
+        for (String line : out == null ? new String[0] : out.split("\n")) {
+            Matcher d = DISPLAY.matcher(line);
+            if (d.find() && !line.contains("ResumedActivity")) {
+                display = d.group(1).length() > 9 ? -1 : Integer.parseInt(d.group(1));
+                heading |= display == displayId;
+            } else if (display == displayId && line.contains("#0:") && RECORD.matcher(line).find()) {
+                return false;
+            }
+        }
+        return heading;
+    }
+
     /** The packages resumed on each display, read from {@link #READ}'s output. */
     static Map<Integer, Set<String>> resumed(String out) {
         Map<Integer, Set<String>> m = new HashMap<>();

@@ -501,7 +501,9 @@ final class Screen {
         return PowerSequence.run(new PowerSequence.Phone() {
                 @Override
                 public boolean awake() {
-                    return pm.isInteractive();
+                    // Round 74: while an app waits (HeldApp) its own display may count as the phone being in use, on a phone that refused to put
+                    // it to sleep (DisplayAwake.sleep): the phone's own screen decides then, or a Sleep that worked would end with the power key
+                    return pm.isInteractive() && !(HeldApp.waiting() && displayState(c) == android.view.Display.STATE_OFF);
                 }
 
                 @Override
@@ -1232,10 +1234,15 @@ final class Screen {
                 if (onScreen) {
                     old.noKeep = true; // round 74: no display of ours may be left when this app opens
                 }
-                old.endAndWait(10000); // round 40 (pre-release R1): the old one now leaves after at most one start step
+                // round 40 (pre-release R1): the old one now leaves after at most one start step. 15 s, was 10 (round 74 review 10): showing a
+                // waiting app again and letting it wait once more take at most 8 + 5 s on a phone that hardly answers
+                old.endAndWait(15000);
             }
+            DISPLAY_APPS.clear(); // round 74 review 4: the display before this one; a late Close app of an app on it is not about this one
             if (onScreen) {
                 HeldApp.end("an app on the phone's own screen was opened");
+            } else {
+                HeldApp.comingBack(c, app);
             }
         } else {
             // Round 43 (Mica D4): the newest video of the phone's own screen wins too. The Screen tab asks again after a drop, and the
@@ -1968,6 +1975,17 @@ final class Screen {
         }
     }
 
+    /** The phone is put to rest: nothing shown on the tablet now is kept for it when its video ends in a moment (StreamGuard, review 9). */
+    static void nothingMayWait(String why) {
+        HeldApp.locked(() -> {
+            LiveApp live = LIVE_APP.get();
+            if (live != null) {
+                live.noKeep = true;
+            }
+        });
+        HeldApp.end(why);
+    }
+
     /**
      * Round 74: Close app: the display that app was shown on does not wait for the tablet, neither when it waits already nor when its video
      * is only now ending. (By the app, so an order that comes late never touches the window opened after it.)
@@ -2018,11 +2036,12 @@ final class Screen {
         }
         int d = k.video.displayId;
         boolean there = false;
+        String seen = "";
         long until = SystemClock.elapsedRealtime() + 2500;
         while (!there && !gone.get() && SystemClock.elapsedRealtime() < until) {
             try {
-                java.util.Map<Integer, java.util.Set<String>> on = DisplayTop.resumed(Priv.run(DisplayTop.READ, 8).out);
-                there = on.containsKey(d);
+                seen = Priv.run(DisplayTop.READ_OWNER, 8).out;
+                there = DisplayTop.resumed(seen).containsKey(d);
                 if (!there) {
                     Thread.sleep(150); // its display has only just been switched on again
                 }
@@ -2034,7 +2053,9 @@ final class Screen {
             }
         }
         boolean front = app.equals(k.asked) || app.equals(k.shown);
-        asItWas[0] = there;
+        // review 7: "it had closed" is said only when Android's list has nothing open on that display; an app that is only slow to come back,
+        // or a list that could not be read, is brought to the front below, which changes nothing in an app that is there
+        asItWas[0] = there || !DisplayTop.empty(seen, d);
         if ((!there || !front) && !gone.get()) {
             String err = launchOnDisplay(c, app, d);
             if (err != null) {
@@ -2289,6 +2310,9 @@ final class Screen {
                     int len;
                     byte[] pic;
                     synchronized (b.in) { // round 74: one packet, whole; after gone, BuiltInVideo.hold reads on from the next one
+                        if (gone.get()) {
+                            return; // hold has read on already: what comes next is not this video's (review 1)
+                        }
                         len = b.in.readInt();
                         beat.helperAlive();
                         if (len == 0) { // round 44: a still screen's sign of life from the helper (ScreenEncoder.ALIVE_MS), not a picture
@@ -2298,7 +2322,7 @@ final class Screen {
                             rec.woken++;
                             continue;
                         }
-                        if (len == ScreenEncoder.HELD) {
+                        if (BuiltInVideo.isNote(len)) {
                             b.heldNote(len); // the video has ended and the app waits (HeldApp)
                             return;
                         }
@@ -2539,6 +2563,10 @@ final class Screen {
         ONLY_ON_DISPLAY.set(""); // pre-release R1: only this switch's own look counts (a failed launch never looks)
         String err = launchOnDisplay(c, pkg, d);
         if (err == null) {
+            if (APP_DISPLAY.get() == d) {
+                DISPLAY_APPS.add(pkg); // round 74 review 5: it is open there now, also when the video ends before the look below says so
+            }
+            HeldApp.opened(d, pkg);
             err = confirmOnDisplay(pkg, d, before, mine, seen);
         }
         String onIt = ONLY_ON_DISPLAY.get();
