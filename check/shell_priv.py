@@ -104,3 +104,60 @@ final class Toast {
     }
 }
 ''')
+
+# a check can ask the app what is on its screen (uiautomator waits for a quiet screen, which a window with moving numbers never has): broadcast lm.EYES -> log lines lmui
+A = D + "LinkMeterApp.java"
+t = open(A).read()
+assert t.count("        CrashNote.install(this);\n") == 1
+open(A, "w").write(t.replace("        CrashNote.install(this);\n", "        CrashNote.install(this);\n        LabEyes.open(this);\n"))
+open(D + "LabEyes.java", "w").write('''package com.tj.linkmeter;
+
+import android.view.View;
+import android.view.ViewGroup;
+import java.util.ArrayList;
+import java.util.List;
+
+final class LabEyes {
+    static void open(android.content.Context c) {
+        c.registerReceiver(new android.content.BroadcastReceiver() {
+            @Override
+            public void onReceive(android.content.Context x, android.content.Intent i) {
+                String id = i.getStringExtra("id");
+                try {
+                    Class<?> g = Class.forName("android.view.WindowManagerGlobal");
+                    java.lang.reflect.Field f = g.getDeclaredField("mViews");
+                    f.setAccessible(true);
+                    List<?> all = new ArrayList<Object>((List<?>) f.get(g.getMethod("getInstance").invoke(null)));
+                    for (int n = all.size() - 1; n >= 0; n--) {
+                        walk((View) all.get(n), id);
+                    }
+                } catch (Throwable t) {
+                    android.util.Log.i("lmui", id + " trouble " + t);
+                }
+                android.util.Log.i("lmui", id + " end");
+            }
+        }, new android.content.IntentFilter("lm.EYES"));
+    }
+
+    private static void walk(View v, String id) {
+        if (!v.isShown() || v.getWidth() == 0 || v.getHeight() == 0) {
+            return;
+        }
+        CharSequence s = v instanceof android.widget.TextView ? ((android.widget.TextView) v).getText() : null;
+        if (s == null || s.length() == 0) {
+            s = v.getContentDescription();
+        }
+        if (s != null && s.length() > 0) {
+            int[] at = new int[2];
+            v.getLocationOnScreen(at);
+            android.util.Log.i("lmui", id + " " + at[0] + " " + at[1] + " " + (at[0] + v.getWidth()) + " " + (at[1] + v.getHeight()) + " " + s.toString().replace((char) 10, ' '));
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int n = g.getChildCount() - 1; n >= 0; n--) {
+                walk(g.getChildAt(n), id);
+            }
+        }
+    }
+}
+''')

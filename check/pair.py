@@ -114,16 +114,19 @@ class Tab(On, phone.Adb):
         self.sh("am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n %s/.MainActivity" % PKG)
 
     def nodes(self):
-        s = self.sh("rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml > /dev/null 2>&1; cat /sdcard/u.xml", 40)
-        try:
-            root = ET.fromstring(s[s.index("<?xml"):])
-        except (ET.ParseError, ValueError):
-            return []
+        """What LinkMeter's own windows show, the one on top first: (words, bounds)."""
+        self.n = getattr(self, "n", 0) + 1; tag = "q%d" % self.n
+        self.sh("am broadcast -a lm.EYES -p %s --es id %s > /dev/null" % (PKG, tag), 20)
+        for _ in range(8):
+            l = [m.group(1) for m in re.finditer(r"lmui\s*\(\s*\d+\): %s (.*)" % tag, self.sh("logcat -d -v time -s lmui:I").replace("\r", ""))]
+            if l and l[-1] == "end":
+                break
+            time.sleep(0.25)
         o = []
-        for x in root.iter("node"):
-            m = re.match(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", x.get("bounds", ""))
+        for x in l:
+            m = re.match(r"(-?\d+) (-?\d+) (-?\d+) (-?\d+) (.*)", x)
             if m:
-                o.append((x.get("text") or x.get("content-desc") or "", tuple(int(v) for v in m.groups())))
+                o.append((m.group(5), tuple(int(m.group(k)) for k in (1, 2, 3, 4))))
         return o
 
     def find(self, text, secs=15, exact=False):
@@ -145,6 +148,9 @@ class Tab(On, phone.Adb):
     def shot(self, name):
         r = subprocess.run(["adb", "-s", self.serial, "exec-out", "screencap", "-p"], stdout=subprocess.PIPE, timeout=60)
         open("%s/%s-%s.png" % (OUT, PART, name), "wb").write(r.stdout)
+        if name in ("shown", "paused", "closed", "drawer", "restored") or name.startswith("no-"):
+            import base64
+            print("PNG %s-%s %s" % (PART, name, base64.b64encode(r.stdout).decode()))
 
     def said(self):
         """[(seconds of the day, words)] what LinkMeter said on the tablet since the log was cleared."""
@@ -166,6 +172,7 @@ p, t = P(print), Tab(print)
 p.setup(sys.argv[1], ["%s/lab-%s.apk" % (sys.argv[3], x) for x in ("one", "two", "slow", "hop")])
 air = Air(8765, p.port)
 t.root = lambda: None
+t.sh("settings put global hidden_api_policy 1")
 t.setup(sys.argv[2])
 FALSE = ("Touch is not available", "already open", "Could not open", "slower mode")
 
@@ -200,7 +207,9 @@ def helpers():
 
 
 def open_app(label="Lab One", pkg="lab.one"):
-    t.front(); time.sleep(2)
+    t.front(); time.sleep(4)
+    if not getattr(t, "told", 0):
+        t.told = 1; print("     the tablet's first screen:", [x for x, _ in t.nodes()][:40]); t.shot("no-first")
     if not t.tap("Screen", exact=True):
         return False
     time.sleep(4)
