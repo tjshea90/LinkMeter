@@ -275,7 +275,10 @@ def switch():
     t.clear(); ok(panel("Last app"), "Last app"); time.sleep(5); ok(shows("lab.slow", 5), "Last app: the one before", (p.truth(), t.words()))
     t.clear(); ok(panel("Recents"), "Recents"); time.sleep(3); b = t.find("(shown now)", 5); ok(b, "the drawer marks the app shown now", [x for x, _ in t.nodes() if "now" in x]); ok(t.find("Lab Slow (shown now)", 3), "and it is the right one"); t.shot("drawer"); t.tap("Lab One", 5); ok(shows("lab.one", 10), "Lab One is in front", p.truth()); time.sleep(2); false_ones("Recents")
     print("\n=== an app opens another app by itself")
-    p.app("lab.one", "other", app="lab.two"); time.sleep(3); t.clear(); ok(panel("Recents"), "Recents"); time.sleep(3); ok(t.find("Lab Two (shown now)", 5), "the tablet knows which one is in front", [x for x, _ in t.nodes() if "Lab" in x]); ok(t.tap("Lab One", 5, True), "tap Lab One"); ok(shows("lab.one", 10), "Lab One is in front again", p.truth()); time.sleep(2); false_ones("back to it")
+    from tab import Tablet
+    p.clear(); p.app("lab.one", "other", app="lab.two"); time.sleep(3); print("     then:", p.truth(), Tablet(p.port).ask("GET", "/screen/top", 10)[1], p.said()[-6:])
+    print("     ", p.sh("dumpsys activity activities 2>/dev/null | grep -E 'Display #[0-9]+|ResumedActivity|Hist +#[0-9]+:|Task[{]' | cut -c1-170").strip()[:3500])
+    t.clear(); ok(panel("Recents"), "Recents"); time.sleep(3); ok(t.find("Lab Two (shown now)", 5), "the tablet knows which one is in front", [x for x, _ in t.nodes() if "Lab" in x]); ok(t.tap("Lab One", 5, True), "tap Lab One"); ok(shows("lab.one", 10), "Lab One is in front again", p.truth()); time.sleep(2); false_ones("back to it")
     p.app("lab.one", "other", app="lab.two"); time.sleep(3); ok(panel("Last app"), "Last app"); time.sleep(4); ok(shows("lab.one", 5), "Last app goes back to the app that opened it", p.truth())
     ok(panel("Close app"), "Close app"); time.sleep(5); ok(not helpers(), "nothing left on the phone", helpers())
     ok(not p.crashes(), "no crash on the phone", p.crashes()); c = t.sh("logcat -b crash -d"); ok(PKG not in c, "no crash on the tablet", c[:900])
