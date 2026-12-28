@@ -2653,8 +2653,8 @@ final class Screen {
      */
     private static String confirmOnDisplay(String pkg, int d, String before, int mine, boolean[] onIt) {
         // Round 41 (Mica B1, Gemini B1/S1): the first look comes at once (most switches are there by then), not after a fixed 250 ms; an app
-        // that opened a screen of another package counts as there (DisplayTop.HANDED_OFF); the app from before still shown gets up to 4 s
-        // (a cold start in Battery Saver), "on the phone's own screen" is believed after 1 s; and every outcome goes to the Probe and the
+        // that opened a screen of another package counts as there (DisplayTop.HANDED_OFF); the app from before still shown gets up to 6 s
+        // (a cold start in Battery Saver), "on the phone's own screen" is believed after 3 s; and every outcome goes to the Probe and the
         // journal, so one switch on the phone shows which way it went and the shape of this phone's dump.
         long t0 = SystemClock.elapsedRealtime();
         String out = "";
@@ -2665,7 +2665,7 @@ final class Screen {
         while (verdict == DisplayTop.AGAIN) {
             try {
                 Thread.sleep(DisplayTop.delayBefore(looks));
-                out = Priv.run(DisplayTop.READ, 8).out;
+                out = Priv.run(DisplayTop.READ_OWNER, 8).out;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 verdict = DisplayTop.ASSUMED;

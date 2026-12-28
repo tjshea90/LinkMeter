@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
  * Round 40 (M3 of docs/REVIEW_v0.2.279.md, Mica A1): where an app really came up after the tablet's Home or Recents opened it on the
  * display shown on the tablet. "am start --display N" can print success while Android brought the app's old task up on the phone's own
  * screen instead (an app that was already open there), or the app closed at once. The phone reads the resumed activities per display
- * (READ, one shell call) and this pure class says what it saw. Pure Java, tested by tools/test/DisplayTopTest.java.
+ * (READ_OWNER, one shell call) and this pure class says what it saw. Pure Java, tested by tools/test/DisplayTopTest.java.
  *
  * It only says "elsewhere" or "not there" on clear evidence; when the phone's output has a shape it does not know, it says UNKNOWN and
  * the switch is taken as done, exactly as before round 40, so a new Android version can never make every switch fail.
@@ -19,9 +19,6 @@ import java.util.regex.Pattern;
 final class DisplayTop {
     private DisplayTop() {
     }
-
-    /** One shell call: the display headings and every resumed-activity line of the activity manager's dump. */
-    static final String READ = "dumpsys activity activities 2>/dev/null | grep -E 'Display #[0-9]+|ResumedActivity' | cut -c1-300 | head -60";
 
     /**
      * Round 74 (Tj: "linkmeter thinks a different app is open on screen than the app which is actually open"): the dump's own last line,
@@ -44,7 +41,10 @@ final class DisplayTop {
      */
     static final int HANDED_OFF = 4;
 
-    /** As {@link #READ}, with the first screen of every task too: whose task it is ({@link #owner}). */
+    /**
+     * One shell call: the display headings, every resumed-activity line of the activity manager's dump, and (round 74) the first screen of
+     * every task: whose task it is ({@link #owner}).
+     */
     static final String READ_OWNER = "dumpsys activity activities 2>/dev/null | grep -E 'Display #[0-9]+|ResumedActivity|Hist +#0:' | cut -c1-300 | head -200";
 
     private static final Pattern DISPLAY = Pattern.compile("Display #(\\d+)");
@@ -109,7 +109,7 @@ final class DisplayTop {
         return heading;
     }
 
-    /** The packages resumed on each display, read from {@link #READ}'s output. */
+    /** The packages resumed on each display, read from {@link #READ_OWNER}'s output. */
     static Map<Integer, Set<String>> resumed(String out) {
         Map<Integer, Set<String>> m = new HashMap<>();
         if (out == null) {
@@ -172,6 +172,9 @@ final class DisplayTop {
         if (here != null && !here.isEmpty()) {
             if (before != null && !before.isEmpty() && !here.contains(before)) {
                 return HANDED_OFF;
+            }
+            if (pkg.equals(owner(out, displayId))) {
+                return HANDED_OFF; // round 74: it opened a screen of the very app shown before (a sign-in tab of the browser), in its own task
             }
             return NOT_THERE;
         }

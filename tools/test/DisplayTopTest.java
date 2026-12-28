@@ -99,6 +99,16 @@ public class DisplayTopTest {
         check(DisplayTop.owner(switched, 4).equals("com.whatsapp"), "no list of screens: the resumed app itself");
         check(DisplayTop.owner(starting, 4).isEmpty(), "nothing resumed yet: nothing");
         check(DisplayTop.owner(null, 4).isEmpty() && DisplayTop.owner("nonsense", 4).isEmpty(), "no output: nothing");
+        String signIn = "Display #4 (activities from top to bottom):\n"
+                + "    topResumedActivity=ActivityRecord{29019044 u0 com.android.chrome/.CustomTab t12}\n"
+                + "    * Hist  #1: ActivityRecord{29019044 u0 com.android.chrome/.CustomTab t12}\n"
+                + "    * Hist  #0: ActivityRecord{186108371 u0 com.example.bank/.Main t12}\n"
+                + "    * Hist  #0: ActivityRecord{210633734 u0 com.android.chrome/.Main t11}\n"
+                + "Display #0 (activities from top to bottom):\n";
+        check(DisplayTop.where(signIn, "com.example.bank", 4, "com.android.chrome") == DisplayTop.HANDED_OFF,
+                "from the browser to an app that opens a browser page at once: it is there, no error");
+        check(DisplayTop.where(signIn.replace("com.example.bank/.Main t12", "com.example.bank/.Main t13"), "com.example.bank", 4, "com.android.chrome") == DisplayTop.NOT_THERE,
+                "the browser still in front and the app only behind it: not there");
         // is nothing open there any more ("had closed on the phone" is said only then)
         check(!DisplayTop.empty(tasks, 4) && !DisplayTop.empty(tasks, 0), "screens listed under a display: not empty");
         check(DisplayTop.empty("Display #4 (activities from top to bottom):\n" + tasks.substring(tasks.indexOf("Display #0")), 4), "a display with nothing under it: empty");
