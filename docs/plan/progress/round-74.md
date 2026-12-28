@@ -59,3 +59,13 @@ OLD app as shown -> its chip "(shown now)" only closes the drawer -> no way to s
 
 ## In the middle of
 - building: DisplayTop parser fix, task listener in the stream helper, hold, tablet side.
+
+
+## State 2026-12-28 22:15Z (built, being tried)
+- DONE in code (branch claude/runapp-pause-r74): DisplayTop fix + owner(); /screen/top; HeldApp + HoldRules (phone keeps the display, "&keep=600", X-Caps hold/kept);
+  ScreenEncoder "h N"/"r ..." lines and notes HELD/RESUMED_*; BuiltInVideo.hold/resume; AppStream pause card, Pause button, return goes on by itself, save/restore through
+  MainActivity.onSaveInstanceState; TouchLineRules (quiet touch line) in AppStream and ScreenTab; CtlChannel.whenLost; tests HoldRulesTest, TouchLineRulesTest,
+  DisplayTopTest (real Android 17 dumps), preview RunAppPausePreviewTest. TopWatch (ITaskStackListener) idea DROPPED: asking /screen/top when the drawer opens is enough.
+- Check branch claude/runapp-pause-r74-check: check/hold.py PART (basic|over|mixed|switches) on the Android 17 emulator, judged; run 52395853604 is the first one.
+- NEXT: read that run, fix, tablet emulator (Android 10) with the real AppStream against the phone emulator, old/new version mixes, battery/CPU numbers old vs new,
+  full tools/test.sh, HANDOFF.md + docs, one fresh reviewer, docs/PRERELEASE_REVIEW, release.
