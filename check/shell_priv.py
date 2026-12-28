@@ -119,7 +119,7 @@ import java.util.List;
 
 final class LabEyes {
     static void open(android.content.Context c) {
-        c.registerReceiver(new android.content.BroadcastReceiver() {
+        android.content.BroadcastReceiver eyes = new android.content.BroadcastReceiver() {
             @Override
             public void onReceive(android.content.Context x, android.content.Intent i) {
                 String id = i.getStringExtra("id");
@@ -136,7 +136,13 @@ final class LabEyes {
                 }
                 android.util.Log.i("lmui", id + " end");
             }
-        }, new android.content.IntentFilter("lm.EYES"));
+        };
+        android.content.IntentFilter f = new android.content.IntentFilter("lm.EYES");
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            c.registerReceiver(eyes, f, android.content.Context.RECEIVER_EXPORTED);
+        } else {
+            c.registerReceiver(eyes, f);
+        }
     }
 
     private static void walk(View v, String id) {
