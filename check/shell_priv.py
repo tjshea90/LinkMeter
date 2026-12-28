@@ -51,7 +51,10 @@ final class LabShell extends Process {
         return new java.io.ByteArrayInputStream(new byte[0]);
     }
 
-    @Override public int waitFor() {
+    @Override public int waitFor() throws InterruptedException {
+        while (!over) {
+            Thread.sleep(50);
+        }
         return 0;
     }
 
