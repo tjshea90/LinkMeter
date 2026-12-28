@@ -246,6 +246,7 @@ final class ScreenEncoder {
                     let(codec, surface);
                     codec = null;
                     surface = null;
+                    focusOn(android.view.Display.DEFAULT_DISPLAY);
                     if (awake != null) {
                         awake.sleep(); // else the phone counts as in use for one more screen timeout
                         awake = null;
@@ -282,6 +283,7 @@ final class ScreenEncoder {
                     if (awake != null) {
                         awake.wake(); // its own sleep ran on while nothing held it awake
                     }
+                    focusOn(displayId);
                     out.writeInt(h265 ? RESUMED_HEVC : RESUMED_AVC);
                     out.flush();
                 }
@@ -384,6 +386,22 @@ final class ScreenEncoder {
             String[] r = resumeAsked;
             resumeAsked = null;
             return r;
+        }
+    }
+
+    /**
+     * Round 74: which display Android takes for the one in use. The app opened last has it, and an app that waits on a dark display would keep
+     * it: a key pressed on the phone (or LinkMeter's own wake key) then waits for a window that cannot come, for up to half a minute, and
+     * Android may take the waiting app for one that hangs. So the phone's own screen gets it when an app is to wait, and the app's display
+     * when the app is shown again. Nothing is opened or moved on either.
+     */
+    private static void focusOn(int display) {
+        try {
+            Object binder = Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, "activity_task");
+            Object tasks = Class.forName("android.app.IActivityTaskManager$Stub").getMethod("asInterface", Class.forName("android.os.IBinder")).invoke(null, binder);
+            tasks.getClass().getMethod("focusTopTask", int.class).invoke(tasks, display);
+        } catch (Throwable t) {
+            System.err.println("no focus for display " + display + ": " + t); // before Android 12, or refused: a touch on the phone moves it
         }
     }
 
