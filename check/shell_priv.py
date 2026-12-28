@@ -75,3 +75,32 @@ final class LabShell extends Process {
     }
 }
 ''')
+
+# what the app says to its user goes to the log too, word for word, so a check can read it (lmsay)
+import glob
+D = "app/src/main/java/com/tj/linkmeter/"
+for f in glob.glob(D + "*.java"):
+    t = open(f).read()
+    n = t.replace("import android.widget.Toast;\n", "").replace("android.widget.Toast.", "Toast.")
+    if f.endswith("/AppStream.java"):
+        n = n.replace("    private void say(String text) {\n", "    private void say(String text) {\n        android.util.Log.i(\"lmsay\", \"WINDOW \" + text.replace('\\n', ' '));\n")
+        assert "WINDOW" in n
+    if f.endswith("/ScreenTab.java"):
+        i = n.index("void setStatus(String")
+        j = n.index("{\n", i) + 2
+        arg = n[i:j].split("String ")[1].split(")")[0]
+        n = n[:j] + "        android.util.Log.i(\"lmsay\", \"STATUS \" + %s);\n" % arg + n[j:]
+    if n != t:
+        open(f, "w").write(n)
+open(D + "Toast.java", "w").write('''package com.tj.linkmeter;
+
+final class Toast {
+    static final int LENGTH_SHORT = 0;
+    static final int LENGTH_LONG = 1;
+
+    static android.widget.Toast makeText(android.content.Context c, CharSequence t, int l) {
+        android.util.Log.i("lmsay", "TOAST " + t);
+        return android.widget.Toast.makeText(c, t, l);
+    }
+}
+''')
