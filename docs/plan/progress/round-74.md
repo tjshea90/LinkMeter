@@ -83,3 +83,9 @@ OLD app as shown -> its chip "(shown now)" only closes the drawer -> no way to s
 - cost.py: same processor time and memory as 0.2.365, a switch answers in 0.17 s instead of 1.15 s.
 - OPEN: a start or a return on a phone asleep longer than its lock delay (5 s) takes 7 to 9 s instead of 1.3; seen with both a new start and a waiting app; run 52408363711 (dark.py) prints the timeline, old and new.
 - check/png.sh idea: pictures are printed as base64 in the log (artifacts cannot be downloaded from the sandbox): /home/claude/notes/png.sh LOG.
+
+## 2026-12-29 00:05Z state
+- The 7 to 9 s return on a sleeping phone was the TEST'S own fault: its stand-in for Shizuku never told the app that a finished command had ended, so AppDark.panelOnLocked waited its whole 6 s. Fixed in check/shell_priv.py (a reader of its own). Real Shizuku says it at once.
+- But found on the way, a REAL fault of the pause: Android kept the waiting app's display as the one in use, so `input keyevent 0` hung 30 s ("Waiting because no window has focus but ActivityRecord{lab.one}"), and Android could have taken the waiting app for one that hangs. FIXED: ScreenEncoder.focusOn (IActivityTaskManager.focusTopTask(0) when the wait begins, the app's display when it is shown again).
+- "Lab Slow (shown now)" was RIGHT: the test app had crashed while opening another one, and the tablet followed what was really in front. Test app fixed.
+- Runs to read: 52411613647 (hold, pair, cost; harness still with the 6 s), then the newest one (same, harness fixed). If both are clean: full tools/test.sh, HANDOFF.md, plain tools/checkpoint.sh (release), check the APK.
