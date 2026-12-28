@@ -58,9 +58,14 @@ Now the picture ends and the display stays:
   (`StreamGuard.releaseAll`); another app started from the list; LinkMeter or Shizuku ending. NOT the phone or the tablet being locked or asleep.
 - **What runs while it waits:** nothing. No wake lock, no encoder, no sound, no touch line; the phone's text size, keyboard and so on are put back 5 s
   after the picture as ever (the stopped app does not notice: Android tells it only when it is shown, and they are set again before that).
+- **The phone's keys:** Android gives the keys to the display used last. An app that waits on a dark display kept them: a key (also LinkMeter's own wake
+  key) then waited up to 30 s for a window that could not come, a return to a sleeping phone took 8 s, and Android may take the waiting app for one that
+  hangs. So the helper gives the role back to the phone's own screen (`focusTopTask(0)`) when the wait begins, and to the app's display when it is shown.
 - **The app is not force-stopped when the time is over:** its screens close; a messaging app must still get its messages.
 - **The tablet's LinkMeter ended by Android meanwhile** (2 GB tablet): `MainActivity.onSaveInstanceState` keeps which app it was; the window comes back.
 - **A dropped hotspot:** the tablet's next picture request takes the display over from the old one, so an app no longer starts again after a drop.
+- **The app opened on the phone by hand meanwhile** (its icon, a notification): it comes up on the phone's own screen, as Android moves it there; the return
+  opens it on the tablet again and says that it was no longer waiting.
 - **Turned tablet, a few pixels more or less:** the app keeps its display as it is (`HoldRules.fits`); another "App size" or picture size chosen
   in the options starts it new.
 - **Older LinkMeter on one side:** nothing is kept, everything as before (the tablet's Pause button says that the phone needs the newest LinkMeter).
