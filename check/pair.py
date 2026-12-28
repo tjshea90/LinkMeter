@@ -237,6 +237,8 @@ def false_ones(what):
 def same(was, what, secs=40):
     a = time.time(); s = shows(secs=secs); took = time.time() - a; time.sleep(1.5); r = read()
     ok(s and r == was, what + ": the same screen, the code still typed", (was, r, "%.1f s" % took))
+    if took > 6:
+        print("     SLOW: %s" % [l[:200] for l in str(__import__("tab").Tablet(p.port).ask("GET", "/probe", 120)[1]).splitlines() if "Wake" in l or "Sleep" in l][-5:])
 
 
 def use():

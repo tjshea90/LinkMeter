@@ -137,6 +137,8 @@ def basic():
     ok(a2 - a <= 3, "the helper uses no processor time while it waits (1/100 s in 15 s)", a2 - a)
     print("     the app itself: %s hundredths, ticks %s -> %s" % (b2 - b, t1, t2))
     ok(not wakelocks(), "no wake lock while it waits", wakelocks())
+    f = re.findall(r"mTopFocusedDisplayId=(\d+)", p.sh("dumpsys window")); z = time.time(); p.sh("input keyevent 0"); z = time.time() - z
+    ok(z < 3, "a key pressed on the phone while it waits is not held up", ("%.1f s" % z, "display in use", f[:1]))
     print("     helper memory:", p.sh("dumpsys meminfo %s | grep -E 'TOTAL PSS|TOTAL:'" % pid).strip()[:120])
     print("     what the phone says it holds:", re.findall(r"an app waits[^;\"]*", str(T.ask("GET", "/status")[1]))[:1], [l for l in str(T.ask("GET", "/probe", 120)[1]).splitlines() if "waits" in l][:3])
     p.clear(); v = video(); c = Ctl(T)
@@ -193,7 +195,7 @@ def over():
     print("     ", re.sub(r"\s+", " ", p.sh("dumpsys power | grep -E 'mWakefulness=|Display Power: state|mHoldingDisplaySuspendBlocker|mHoldingWakeLockSuspendBlocker'")))
     ok("Awake" not in p.sh("dumpsys power | grep mWakefulness="), "the phone is asleep")
     ok(display() is not None, "the app still waits", p.truth())
-    v = video(keep=25); ok(v.wait(), "asked for on the sleeping phone: it shows", v.said()); ok("kept" in caps(v), "as it was", caps(v)); time.sleep(1); r = read(); ok(r and r[1] == "77", "with its code", r)
+    v = video(keep=25); ok(v.wait(), "asked for on the sleeping phone: it shows", v.said()); ok((v.first or 99) < 4, "and quickly", v.first); ok("kept" in caps(v), "as it was", caps(v)); time.sleep(1); r = read(); ok(r and r[1] == "77", "with its code", r)
     v.stop(); time.sleep(2); T.ask("POST", "/screen/off"); time.sleep(32)
     ok("Awake" not in p.sh("dumpsys power | grep mWakefulness="), "the time over does not light the phone up", p.sh("dumpsys power | grep mWakefulness=").strip()); quiet("time over on a sleeping phone")
     p.sh("input keyevent 224; wm dismiss-keyguard")
@@ -268,6 +270,7 @@ def mixed():
     v = video(); ok(v.wait() and "kept" in caps(v), "unlocked: as it was", v.said()); time.sleep(1); r = read(); ok(r and r[1] == "99", "with its code", r)
     v.stop(); fresh(); quiet("closed")
     ok(not p.crashes(), "no crash", p.crashes())
+    anr = [l[:160] for l in p.sh("logcat -d -b events -s am_anr").splitlines() if "am_anr" in l and ("lab." in l or "linkmeter" in l)]; ok(not anr, "nothing hung", anr)
 
 
 def switches():
