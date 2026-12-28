@@ -1,6 +1,8 @@
 package com.tj.linkmeter;
 
 import android.app.Dialog;
+import android.content.BroadcastReceiver;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.View;
@@ -126,6 +128,29 @@ public class RunAppPausePreviewTest {
         done(a, app);
     }
 
+    /** Review 2: a charger lights a tablet that has no lock screen, with the window still in front. */
+    @Test
+    public void nobodyIsThere() throws Exception {
+        MainActivity a = tablet();
+        Object app = window(a, "com.example.shop", "Example shop");
+        android.view.Window w = ((Dialog) get(app, "dlg")).getWindow();
+        focus(app, true);
+        BroadcastReceiver watch = (BroadcastReceiver) get(app, "screenWatch");
+        watch.onReceive(a, new Intent(Intent.ACTION_SCREEN_OFF));
+        pictureStops(app);
+        ((Runnable) get(app, "autoPause")).run();
+        check(paused(app) && !HoldAwakePreviewTest.kept(w), "the screen went off: paused, nothing holds it");
+        watch.onReceive(a, new Intent(Intent.ACTION_SCREEN_ON));
+        check(!paused(app), "it comes on again: the app goes on by itself");
+        check(!HoldAwakePreviewTest.kept(w), "but nobody has touched it: the tablet may go dark again as usual");
+        set(app, "video", null);
+        HoldAwakePreviewTest.run(app, "somebodyIsHere", NONE);
+        check(!(Boolean) get(app, "nobodyYet"), "the first touch: somebody is here");
+        HoldAwakePreviewTest.run(app, "keepScreenOn", new Class<?>[] {boolean.class}, true);
+        check(HoldAwakePreviewTest.kept(w), "held from then on");
+        done(a, app);
+    }
+
     @Test
     public void leavingPausesAndTheTimeEnds() throws Exception {
         MainActivity a = tablet();
@@ -204,6 +229,10 @@ public class RunAppPausePreviewTest {
         PreviewTest.settle();
         TextView chip = PreviewTest.findText(d, "Example shop (shown now)");
         ((View) chip.getParent()).performClick();
+        check(((TextView) get(app, "msg")).getVisibility() == View.GONE && !d.showing(), "an older phone cannot say what is in front: the drawer just closes, as before");
+        set(app, "phoneKnowsTop", true);
+        d.reveal();
+        ((View) PreviewTest.findText(d, "Example shop (shown now)").getParent()).performClick();
         check(((TextView) get(app, "msg")).getText().toString().startsWith("Opening Example shop"), "the phone has not said what is in front: a tap on the app shown now brings it there");
         set(app, "topSeen", true);
         HoldAwakePreviewTest.run(app, "unsay", NONE);

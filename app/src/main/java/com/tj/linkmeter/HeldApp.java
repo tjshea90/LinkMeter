@@ -47,8 +47,11 @@ final class HeldApp {
     private static Kept kept;
     private static long until;
     private static AlarmManager alarms;
-    /** The helper's own clock ends it this much after the phone app should have. */
-    private static final int HELPER_SPARE_S = 20;
+    /** The helper's own clock ends it this much after the phone app should have: more than {@link #COMING_BACK_S}. */
+    private static final int HELPER_SPARE_S = 60;
+    /** A tablet that asks for the app again while its time runs out gets this much more, once: waking the phone and its PIN take seconds. */
+    private static final int COMING_BACK_S = 30;
+    private static boolean prolonged;
     /** The helper lets its encoder go within a moment; one that does not answer in this time is not worth keeping. */
     private static final long HOLD_WAIT_MS = 5000;
 
@@ -78,18 +81,52 @@ final class HeldApp {
             old = clear();
             kept = k;
             until = SystemClock.elapsedRealtime() + seconds * 1000L;
-            try {
-                alarms = (AlarmManager) c.getApplicationContext().getSystemService(Context.ALARM_SERVICE);
-                // exact: an alarm for a listener needs no permission; it wakes a sleeping phone once, to let the app go
-                alarms.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, until, "linkmeter:waiting-app", TIME_OVER, new Handler(Looper.getMainLooper()));
-            } catch (RuntimeException e) {
-                alarms = null; // the helper's own clock then
-            }
+            prolonged = false;
+            setAlarm(c);
         }
         if (old != null) {
             old.video.close();
         }
         return true;
+    }
+
+    /** LOCK held. Set again for the same listener it replaces the one before. */
+    private static void setAlarm(Context c) {
+        try {
+            alarms = (AlarmManager) c.getApplicationContext().getSystemService(Context.ALARM_SERVICE);
+            // exact: an alarm for a listener needs no permission; it wakes a sleeping phone once, to let the app go
+            alarms.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, until, "linkmeter:waiting-app", TIME_OVER, new Handler(Looper.getMainLooper()));
+        } catch (RuntimeException e) {
+            alarms = null; // the helper's own clock then
+        }
+    }
+
+    /** A video of that app is asked for: the app must not be closed in the seconds until {@link #take} (review 3). */
+    static void comingBack(Context c, String app) {
+        synchronized (LOCK) {
+            long soon = SystemClock.elapsedRealtime() + COMING_BACK_S * 1000L;
+            if (kept != null && !prolonged && until < soon && kept.apps.contains(app)) {
+                prolonged = true;
+                until = soon;
+                setAlarm(c);
+            }
+        }
+    }
+
+    /** The tablet opened an app on that display while its video was ending: it is one of the waiting ones (review 5). */
+    static void opened(int displayId, String pkg) {
+        synchronized (LOCK) {
+            if (kept != null && kept.video.displayId == displayId) {
+                kept.apps.add(pkg);
+            }
+        }
+    }
+
+    /** Whether an app waits now. */
+    static boolean waiting() {
+        synchronized (LOCK) {
+            return kept != null;
+        }
     }
 
     private static final AlarmManager.OnAlarmListener TIME_OVER = () -> {
@@ -118,7 +155,7 @@ final class HeldApp {
         if (k == null) {
             return null;
         }
-        boolean fits = k.apps.contains(app) && HoldRules.fits(w, h, dpi, k.video.width, k.video.height, k.video.dpi);
+        boolean fits = k.apps.contains(app) && HoldRules.fits(w, h, dpi, k.video.askedWidth, k.video.askedHeight, k.video.dpi);
         if (fits && k.video.alive()) {
             return k;
         }

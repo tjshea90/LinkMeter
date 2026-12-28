@@ -473,7 +473,10 @@ final class AppStream {
         pausedTitle = (TextView) card.getChildAt(0);
         pausedText = Ui.hint(c, "");
         card.addView(pausedText, Ui.lp(c, 4));
-        pausedGo = Ui.primary(c, "Continue", v -> goOn());
+        pausedGo = Ui.primary(c, "Continue", v -> {
+            somebodyIsHere();
+            goOn();
+        });
         card.addView(pausedGo, Ui.lp(c, 14));
         card.addView(Ui.button(c, "Close app", v -> {
             closeOnPhone = true;
@@ -690,11 +693,11 @@ final class AppStream {
 
             @Override
             public void current(DrawerModel.App a) {
-                if (topSeen) {
-                    drawerClosed();
+                if (topSeen || !phoneKnowsTop) {
+                    drawerClosed(); // it is the one in front; or an older phone, which cannot say and would answer with its false error (review 8)
                 } else {
-                    // round 74: the phone has not said that this app is really the one in front (an older phone never does): it is brought
-                    // there. It used to only close the drawer, so with another app in front there was no way back to this one.
+                    // round 74: the phone can say which app is in front, and has not said this one: it is brought there. This used to only
+                    // close the drawer, so with another app in front there was no way back to this one.
                     switchTo(a.pkg, a.label);
                 }
             }
@@ -731,6 +734,7 @@ final class AppStream {
             immersive();
         }
         dlg.setOnKeyListener((d, code, e) -> {
+            somebodyIsHere();
             if (code == KeyEvent.KEYCODE_BACK) {
                 if (e.getAction() == KeyEvent.ACTION_UP) {
                     if (drawerShowing()) {
@@ -750,6 +754,7 @@ final class AppStream {
 
         vid.setListener((action, x, y) -> {
             if (action == 0) {
+                somebodyIsHere();
                 downPx = x;
                 downPy = y;
                 downAt = android.os.SystemClock.uptimeMillis();
@@ -1818,6 +1823,8 @@ final class AppStream {
 
     /** Round 74: the phone has said, since the drawer was opened, that the app this window takes as shown is the one really in front. */
     private boolean topSeen;
+    /** The phone's LinkMeter can say which app is in front (X-Caps "top" on the touch line). */
+    private boolean phoneKnowsTop;
 
     /**
      * Round 74 (Tj: "linkmeter thinks a different app is open on screen than the app which is actually open, which makes me not able to
@@ -1828,6 +1835,7 @@ final class AppStream {
     private void askTop(final Runnable then) {
         topSeen = false;
         CtlChannel cc = ctl;
+        phoneKnowsTop |= cc != null && cc.can("top");
         if (real || paused || cc == null || cc.isDead() || !cc.can("top")) {
             then.run();
             return;
@@ -2116,6 +2124,7 @@ final class AppStream {
         if (panel == null) {
             return;
         }
+        somebodyIsHere();
         fitPanel();
         panel.setVisibility(View.VISIBLE);
         panel.setTranslationX(panel.getLayoutParams().width > 0 ? panel.getLayoutParams().width : Ui.dp(act, 64));
@@ -2225,7 +2234,10 @@ final class AppStream {
         act.ui.removeCallbacks(pausedWords);
         if (!real && (!phoneHolds || stoppedAt == 0)) {
             say("Paused to save the batteries.\nTap here to continue " + label + "."); // an older phone, which keeps nothing
-            msg.setOnClickListener(v -> goOn());
+            msg.setOnClickListener(v -> {
+                somebodyIsHere();
+                goOn();
+            });
             return;
         }
         unsay();
@@ -2327,8 +2339,38 @@ final class AppStream {
     /** Round 50: this window has the focus now (the tablet may read its own clipboard only then). */
     private boolean winFocus;
 
+    /**
+     * Round 74 review 2: the tablet's screen went off, and since it came on again nobody has touched it. On a tablet without a lock screen a
+     * charger plugged in lights it with this window still in front, and the app goes on by itself then: the tablet may time out as usual until
+     * somebody is really there. A lock screen that was opened is somebody.
+     */
+    private boolean nobodyYet;
+    private boolean cameOnLocked;
+
+    private void somebodyIsHere() {
+        if (!nobodyYet) {
+            return;
+        }
+        nobodyYet = false;
+        if (open && !paused && video != null) {
+            keepScreenOn(true);
+        }
+    }
+
+    private boolean tabletLocked() {
+        try {
+            android.app.KeyguardManager km = (android.app.KeyguardManager) act.getSystemService(Context.KEYGUARD_SERVICE);
+            return km != null && km.isKeyguardLocked();
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     /** Round 57 review R1: the window keeps the tablet's screen on while the app plays, not while it is paused or has given up. */
     private void keepScreenOn(boolean on) {
+        if (on && nobodyYet) {
+            return; // it stays as it is until the first touch (somebodyIsHere)
+        }
         Dialog d = dlg;
         Window w = d == null ? null : d.getWindow();
         if (w == null) {
@@ -2400,7 +2442,10 @@ final class AppStream {
             }
             if (android.content.Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
                 leftSince = true;
+                nobodyYet = true;
+                cameOnLocked = false;
             } else {
+                cameOnLocked = tabletLocked();
                 cameBack(); // a tablet with no lock screen may leave the focus here: nothing else tells of the return
             }
         }
@@ -2438,6 +2483,9 @@ final class AppStream {
             CtlChannel cc = ctl;
             // round 50: a copy made in a tablet app while this was in the background goes to the phone's clipboard now
             ClipShare.tabletFocus(act, cc != null && !cc.isDead() && cc.can("clip"));
+            if (cameOnLocked && !tabletLocked()) {
+                somebodyIsHere(); // the lock screen was opened
+            }
             cameBack();
         } else {
             leftSince = true;

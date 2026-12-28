@@ -99,6 +99,10 @@ public class DisplayTopTest {
         check(DisplayTop.owner(switched, 4).equals("com.whatsapp"), "no list of screens: the resumed app itself");
         check(DisplayTop.owner(starting, 4).isEmpty(), "nothing resumed yet: nothing");
         check(DisplayTop.owner(null, 4).isEmpty() && DisplayTop.owner("nonsense", 4).isEmpty(), "no output: nothing");
+        // is nothing open there any more ("had closed on the phone" is said only then)
+        check(!DisplayTop.empty(tasks, 4) && !DisplayTop.empty(tasks, 0), "screens listed under a display: not empty");
+        check(DisplayTop.empty("Display #4 (activities from top to bottom):\n" + tasks.substring(tasks.indexOf("Display #0")), 4), "a display with nothing under it: empty");
+        check(!DisplayTop.empty("", 4) && !DisplayTop.empty(null, 4) && !DisplayTop.empty(tasks, 7), "not read, or a display it does not name: cannot tell, so not empty");
         // when to look again and when to answer
         check(DisplayTop.decide(DisplayTop.UNKNOWN, false, 0) == DisplayTop.ASSUMED, "a shape this phone does not give: taken as done at once");
         check(DisplayTop.decide(DisplayTop.HERE, true, 0) == DisplayTop.CONFIRMED, "here: confirmed");

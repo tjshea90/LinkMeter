@@ -588,3 +588,6 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-28T22:20:06Z WORK IN PROGRESS (not finished, not built): Round 74: the waiting app's display is put to sleep, so the phone can sleep
 - 2026-12-28T22:25:56Z WORK IN PROGRESS (not finished, not built): Round 74: guide and reference
 - 2026-12-28T22:32:58Z WORK IN PROGRESS (not finished, not built): Round 74: the helper answers a wait at once; a wait that fails says why in the phone's report
+- 2026-12-28T23:11:52Z WORK IN PROGRESS (not finished, not built): Round 74: the reviewer's findings
+- 2026-12-28T23:15:22Z WORK IN PROGRESS (not finished, not built): Round 74: the review's findings fixed (not run yet)
+- 2026-12-28T23:22:59Z WORK IN PROGRESS (not finished, not built): Round 74: checks for the review's findings

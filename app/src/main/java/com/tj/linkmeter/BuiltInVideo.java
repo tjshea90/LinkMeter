@@ -147,6 +147,8 @@ final class BuiltInVideo {
             }
             BuiltInVideo b = new BuiltInVideo(p, din, id, null);
             b.dpi = dpi;
+            b.askedWidth = w;
+            b.askedHeight = h;
             try {
                 if (f.length >= 4) {
                     b.width = Integer.parseInt(f[2]);
@@ -186,10 +188,17 @@ final class BuiltInVideo {
      * depends on the helper's death breaking the read, and waits at most a tenth of a second for it instead of up to 12 s).
      */
     boolean awaitFirst(long ms, StringBuilder why, java.util.concurrent.atomic.AtomicBoolean gone) {
+        if (gone != null && gone.get()) {
+            why.append("ended by a newer request");
+            return false; // round 74 review 1: and no reader is started that would outlive this wait
+        }
         final byte[][] pic = new byte[1][];
+        final int turn = readTurn.incrementAndGet();
         Thread t = new Thread(() -> {
             synchronized (in) { // round 74: whoever reads the pipe holds it, so a wait that was given up never reads beside the next reader
-                pic[0] = readPacket(in);
+                if (turn == readTurn.get()) {
+                    pic[0] = readPacket(in);
+                }
             }
         }, "linkmeter-stream-first");
         t.setDaemon(true);
@@ -261,7 +270,7 @@ final class BuiltInVideo {
     boolean hold(int seconds, long ms) {
         heldNote = 0;
         send("h " + seconds);
-        return awaitNote(ms) == ScreenEncoder.HELD;
+        return awaitNote(true, ms) == ScreenEncoder.HELD;
     }
 
     /**
@@ -272,9 +281,19 @@ final class BuiltInVideo {
         first = null;
         heldNote = 0;
         send("r " + kbps + " " + fps + " " + (hevc ? "hevc" : "avc") + " " + (vbr ? 1 : 0));
-        int n = awaitNote(ms);
-        return n == ScreenEncoder.RESUMED_AVC || n == ScreenEncoder.RESUMED_HEVC ? n : 0;
+        return awaitNote(false, ms);
     }
+
+    /** A packet length that is no picture but the helper's word about waiting. */
+    static boolean isNote(int len) {
+        return len == ScreenEncoder.HELD || len == ScreenEncoder.RESUMED_AVC || len == ScreenEncoder.RESUMED_HEVC;
+    }
+
+    /** Which wait may read the pipe: a thread of an earlier one that only now gets its turn reads nothing (review 1). */
+    private final java.util.concurrent.atomic.AtomicInteger readTurn = new java.util.concurrent.atomic.AtomicInteger();
+    /** The picture size that was asked for ({@link #width} is what the encoder took), for {@link HoldRules#fits}. */
+    int askedWidth;
+    int askedHeight;
 
     /** The last note about waiting that was read, whoever read it (the video's reader, or {@link #awaitNote}); 0: none since the last ask. */
     private volatile int heldNote;
@@ -283,16 +302,24 @@ final class BuiltInVideo {
         heldNote = note;
     }
 
-    /** Reads on until one of the notes about waiting comes (pictures before it are dropped). 0: the helper ended, or it took too long. */
-    private int awaitNote(long ms) {
+    /**
+     * Reads on until the note comes: that the app waits (held), or that it is shown again. Pictures before it are dropped, and so is the
+     * other note: the late answer to a question that was given up. A reader left over from before may read the note first: it is in
+     * heldNote then, whoever read it. 0: the helper ended, or it took too long.
+     */
+    private int awaitNote(boolean held, long ms) {
         final int[] got = new int[1];
+        final int turn = readTurn.incrementAndGet();
         Thread t = new Thread(() -> {
             synchronized (in) {
+                if (turn != readTurn.get()) {
+                    return;
+                }
                 try {
                     byte[] skip = new byte[16 * 1024];
-                    while (heldNote == 0) {
+                    while (heldNote == 0 || (heldNote == ScreenEncoder.HELD) != held) {
                         int len = in.readInt();
-                        if (len == ScreenEncoder.HELD || len == ScreenEncoder.RESUMED_AVC || len == ScreenEncoder.RESUMED_HEVC) {
+                        if (isNote(len)) {
                             heldNote = len;
                         } else if (len > 4 << 20 || (len < 0 && len != ScreenEncoder.WOKEN)) {
                             return;
@@ -337,8 +364,8 @@ final class BuiltInVideo {
             while (len == 0 || len == ScreenEncoder.WOKEN) {
                 len = in.readInt(); // round 44: the helper's sign of life (ScreenEncoder.ALIVE_MS) is not a picture, nor is its note
             }
-            if (len == ScreenEncoder.HELD) {
-                heldNote = len; // the app is to wait although it was only just being shown again
+            if (isNote(len)) {
+                heldNote = len; // the app is to wait although it was only just being shown again (or is shown again already): for awaitNote
                 return null;
             }
             if (len < 0 || len > (4 << 20)) {

@@ -104,7 +104,7 @@ final class StreamGuard {
             SOCKETS.clear();
             letGoAll();
         }
-        HeldApp.end(why); // round 74: nor does an app wait for the tablet then
+        Screen.nothingMayWait(why); // round 74: nor does an app wait for the tablet then
         if (!doomed.isEmpty()) {
             HotspotJournal.note(why + ": " + doomed.size() + " stream(s) closed");
         }
