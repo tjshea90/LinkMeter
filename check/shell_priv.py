@@ -20,7 +20,7 @@ final class LabShell extends Process {
 
     LabShell(String line) throws IOException {
         s = new Socket("127.0.0.1", 9977);
-        s.getOutputStream().write(("sh -c '" + line.replace("'", "'\\\\''") + "' </dev/null 2>&1; exit\\n").getBytes("UTF-8"));
+        s.getOutputStream().write(("exec sh -c '" + line.replace("'", "'\\\\''") + "' 2>&1\\n").getBytes("UTF-8")); // what follows on this socket is the command's own input
         s.getOutputStream().flush();
     }
 
