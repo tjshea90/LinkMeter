@@ -89,3 +89,10 @@ OLD app as shown -> its chip "(shown now)" only closes the drawer -> no way to s
 - But found on the way, a REAL fault of the pause: Android kept the waiting app's display as the one in use, so `input keyevent 0` hung 30 s ("Waiting because no window has focus but ActivityRecord{lab.one}"), and Android could have taken the waiting app for one that hangs. FIXED: ScreenEncoder.focusOn (IActivityTaskManager.focusTopTask(0) when the wait begins, the app's display when it is shown again).
 - "Lab Slow (shown now)" was RIGHT: the test app had crashed while opening another one, and the tablet followed what was really in front. Test app fixed.
 - Runs to read: 52411613647 (hold, pair, cost; harness still with the 6 s), then the newest one (same, harness fixed). If both are clean: full tools/test.sh, HANDOFF.md, plain tools/checkpoint.sh (release), check the APK.
+
+## 2026-12-29 00:45Z state
+- Run 52412954183 (code = 0f35e1b, harness fixed): hold basic/over/switches, pair switch/mix/mix2 all pass. Two things left:
+  1. pair "use": after "14 s without a word" (hotspot silent, then every held request arrives at once) the app was opened NEW (code lost, toast "was no longer waiting"). It had passed in two runs before. New check part "drops" (check/pair.py, 3 copies, 14 drops each, prints every request through the air and the phone's words on a failure).
+  2. hold "mixed": the home screen's app list does not open by a swipe while an app waits (icon not found, 3 runs in a row; passed once with a shorter swipe). New check/touch.py: does the phone's own screen take touches while an app waits? MUST be known before a release.
+- want.txt = "drops touch", run 52415265559.
+- Full tools/test.sh passed (0) on 0f35e1b's code (PacketCutterTest has one timing check that can fail on a busy machine; untouched by this round).
