@@ -3,9 +3,9 @@ package com.tj.linkmeter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Copies or moves files and folders from one {@link Store} to another (or within one): works out what is inside the folders,
@@ -316,29 +316,39 @@ final class TransferEngine {
             return d.policy;
         }
 
-        /** A name not taken in dir (on the destination), also counting names this transfer already made. */
+        /**
+         * A name not taken in dir (on the destination), also counting names this transfer already made. Only called for a name that the
+         * destination has just said is taken.
+         */
         String uniqueIn(String dir, String name, boolean isDir) throws IOException {
-            Set<String> taken = new HashSet<>();
+            Set<String> taken = new TreeSet<>(String.CASE_INSENSITIVE_ORDER); // shared storage takes "IMG_1.JPG" and "img_1.jpg" for one name
+            taken.add(name);
+            boolean ask = !name.chars().allMatch(c -> c < 128); // it may also take two ways of writing one accented letter for the same
             FsEntry d = dst.stat(dir);
             if (d != null && d.dir) {
                 List<FsEntry> there = dst.list(dir, false);
                 for (FsEntry e : there) {
                     taken.add(e.name);
                 }
-                if (there.size() >= DiskStore.MAX_LIST) { // the listing is cut: a name it does not show may still be taken
-                    return FsPath.unique(name, isDir, n -> {
-                        if (taken.contains(n)) {
-                            return true;
-                        }
-                        try {
-                            return dst.stat(FsPath.join(dir, n)) != null;
-                        } catch (IOException e) {
-                            return true;
-                        }
-                    });
-                }
+                ask |= there.size() >= DiskStore.MAX_LIST; // the listing is cut: a name it does not show may still be taken
             }
-            return FsPath.unique(name, isDir, taken::contains);
+            final boolean askIt = ask;
+            final IOException[] lost = {null};
+            String free = FsPath.unique(name, isDir, n -> {
+                if (taken.contains(n)) {
+                    return true;
+                }
+                try {
+                    return askIt && dst.stat(FsPath.join(dir, n)) != null;
+                } catch (IOException e) {
+                    lost[0] = e;
+                    return false; // ends the search: with no answer there is no knowing, and asking 10,000 times more would not help
+                }
+            });
+            if (lost[0] != null) {
+                throw lost[0];
+            }
+            return free;
         }
 
         void account(Item it, boolean copied) {
@@ -398,7 +408,8 @@ final class TransferEngine {
                 return;
             }
             String destTop = FsPath.join(dstDir, name);
-            boolean selfCopy = sameStore && FsPath.clean(destTop).equals(srcRoot);
+            // also under another spelling ("/trip/a.jpg" pasted into "/Trip"): "Replace" would write the file over itself and then delete it
+            boolean selfCopy = sameStore && FsPath.same(destTop, srcRoot);
             if (selfCopy && move) {
                 res.skipped++; // already there
                 skipRoot(items, ri, true);

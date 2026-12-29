@@ -613,3 +613,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-29T23:01:41Z WORK IN PROGRESS (not finished, not built): round 75: the separate pre-release review is done (docs/PRERELEASE_REVIEW_v0.2.369.md: R1-R7, O1); no finding repaired or checked yet
 - 2026-12-29T23:02:58Z WORK IN PROGRESS (not finished, not built): round 75: the reviewer's suggested repairs as one patch (NOT applied), its throwaway tests, and all test results: docs/plan/progress/r75-review/
 - 2026-12-29T23:03:30Z WORK IN PROGRESS (not finished, not built): round 75 handed over at the user's word: 46 items built, review done, R1-R7 and O1 not repaired yet; HANDOFF.md says how to go on
+- 2026-12-29T23:30:06Z WORK IN PROGRESS (not finished, not built): round 75: R1, O1 and R6 repaired (a folder under two spellings, Keep both beside other capitals, a dead link while naming), tests fail before and pass after; next R2-R5, R7

@@ -76,14 +76,22 @@ final class FsPath {
         return sb.length() == 0 ? "/" : sb.toString();
     }
 
-    /** Is path the same as dir, or somewhere inside it? "/ab" is NOT inside "/a". */
+    /**
+     * Do two paths mean the same thing? Shared storage ignores capitals: "/documents/a.pdf" and "/Documents/a.pdf" are one file there. On a
+     * storage that does not ignore them this answers "the same" too often, which only means that nothing is moved onto it.
+     */
+    static boolean same(String a, String b) {
+        return clean(a).equalsIgnoreCase(clean(b));
+    }
+
+    /** Is path the same as dir, or somewhere inside it? "/ab" is NOT inside "/a". Capitals make no difference, as in {@link #same}. */
     static boolean isSameOrUnder(String path, String dir) {
         String p = clean(path);
         String d = clean(dir);
         if (d.equals("/")) {
             return true;
         }
-        return p.equals(d) || p.startsWith(d + "/");
+        return p.regionMatches(true, 0, d, 0, d.length()) && (p.length() == d.length() || p.charAt(d.length()) == '/');
     }
 
     /** The part of path below dir, without a leading "/": "/a/b/c" relative to "/a" is "b/c". Empty if path is dir itself. */

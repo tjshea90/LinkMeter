@@ -1,7 +1,17 @@
-> **STATE OF THIS REVIEW (2026-12-29, 23:05Z): review done. NO finding is repaired in the branch yet, and none has been checked in the code by the finishing session yet**
-> ("Do not assume correctness": check each one in the code before fixing it). 369 is the number the next build-apk run would give the release; rename this file if the release
-> gets another. Everything below this line is the reviewer's report, word for word. Its paths under /home/claude/ were on a sandbox disk that is gone; what was kept of them (the tried
-> repairs as one patch, the throwaway tests, their results) is in `docs/plan/progress/r75-review/`.
+> **STATE OF THIS REVIEW (kept current by the third session, from 2026-12-29 23:25Z).** 369 is the number the next build-apk run would give the release; rename this file if the
+> release gets another. "What was done about each finding" comes first; everything below the line "# Review of round 75" is the reviewer's report, word for word. Its paths under
+> /home/claude/ were on a sandbox disk that is gone; what was kept of them is in `docs/plan/progress/r75-review/`.
+
+# What was done about each finding
+Each one was read in the code first, then shown by a test that fails on 29dc087's code, then repaired. "Before" below = that code.
+
+- **R1 REPAIRED** (`FsPath.same`, `FsPath.isSameOrUnder`, `TransferEngine.doRoot`). Real: before, "cut in /trip, paste into /Trip, Replace" left 0 of 3 files with "Moved 3 files", and 22 of 600 random stories
+  lost something. Now the engine takes two spellings for one folder: a cut does nothing ("skipped"), a copy makes "name (1)", a folder does not go into itself (the phone's own copy job, `DiskStore.copyTree`, says no as
+  well, so an older tablet is covered too). Tests: `TransferEngineTest.otherSpellings` and `randomSpellings` (a stand-in for a storage that ignores capitals), `FilesCoreTest`.
+- **O1 REPAIRED** (`TransferEngine.uniqueIn`). Real: before, "Keep both" of IMG_1.JPG beside img_1.jpg left only the new one. Capitals make no difference now, and for names with accents or other special letters the storage
+  itself is asked. An ordinary name costs exactly as many questions as before (3, tested). Tests: `otherSpellings`.
+- **R6 REPAIRED** (`TransferEngine.uniqueIn`). Real: before, 10,002 questions after the link died; now 1 per file, and the job ends with the reason. Test: `deadLinkWhileNaming`.
+- R2, R3, R4, R5, R7: open. O2, O3: open.
 
 # Review of round 75 (v0.2.367 6fab995 .. 95e404d), separate fresh-context reviewer
 

@@ -132,6 +132,9 @@ public final class FilesCoreTest {
         check(!FsPath.isSameOrUnder("/ab", "/a"), "/ab is not inside /a");
         check(FsPath.isSameOrUnder("/a", "/"), "everything is under the root");
         check(!FsPath.isSameOrUnder("/", "/a"), "the root is not inside /a");
+        check(FsPath.isSameOrUnder("/Trip/day/x", "/trip/Day") && FsPath.isSameOrUnder("/TRIP", "/trip"), "capitals make no difference on shared storage");
+        check(!FsPath.isSameOrUnder("/Trips/x", "/trip") && !FsPath.isSameOrUnder("/tr", "/trip"), "but a longer or shorter name does");
+        check(FsPath.same("/a//B/", "/A/b") && !FsPath.same("/a/b", "/a/c") && FsPath.same("/", ""), "two spellings of one path");
         eq(FsPath.relativeTo("/a/b/c", "/a"), "b/c", "relative");
         eq(FsPath.relativeTo("/a", "/a"), "", "relative to itself");
         eq(FsPath.relativeTo("/a/b", "/"), "a/b", "relative to the root");
