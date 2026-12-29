@@ -36,6 +36,16 @@ final class ActivityLogCard {
     /** Shared for the process's lifetime so a glance at another tab does not ask for the password again and again. */
     private static final ActivityLock LOCK = new ActivityLock();
 
+    /** The card (or the whole app) went out of sight: from now on the short while runs in which no password is asked for again. */
+    static void screenLeft() {
+        LOCK.left(SystemClock.elapsedRealtime());
+    }
+
+    /** The card (or an open viewer) is back in sight: true when it was away for too long, and the password is needed again. */
+    static boolean expired() {
+        return LOCK.needsUnlock(SystemClock.elapsedRealtime());
+    }
+
     private final MainActivity act;
     final LinearLayout view;
     private final Ui.Toggle toggle;
@@ -442,9 +452,14 @@ final class ActivityLogCard {
                 .setNegativeButton("Cancel", null);
         b.setPositiveButton("Unlock", null); // wired below: a wrong password must not close the dialog
         AlertDialog d = TextsViews.show(b);
-        d.setOnCancelListener(dd -> cb.done(null));
+        boolean[] cancelled = {false}; // main thread only: a check still running then must not carry the action out after all
+        d.setOnCancelListener(dd -> {
+            cancelled[0] = true;
+            cb.done(null);
+        });
         Button cancelBtn = d.getButton(AlertDialog.BUTTON_NEGATIVE);
         cancelBtn.setOnClickListener(v -> {
+            cancelled[0] = true;
             d.dismiss();
             cb.done(null);
         });
@@ -460,6 +475,9 @@ final class ActivityLogCard {
             new Thread(() -> {
                 SecretKey key = tryPassword(typed);
                 act.ui.post(() -> {
+                    if (cancelled[0]) {
+                        return;
+                    }
                     if (key != null) {
                         d.dismiss();
                         cb.done(key);
@@ -502,9 +520,14 @@ final class ActivityLogCard {
                 .setNegativeButton("Cancel", null);
         b.setPositiveButton("Save", null);
         AlertDialog d = TextsViews.show(b);
-        d.setOnCancelListener(dd -> cb.done(false, null));
+        boolean[] cancelled = {false}; // main thread only, as in unlock(): a password still being made then is not saved
+        d.setOnCancelListener(dd -> {
+            cancelled[0] = true;
+            cb.done(false, null);
+        });
         Button cancelBtn = d.getButton(AlertDialog.BUTTON_NEGATIVE);
         cancelBtn.setOnClickListener(v -> {
+            cancelled[0] = true;
             d.dismiss();
             cb.done(false, null);
         });
@@ -530,17 +553,22 @@ final class ActivityLogCard {
             new Thread(() -> {
                 SecretKey logKey = existingLogKeyOrNull != null ? existingLogKeyOrNull : ActivityCrypto.randomLogKey();
                 byte[] salt = ActivityCrypto.randomSalt();
-                boolean ok;
+                String made = null;
                 try {
                     SecretKey passwordKey = ActivityCrypto.deriveKey(typed, salt, ActivityCrypto.ITERATIONS);
-                    String wrapped = ActivityCrypto.wrap(logKey, passwordKey);
-                    Cfg.setActivityPassword(act, salt, ActivityCrypto.ITERATIONS, wrapped);
-                    ok = true;
+                    made = ActivityCrypto.wrap(logKey, passwordKey);
                 } catch (Exception e) {
-                    ok = false;
+                    // said below
                 }
-                boolean finalOk = ok;
+                String wrapped = made;
                 act.ui.post(() -> {
+                    if (cancelled[0]) {
+                        return;
+                    }
+                    boolean finalOk = wrapped != null;
+                    if (finalOk) {
+                        Cfg.setActivityPassword(act, salt, ActivityCrypto.ITERATIONS, wrapped);
+                    }
                     d.dismiss();
                     if (!finalOk) {
                         Toast.makeText(act, "Could not save the password. Nothing changed.", Toast.LENGTH_LONG).show();

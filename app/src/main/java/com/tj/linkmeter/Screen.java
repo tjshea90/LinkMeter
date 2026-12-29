@@ -102,7 +102,7 @@ final class Screen {
         if ("/screen/state".equals(r.path)) {
             // "vn" is this phone's app version, so the tablet can tell if the phone was left on an older build.
             String vn = Updater.versionName(c).replaceAll("[^0-9A-Za-z._-]", "");
-            Http.json(out, 200, "{\"on\":" + pm.isInteractive() + ",\"locked\":" + km.isKeyguardLocked()
+            Http.json(out, 200, "{\"on\":" + phoneAwake(c, pm) + ",\"locked\":" + km.isKeyguardLocked()
                     + ",\"prof\":" + RemoteProfile.isOn(c) + ",\"ds\":" + displayState(c) + ",\"vn\":\"" + vn + "\"}");
             return;
         }
@@ -251,7 +251,7 @@ final class Screen {
                     String pin = body(r, 40).trim();
                     String said;
                     synchronized (UNLOCK_LOCK) {
-                        said = unlock(km, pm, pin, new int[1]);
+                        said = unlock(c, km, pm, pin, new int[1]);
                     }
                     ok(out, said);
                     break;
@@ -327,6 +327,14 @@ final class Screen {
         } catch (RuntimeException e) {
             return 0;
         }
+    }
+
+    /**
+     * Is the phone itself in use? Android says "interactive" for the whole phone, and an app that waits on a display of its own (HeldApp) can
+     * keep that true with the phone's own screen dark: its screen decides then.
+     */
+    static boolean phoneAwake(Context c, PowerManager pm) {
+        return pm.isInteractive() && !(HeldApp.waiting() && displayState(c) == Display.STATE_OFF);
     }
 
     /** Runs one shell command for Sleep or Wake; what happened, in a few words, for the trace. */
@@ -416,12 +424,12 @@ final class Screen {
                     + back.how + ")" : "") : "not carried out: a Sleep the tablet sent after it was carried out first") + (waitNote.isEmpty() ? "" : "; " + waitNote);
             logPower(arrived, true, src, waited, SystemClock.elapsedRealtime() - t0, how);
             Http.json(out, 200, "{\"ok\":true,\"skipped\":true,\"out\":\"Not woken: the tablet asked for Sleep after this.\",\"on\":"
-                    + pm.isInteractive() + ",\"ds\":" + displayState(c) + ",\"how\":" + org.json.JSONObject.quote(how) + "}");
+                    + phoneAwake(c, pm) + ",\"ds\":" + displayState(c) + ",\"how\":" + org.json.JSONObject.quote(how) + "}");
             return;
         }
         String how = res.how + (unlocked.isEmpty() ? "" : "; " + unlocked) + (waitNote.isEmpty() ? "" : "; " + waitNote);
         logPower(arrived, wantOn, src, waited, SystemClock.elapsedRealtime() - t0, (res.reached ? "" : "NOT reached: ") + how);
-        String state = ",\"on\":" + pm.isInteractive() + ",\"ds\":" + displayState(c)
+        String state = ",\"on\":" + phoneAwake(c, pm) + ",\"ds\":" + displayState(c)
                 + ",\"how\":" + org.json.JSONObject.quote(how);
         if (res.reached) {
             Http.json(out, 200, "{\"ok\":true,\"out\":\"" + (wantOn ? "Screen on." + (unlocked.startsWith("Unlocked") ? " Unlocked." : "") : "Screen off.") + "\"" + state + "}");
@@ -503,7 +511,7 @@ final class Screen {
                 public boolean awake() {
                     // Round 74: while an app waits (HeldApp) its own display may count as the phone being in use, on a phone that refused to put
                     // it to sleep (DisplayAwake.sleep): the phone's own screen decides then, or a Sleep that worked would end with the power key
-                    return pm.isInteractive() && !(HeldApp.waiting() && displayState(c) == android.view.Display.STATE_OFF);
+                    return phoneAwake(c, pm);
                 }
 
                 @Override
@@ -582,7 +590,7 @@ final class Screen {
                 }
                 PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
                 int[] verdict = {UnlockTry.UNSURE};
-                String res = unlock(km, pm, PhonePin.get(c), verdict);
+                String res = unlock(c, km, pm, PhonePin.get(c), verdict);
                 PhonePin.typed(c, verdict[0]); // round 46: a dark screen counts for nothing, a doubt only toward its own cap (UnlockTry)
                 return res;
             } catch (IOException | RuntimeException e) {
@@ -595,7 +603,7 @@ final class Screen {
      * Types the PIN on the lock screen. Only if the phone really is locked, so it never types into an app. verdict[0] says what the try
      * tells about the PIN (UnlockTry): round 46, only a try that surely reached a lit PIN pad can count as a wrong PIN.
      */
-    private static String unlock(KeyguardManager km, PowerManager pm, String pin, int[] verdict) throws IOException {
+    private static String unlock(Context c, KeyguardManager km, PowerManager pm, String pin, int[] verdict) throws IOException {
         if (!pin.matches("[0-9]{4,16}")) {
             throw new IllegalArgumentException("A PIN is 4 to 16 digits.");
         }
@@ -604,13 +612,13 @@ final class Screen {
             return "The phone is already unlocked.";
         }
         // round 46: the digits go only to a lit lock screen. Both callers woke the phone already; from deep sleep it can take a moment
-        if (!pm.isInteractive()) {
+        if (!phoneAwake(c, pm)) {
             Priv.run("input keyevent 224", 8);
             long until = SystemClock.elapsedRealtime() + UnlockTry.WAKE_WAIT_MS;
-            while (!pm.isInteractive() && SystemClock.elapsedRealtime() < until && !Thread.currentThread().isInterrupted()) {
+            while (!phoneAwake(c, pm) && SystemClock.elapsedRealtime() < until && !Thread.currentThread().isInterrupted()) {
                 nap(100);
             }
-            if (!pm.isInteractive()) {
+            if (!phoneAwake(c, pm)) {
                 verdict[0] = UnlockTry.UNSURE;
                 return "Still locked: the phone's screen did not come on, so the PIN was not typed.";
             }
@@ -636,14 +644,14 @@ final class Screen {
         for (int i = 0; i < pin.length(); i++) {
             keys.append(7 + (pin.charAt(i) - '0')).append(' '); // KEYCODE_0 is 7
         }
-        boolean awakeBefore = pm.isInteractive();
+        boolean awakeBefore = phoneAwake(c, pm);
         Priv.run("input keyevent " + keys + "; sleep 0.2; input keyevent 66", 15);
         long gone = SystemClock.elapsedRealtime() + UnlockTry.GONE_WAIT_MS; // the lock screen takes a moment to go (longer on Samsung)
         while (km.isKeyguardLocked() && SystemClock.elapsedRealtime() < gone && !Thread.currentThread().isInterrupted()) {
             nap(150);
         }
         boolean locked = km.isKeyguardLocked();
-        verdict[0] = UnlockTry.judge(awakeBefore, pm.isInteractive(), locked, Thread.currentThread().isInterrupted());
+        verdict[0] = UnlockTry.judge(awakeBefore, phoneAwake(c, pm), locked, Thread.currentThread().isInterrupted());
         if (!locked) {
             return "Unlocked.";
         }
@@ -896,7 +904,7 @@ final class Screen {
             Http.err(out, 409, "no app is shown on the tablet right now."); // never the phone's own screen in its place
             return;
         }
-        if (!app && !pm.isInteractive()) {
+        if (!app && !phoneAwake(c, pm)) {
             Http.err(out, 409, "the phone's screen is off. Wake it first.");
             return;
         }
@@ -1261,7 +1269,7 @@ final class Screen {
                 return; // round 44: a newer request of the phone's screen ended this one while it waited: it opens nothing
             }
         }
-        if (!appMode && !onScreen && !pm.isInteractive()) {
+        if (!appMode && !onScreen && !phoneAwake(c, pm)) {
             rec.end = "the phone's screen was off";
             Http.json(out, 200, "{\"off\":true}");
             return;
@@ -1272,7 +1280,7 @@ final class Screen {
             // an app on its own display needs a phone that is awake (it is kept awake, dimmed, while the app is shown) and unlocked
             // (a locked phone keeps the app from starting): wake it and type the PIN kept on the phone, so the user never has to
             try {
-                if (!pm.isInteractive()) {
+                if (!phoneAwake(c, pm)) {
                     powerNow(c, true, false);
                 }
                 unlockSaid = unlockIfSaved(c);
@@ -2879,7 +2887,7 @@ final class Screen {
 
     private static void frameLocked(Context c, Http.Req r, OutputStream out, PowerManager pm)
             throws IOException {
-        if (!pm.isInteractive()) {
+        if (!phoneAwake(c, pm)) {
             Http.json(out, 200, "{\"off\":true}");
             return;
         }

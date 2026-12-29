@@ -605,3 +605,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-29T03:03:32Z round 74: no more wrong errors when an app or the screen starts; switching between apps knows which app is really open; an app waits on the phone exactly as it is while you use another tablet app (Pause does it by hand) and closes by itself after 10 minutes
 - 2026-12-29T03:08:50Z docs: round 74 closed, false errors, switching and pause released as v0.2.367
 - 2026-12-29T18:03:12Z WORK IN PROGRESS (not finished, not built): round 75: F1-F6, F10, F11, F40, F41, F43-F45 built (compiles); the rest of docs/AUDIT_R75.md is open
+- 2026-12-29T18:05:26Z WORK IN PROGRESS (not finished, not built): round 75: F7-F9, F12-F18, F22, F28, F29 built (compiles); next F19-F21, F24, F35, F36, F42 (engines)

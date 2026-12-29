@@ -52,6 +52,10 @@ final class ActivityLogView {
     }
 
     static void resumeOpen() {
+        if (current != null && ActivityLogCard.expired()) {
+            closeOpen(); // away for longer than the short while: the password is asked for again
+            return;
+        }
         if (current != null) {
             current.resume();
         }

@@ -204,7 +204,7 @@ final class ClipShare {
      * phone has given the focus to this list, so the tablet's clipboard is read here, before the list opens (Android 10 reads it only
      * while LinkMeter has the focus, which a dialog of LinkMeter's own keeps).
      */
-    static void menu(final MainActivity act, final Context themed) {
+    static AlertDialog menu(final MainActivity act, final Context themed) {
         final ScreenPrefs prefs = new ScreenPrefs(act);
         final boolean on = prefs.clipShare();
         String[] items = {
@@ -212,7 +212,7 @@ final class ClipShare {
             "Send the tablet's copy to the phone",
             on ? "Stop sharing copy and paste by itself" : "Share copy and paste by itself",
         };
-        new AlertDialog.Builder(themed).setTitle("Copy and paste")
+        return new AlertDialog.Builder(themed).setTitle("Copy and paste")
                 .setItems(items, (d, which) -> {
                     if (which == 0) {
                         Call.runOverHotspot(act, "GET", "/screen/clip?fresh=1", 16000, (ok, text, json) -> {

@@ -47,6 +47,9 @@ final class HeldApp {
     private static Kept kept;
     private static long until;
     private static AlarmManager alarms;
+    private static Context app;
+    /** Stands for the time running out in {@link Awake}. */
+    private static final Object OVER = new Object();
     /** The helper's own clock ends it this much after the phone app should have: more than {@link #COMING_BACK_S}. */
     private static final int HELPER_SPARE_S = 60;
     /** A tablet that asks for the app again while its time runs out gets this much more, once: waking the phone and its PIN take seconds. */
@@ -93,7 +96,8 @@ final class HeldApp {
     /** LOCK held. Set again for the same listener it replaces the one before. */
     private static void setAlarm(Context c) {
         try {
-            alarms = (AlarmManager) c.getApplicationContext().getSystemService(Context.ALARM_SERVICE);
+            app = c.getApplicationContext();
+            alarms = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
             // exact: an alarm for a listener needs no permission; it wakes a sleeping phone once, to let the app go
             alarms.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, until, "linkmeter:waiting-app", TIME_OVER, new Handler(Looper.getMainLooper()));
         } catch (RuntimeException e) {
@@ -130,14 +134,25 @@ final class HeldApp {
     }
 
     private static final AlarmManager.OnAlarmListener TIME_OVER = () -> {
-        // on the main thread; closing the helper is a call to Shizuku, so it is made on a thread of its own
+        // on the main thread; closing the helper is a call to Shizuku, so it is made on a thread of its own. Android's own hold on the
+        // processor ends with this method, so the thread brings one of its own along
+        Context c = app;
+        if (c != null) {
+            Awake.work(c, OVER, 30_000);
+        }
         Thread t = new Thread(() -> {
-            synchronized (LOCK) {
-                if (kept == null || SystemClock.elapsedRealtime() < until) {
-                    return; // taken back a moment ago, and perhaps waiting again since
+            try {
+                Kept k;
+                synchronized (LOCK) { // looked at and taken in one go: an app that begins to wait right now is not this one
+                    if (kept == null || SystemClock.elapsedRealtime() < until) {
+                        return; // taken back a moment ago, and perhaps waiting again since
+                    }
+                    k = clear();
                 }
+                closed(k, "nobody came back in time");
+            } finally {
+                Awake.workDone(OVER);
             }
-            end("nobody came back in time");
         }, "linkmeter-waiting-over");
         t.setDaemon(true);
         t.start();
@@ -172,9 +187,13 @@ final class HeldApp {
             k = clear();
         }
         if (k != null) {
-            k.video.close();
-            HotspotJournal.note("the waiting app " + k.asked + " was closed: " + why);
+            closed(k, why);
         }
+    }
+
+    private static void closed(Kept k, String why) {
+        k.video.close();
+        HotspotJournal.note("the waiting app " + k.asked + " was closed: " + why);
     }
 
     /** Whether that app waits (it is the one shown when the wait began, or was asked for last). */

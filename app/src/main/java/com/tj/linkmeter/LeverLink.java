@@ -80,7 +80,7 @@ final class LeverLink implements LeverRun.Link {
 
     @Override
     public void awake(boolean on) {
-        act.setHoldAwake(on);
+        act.setLeverAwake(on);
     }
 
     // ------------------------------------------------------------ reading what the phone sent

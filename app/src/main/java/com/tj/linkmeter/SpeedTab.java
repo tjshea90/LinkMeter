@@ -23,6 +23,8 @@ final class SpeedTab extends Tab {
     private HandlerThread worker;
     private volatile Handler bg;
     private volatile boolean polling;
+    /** Main thread only: this tab is on the screen. */
+    private boolean shown;
     private volatile int from;
     private volatile boolean running;
     private int failures;
@@ -43,7 +45,11 @@ final class SpeedTab extends Tab {
                 return;
             }
             final Poll p = fetch();
-            act.ui.post(() -> apply(p));
+            act.ui.post(() -> {
+                if (bg == h) { // an answer of a polling that ended since must not paint over, or stop, a new one
+                    apply(p);
+                }
+            });
             if (polling && bg == h && (p.json == null || isRunning(p.json))) {
                 h.postDelayed(this, p.bluetooth ? 1500 : 400);
             }
@@ -83,11 +89,13 @@ final class SpeedTab extends Tab {
 
     @Override
     void onShow() {
+        shown = true;
         startPolling();
     }
 
     @Override
     void onHide() {
+        shown = false;
         stopPolling();
     }
 
@@ -135,7 +143,9 @@ final class SpeedTab extends Tab {
             running = true;
             button.setText("Stop");
             stopPolling();
-            startPolling();
+            if (shown) { // the answer may come after the tab was left; onShow asks again
+                startPolling();
+            }
         });
     }
 

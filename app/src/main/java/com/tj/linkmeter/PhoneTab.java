@@ -489,6 +489,7 @@ final class PhoneTab extends Tab {
     @Override
     void onShow() {
         shown = true;
+        ActivityLogCard.expired(); // back in time, or locked again: the Activity Log's own password (ActivityLock)
         readVersion(); // once, not at every tick: it reads the update log
         if (worker == null) {
             worker = new HandlerThread("linkmeter-phone-screen");
@@ -504,6 +505,7 @@ final class PhoneTab extends Tab {
     @Override
     void onHide() {
         shown = false;
+        ActivityLogCard.screenLeft();
         Handler h = bg;
         bg = null;
         if (h != null) {

@@ -592,7 +592,7 @@ final class AppStream {
         // round 50 (docs/CLIPBOARD.md): copy and paste between the phone and the tablet, by hand (it also goes by itself)
         bar.addView(new BarButton(c, Icons.Kind.CLIPBOARD, "Copy paste", v -> {
             hidePanel();
-            ClipShare.menu(act, c);
+            ownMenu = ClipShare.menu(act, c);
         }));
         // round 62 (docs/SCREENSHOT.md): a screenshot of this app, saved on the phone; an app on the phone's own screen: of that screen
         bar.addView(new BarButton(c, Icons.Kind.SCREENSHOT, "Screenshot", v -> {
@@ -1040,6 +1040,7 @@ final class AppStream {
                                 }
                                 if (++damagedCount > 6) {
                                     stopVideo();
+                                    stopSound(); // no sound of an app whose picture is given up; a try again starts it with the picture
                                     say("The picture keeps arriving damaged (" + why + ").\n\nTap here to try again.");
                                     gaveUp = true;
                                     keepScreenOn(false); // round 64: nothing retries by itself, so the tablet may time out
@@ -1098,6 +1099,8 @@ final class AppStream {
             // round 64: given up, so nothing retries by itself: the tablet may time out as usual. Its screen going off then pauses
             // this window half a minute later (screenWatch), which also stops the sound and the touch line and lets the phone sleep
             gaveUp = true;
+            stopSound(); // as above: "Tap here to try again" is silent
+            soundFails = 0;
             keepScreenOn(false);
             msg.setOnClickListener(v -> {
                 msg.setOnClickListener(null);
@@ -2198,7 +2201,29 @@ final class AppStream {
     // ------------------------------------------------------------ leaving, and saving the batteries
 
     /** The tablet's screen went elsewhere (Home, another app, the screen turning off): the video would only waste both batteries. */
-    private final Runnable autoPause = this::pauseNow;
+    private final Runnable autoPause = this::pauseDue;
+
+    /** This window's own "Copy and paste" list: it takes the focus as another app would, but nobody has left (main thread only). */
+    private android.app.AlertDialog ownMenu;
+
+    private boolean ownMenuShows() {
+        return ownMenu != null && ownMenu.isShowing();
+    }
+
+    /**
+     * Half a minute without the focus. While this window's own list is open and LinkMeter is in front, the user is still here: looked at again
+     * half a minute later, because this window hears nothing when Home is pressed over the list.
+     */
+    private void pauseDue() {
+        if (ownMenuShows()) {
+            if (act.inFront()) {
+                schedulePause();
+                return;
+            }
+            leftSince = true;
+        }
+        pauseNow();
+    }
 
     /**
      * The picture, the sound and the touch line end. Round 74: the app stays on the phone exactly as it is (HeldApp there) for
@@ -2209,6 +2234,9 @@ final class AppStream {
             return;
         }
         paused = true;
+        if (drawerShowing()) {
+            drawer.hide(); // it lies over the card that says "paused". Not drawerClosed(): that may open the keyboard again
+        }
         act.ui.removeCallbacks(reopenOnField);
         act.ui.removeCallbacks(ctlRetry);
         stopVideo();
@@ -2328,7 +2356,9 @@ final class AppStream {
         if (!open || !paused || !winFocus || !screenIsOn() || !(phoneHolds || real)) {
             return;
         }
-        int d = HoldRules.back(leftSince, stoppedAt, android.os.SystemClock.elapsedRealtime());
+        // an app on the phone's own screen waits for nobody's clock: it is simply still there
+        int d = real ? (leftSince ? HoldRules.GO_ON : HoldRules.STAY)
+                : HoldRules.back(leftSince, stoppedAt, android.os.SystemClock.elapsedRealtime());
         if (d == HoldRules.GO_ON) {
             goOn();
         } else if (d == HoldRules.OVER) {
@@ -2488,7 +2518,9 @@ final class AppStream {
             }
             cameBack();
         } else {
-            leftSince = true;
+            if (!ownMenuShows() || !act.inFront()) {
+                leftSince = true;
+            }
             if (!paused) {
                 schedulePause();
             }
@@ -2550,6 +2582,10 @@ final class AppStream {
             }
         }
         cancelPause();
+        if (ownMenuShows()) {
+            ownMenu.dismiss();
+        }
+        ownMenu = null;
         act.ui.removeCallbacks(reopenOnField); // round 44 (Gemini B1)
         stopVideo();
         stopSound();

@@ -955,12 +955,25 @@ final class ControlTab extends Tab {
 
     /** Asks the phone to put everything back and shows its report. Used by the Signal tab (one implementation for both tabs). */
     static void restoreDialog(final MainActivity act) {
+        if (restoring) {
+            Toast.makeText(act, "Already asking the phone to restore…", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        restoring = true;
         Toast.makeText(act, "Asking the phone to restore everything…", Toast.LENGTH_SHORT).show();
-        Call.run(act, "POST", "/act?name=restore", 90000, (ok, text, json) ->
-                new AlertDialog.Builder(act)
-                        .setTitle(ok ? "Restore everything" : "Couldn't restore")
-                        .setMessage(text)
-                        .setPositiveButton("OK", null)
-                        .show());
+        Call.run(act, "POST", "/act?name=restore", 90000, (ok, text, json) -> {
+            restoring = false;
+            if (act.isFinishing() || act.isDestroyed()) {
+                return; // the answer can take a minute and a half: this screen may be gone, and a question on it would crash
+            }
+            new AlertDialog.Builder(act)
+                    .setTitle(ok ? "Restore everything" : "Couldn't restore")
+                    .setMessage(text)
+                    .setPositiveButton("OK", null)
+                    .show();
+        });
     }
+
+    /** One request at a time (main thread only). */
+    private static boolean restoring;
 }

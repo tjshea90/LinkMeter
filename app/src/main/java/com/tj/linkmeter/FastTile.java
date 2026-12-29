@@ -40,6 +40,7 @@ public class FastTile extends TileService {
                 FastVpn.start(this);
             } else {
                 // Android's question needs a screen: LinkMeter opens and asks it
+                MainActivity.fastAllowedUntil = android.os.SystemClock.elapsedRealtime() + MainActivity.FAST_ALLOWED_MS;
                 startActivityAndCollapse(new Intent(this, MainActivity.class).putExtra(MainActivity.EXTRA_FAST, true)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
             }

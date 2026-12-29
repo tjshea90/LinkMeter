@@ -129,6 +129,12 @@ public class MainActivity extends Activity {
 
     /** Set by the Fast Wi-Fi tile when Android's VPN question still has to be asked (it needs a screen). */
     static final String EXTRA_FAST = "fast";
+    /**
+     * Until when (elapsedRealtime) that extra counts: set by the tile right before it opens this screen. The screen is exported, as every app's
+     * first screen is, so any app can send the extra; only the tile's own press may switch Fast Wi-Fi on. A minute, for a lock screen in between.
+     */
+    static long fastAllowedUntil;
+    static final long FAST_ALLOWED_MS = 60_000;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -155,7 +161,11 @@ public class MainActivity extends Activity {
     private void fastFromTile(Intent i) {
         if (i != null && i.getBooleanExtra(EXTRA_FAST, false) && Cfg.TABLET.equals(Cfg.mode(this))) {
             i.removeExtra(EXTRA_FAST); // once: not again when the screen is turned
-            ui.post(this::startFastWifi);
+            boolean pressed = android.os.SystemClock.elapsedRealtime() < fastAllowedUntil;
+            fastAllowedUntil = 0;
+            if (pressed) {
+                ui.post(this::startFastWifi);
+            }
         }
     }
 
@@ -192,6 +202,7 @@ public class MainActivity extends Activity {
         if (callBanner != null) {
             callBanner.pause(); // battery audit 2026-12-21 (LM-T3): no 1 s repaint of a strip nobody sees; onResume's refresh() starts it again
         }
+        ActivityLogCard.screenLeft();
         ActivityLogView.pauseOpen(); // battery audit 2026-12-21 (LM-T1): an open Activity Log stops asking while the app is out of sight
         if (join != null && join.covers()) {
             heldOverPause = true; // Android's Wi-Fi settings, opened by "Hotspot on": Home and the call to the phone go on behind them (joinOver)
@@ -257,35 +268,48 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** A tab (the Screen tab) asks for the tablet to stay awake while it is shown, on top of the Settings choice. */
-    private boolean holdAwake;
+    /** The Screen tab asks for the tablet to stay awake while it is shown, on top of the Settings choice. */
+    private boolean screenHold;
+    /** A test run of the Signal tab asks for the same until it ends, whichever tab is shown: one of the two letting go must not end the other. */
+    private boolean leverHold;
     /** For the Screen tab only: a second, independent way of keeping the screen bright. Renewed while it is wanted. */
     private PowerManager.WakeLock awakeLock;
     private static final long WAKE_LOCK_MS = 10 * 60 * 1000L;
     private final Runnable renewLock = new Runnable() {
         @Override
         public void run() {
-            if (holdAwake && resumed) {
+            if (heldAwake() && resumed) {
                 holdLock(true);
             }
         }
     };
 
+    private boolean heldAwake() {
+        return screenHold || leverHold;
+    }
+
+    /** For the Screen tab. */
     void setHoldAwake(boolean on) {
-        holdAwake = on;
+        screenHold = on;
+        applyKeepOn();
+    }
+
+    /** For a test run ({@link LeverLink}). */
+    void setLeverAwake(boolean on) {
+        leverHold = on;
         applyKeepOn();
     }
 
     void applyKeepOn() {
         boolean tablet = Cfg.TABLET.equals(Cfg.mode(this));
-        boolean keep = tablet && (Cfg.keepOn(this) || holdAwake);
+        boolean keep = tablet && (Cfg.keepOn(this) || heldAwake());
         if (keep) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         } else {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
         getWindow().getDecorView().setKeepScreenOn(keep); // the same wish through the view, in case the flag gets lost
-        holdLock(tablet && holdAwake);
+        holdLock(tablet && heldAwake());
     }
 
     /**
@@ -329,7 +353,10 @@ public class MainActivity extends Activity {
     /** For the Information box: what this tablet is doing about its own screen timeout, and what Android has set. */
     String awakeReport() {
         StringBuilder sb = new StringBuilder("Tablet screen: ");
-        sb.append(holdAwake ? "held on by the Screen tab" : "not held on by the Screen tab");
+        sb.append(screenHold ? "held on by the Screen tab" : "not held on by the Screen tab");
+        if (leverHold) {
+            sb.append(", held on by a test run");
+        }
         sb.append(" (window flag ")
                 .append((getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0 ? "set" : "not set")
                 .append(", wake lock ").append(awakeLock != null && awakeLock.isHeld() ? "held" : "not held").append(')');

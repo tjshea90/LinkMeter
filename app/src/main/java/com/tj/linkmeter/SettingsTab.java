@@ -64,6 +64,7 @@ final class SettingsTab extends Tab {
 
     @Override
     void onHide() {
+        ActivityLogCard.screenLeft();
         if (headsetState != null) {
             headsetState.removeCallbacks(headsetTick); // no 2-second timer while the app is paused with this tab open
         }
@@ -71,6 +72,7 @@ final class SettingsTab extends Tab {
 
     @Override
     void onShow() {
+        ActivityLogCard.expired(); // back in time, or locked again: the Activity Log's own password (ActivityLock)
         refreshHeadsetState(); // starts the timer again (it removes an old one first)
         paintLink();
         paintFloating(); // Android's permission may have been given on its own screen since this card was drawn
