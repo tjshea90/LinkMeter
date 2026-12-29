@@ -1,0 +1,23 @@
+old AccessOffPreviewTest 35s There were 4 failures: Tests run: 13,  Failures: 4 
+old AndroidSaverPreviewTest 51s OK (14 tests) 
+old AuditR69PreviewTest 42s OK (4 tests) 
+old CallsPreviewTest 159s OK (25 tests) 
+old ChatCatchPreviewTest 7s OK (2 tests) 
+old DeepSleepPreviewTest 107s OK (13 tests) 
+old FastPreviewTest 64s OK (33 tests) 
+old FloatingExtrasPreviewTest 56s OK (7 tests) 
+old FloatingOnDemandPreviewTest 35s OK (5 tests) 
+old FloatingPreviewTest 125s OK (19 tests) 
+old HoldAwakePreviewTest 21s OK (2 tests) 
+old JoinLinkPreviewTest 78s OK (2 tests) 
+old PreviewTest 268s There were 2 failures: Tests run: 70,  Failures: 2 
+old RunAppPausePreviewTest 47s OK (5 tests) 
+old SmsStoreListTest 6s OK (16 tests) 
+old TextsPreviewTest 244s OK (38 tests) 
+old TextsRound4PreviewTest 76s There was 1 failure: Tests run: 8,  Failures: 1 
+old ThemeSwitchPreviewTest 113s There were 3 failures: Tests run: 3,  Failures: 3 
+old VolumePreviewTest 39s OK (5 tests) 
+old WarpPhonePreviewTest 85s OK (10 tests) 
+old WarpPreviewTest 37s OK (6 tests) 
+old WifiFollowPreviewTest 373s OK (49 tests) 
+old finished

@@ -1,0 +1,2 @@
+<settings><localRepository>/home/claude/work/rev/m2</localRepository>
+<mirrors><mirror><id>gcm</id><mirrorOf>*</mirrorOf><url>https://maven-central.storage-download.googleapis.com/maven2/</url></mirror></mirrors></settings>

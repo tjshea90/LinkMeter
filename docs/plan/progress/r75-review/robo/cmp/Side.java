@@ -1,0 +1,5 @@
+import java.awt.*; import java.awt.image.BufferedImage; import java.io.File; import javax.imageio.ImageIO;
+public class Side { public static void main(String[] a) throws Exception { // out.png name...
+ int n=a.length-1; BufferedImage[] p=new BufferedImage[n],q=new BufferedImage[n]; int w=0,h=0; for(int i=0;i<n;i++){ p[i]=ImageIO.read(new File("out-new",a[i+1])); q[i]=ImageIO.read(new File("out-old",a[i+1])); w+=Math.max(p[i].getWidth(),q[i].getWidth())*2+30; h=Math.max(h,Math.max(p[i].getHeight(),q[i].getHeight())); }
+ BufferedImage o=new BufferedImage(w,h+24,BufferedImage.TYPE_INT_RGB); Graphics2D g=o.createGraphics(); g.setColor(Color.WHITE); g.fillRect(0,0,w,h+24); int x=0; for(int i=0;i<n;i++){ g.setColor(Color.RED); g.drawString("NEW "+a[i+1],x+4,16); g.drawImage(p[i],x,24,null); x+=p[i].getWidth()+10; g.drawString("OLD "+a[i+1],x+4,16); g.drawImage(q[i],x,24,null); x+=q[i].getWidth()+20; }
+ ImageIO.write(o,"png",new File("side",a[0])); System.out.println(o.getWidth()+"x"+o.getHeight()); } }
