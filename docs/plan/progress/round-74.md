@@ -96,3 +96,8 @@ OLD app as shown -> its chip "(shown now)" only closes the drawer -> no way to s
   2. hold "mixed": the home screen's app list does not open by a swipe while an app waits (icon not found, 3 runs in a row; passed once with a shorter swipe). New check/touch.py: does the phone's own screen take touches while an app waits? MUST be known before a release.
 - want.txt = "drops touch", run 52415265559.
 - Full tools/test.sh passed (0) on 0f35e1b's code (PacketCutterTest has one timing check that can fail on a busy machine; untouched by this round).
+
+## 2026-12-29 01:40Z state
+- touch.py: the phone's own screen takes touches while an app waits (0.03 s); its icon opens it on the phone. The swipe that opens the app list fails on the simulated home screen with or without LinkMeter: the harness's own (search in hold.py made longer).
+- The one lost app (pair "use", run 52412954183, first picture 7.0 s after the drop ended) did not come back in 42 drops, 36 kills+drops and 5 whole "use" rounds. By the time it is either hold() giving up after its 5 s, or the first picture missing for 6 s after "r". many.py (6 seeds x 17 min, run after 01:40Z) looks for both with the phone's own notes (tag lmnote).
+- If it shows: fix; if not: make both cases survivable anyway (a late HELD is still taken; no first picture with the app there: hold and show once more before the app is opened new).
