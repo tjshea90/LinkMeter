@@ -17,3 +17,9 @@ No High, 2 Medium, 8 Low. Each was read again in the code before it was fixed. S
 
 Risks named, not proven: One UI may refuse the call that puts the app's display to sleep (then the phone counts as in use for one more screen timeout; the tablet's Sleep then goes by the phone's own
 screen, `Screen.powerLocked`, so it never ends with the power key); Novig opened by hand on the phone while another app waits (a LinkMeter display exists then).
+
+## Found by the simulated devices after the review, fixed and run again
+- An app that waited kept Android's "display in use": keys on the phone (and LinkMeter's own) waited up to 30 s for it, and Android could have taken it for an app that hangs. Now the
+  phone's own screen gets the role back when the wait begins (`ScreenEncoder.focusOn`), the app's display when it is shown.
+- A switch to an app that opens a page of the very app shown before (a sign-in page in the browser) was called failed after 6 s (4 s before this round). Now the task's owner counts (`DisplayTop.where`).
+- A return to an app that had been opened on the phone by hand meanwhile waited 2.5 s for nothing. Now an empty display is seen at once (`DisplayTop.empty`).
