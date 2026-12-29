@@ -247,7 +247,7 @@ J = D + "ScreenEncoder.java"
 t = open(J).read()
 k = "                    System.err.println(\"no picture of the kept app: "
 if k in t:
-    open(J, "w").write(t.replace(k, "                    android.util.Log.w(\"lmnote\", \"HELPER new surface \" + newSurfaces + \" \" + (o != null));\n" + k))
+    open(J, "w").write(t.replace(k, "                    android.util.Log.w(\"lmnote\", \"HELPER off and on \" + offAndOn);\n" + k))
 # how long the helper took to let an app wait and to show it again
 J = D + "BuiltInVideo.java"
 t = open(J).read()

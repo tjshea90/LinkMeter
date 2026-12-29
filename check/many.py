@@ -23,7 +23,7 @@ def read():
 
 def notes():
     x = str(T.ask("GET", "/probe", 120)[1]); m = re.search(r"\nLAB\n(.*?)\nLABEND", x, re.S)
-    return "\n".join((m.group(1) if m else x[-1500:]).splitlines()[-14:] + [l[:300] for l in x.splitlines() if " app lab" in l][-5:]) + "\n" + p.sh("logcat -d -v time | grep 'HELPER new' | tail -3")
+    return "\n".join((m.group(1) if m else x[-1500:]).splitlines()[-14:] + [l[:300] for l in x.splitlines() if " app lab" in l][-5:]) + "\n" + p.sh("logcat -d -v time | grep 'HELPER off' | tail -3")
 
 
 v = new(); v.wait(); time.sleep(2); p.app("lab.one", "type", text="4711"); time.sleep(1); was = read(); print("start:", was, v.said(), flush=True)
@@ -31,7 +31,7 @@ lost = slow = refused = again = 0; firsts = []; load = False; end = time.time() 
 while time.time() < end and lost < 4:
     i += 1
     if i % 25 == 0:
-        fresh = p.sh("logcat -d -v time | grep -c 'HELPER new'").strip(); again += int(fresh) if fresh.isdigit() else 0; p.sh("logcat -c")
+        fresh = p.sh("logcat -d -v time | grep -c 'HELPER off'").strip(); again += int(fresh) if fresh.isdigit() else 0; p.sh("logcat -c")
         load = not load; p.sh("pkill yes"); print("  %d so far, busy next: %s, first picture %s" % (i, load, sorted("%.2f" % f for f in firsts)[-5:]), flush=True)
         if load:
             p.sh("for n in 1 2 3 4; do (yes > /dev/null 2>&1 &) ; done")
@@ -70,5 +70,5 @@ while time.time() < end and lost < 4:
         if w != was:
             lost += 1; print("LOST %d: %s was %s" % (i, w, was), flush=True); p.app("lab.one", "type", text="4711"); time.sleep(1); was = read()
 p.sh("pkill yes"); firsts.sort()
-print("\n%d times: %d lost, %d slow, %d crossed, about %d new surfaces; first picture middle %.2f, 95%% %.2f, 99%% %.2f, longest %s" % (i, lost, slow, refused, again, firsts[len(firsts) // 2], firsts[int(len(firsts) * 0.95)], firsts[int(len(firsts) * 0.99)], ["%.2f" % f for f in firsts[-8:]])); print("crashes:", p.crashes())
+print("\n%d times: %d lost, %d slow, %d crossed, about %d times off and on; first picture middle %.2f, 95%% %.2f, 99%% %.2f, longest %s" % (i, lost, slow, refused, again, firsts[len(firsts) // 2], firsts[int(len(firsts) * 0.95)], firsts[int(len(firsts) * 0.99)], ["%.2f" % f for f in firsts[-8:]])); print("crashes:", p.crashes())
 sys.exit(1 if lost else 0)
