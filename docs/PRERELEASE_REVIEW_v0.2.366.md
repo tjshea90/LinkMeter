@@ -23,3 +23,6 @@ screen, `Screen.powerLocked`, so it never ends with the power key); Novig opened
   phone's own screen gets the role back when the wait begins (`ScreenEncoder.focusOn`), the app's display when it is shown.
 - A switch to an app that opens a page of the very app shown before (a sign-in page in the browser) was called failed after 6 s (4 s before this round). Now the task's owner counts (`DisplayTop.where`).
 - A return to an app that had been opened on the phone by hand meanwhile waited 2.5 s for nothing. Now an empty display is seen at once (`DisplayTop.empty`).
+- About one very quick return in 150 (more on a busy phone) gave no picture for 6 s, and the app was then opened anew, its half-typed code lost. Cause: the tablet was back before Android had switched
+  the waiting display off; Android 17 then sends no "on", while its picture maker (SurfaceFlinger, "powerMode=Off") has the display off with the new surface. Now a shown-again app without a picture
+  after 1.2 s has its display switched off and on once properly (`ScreenEncoder`, twice at most; "p 0"/"p 1" while an app is being opened there). Proof: `check/many.py` on the check branch.

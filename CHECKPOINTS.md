@@ -598,3 +598,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-28T23:59:14Z WORK IN PROGRESS (not finished, not built): Round 74: an app that opens a page of the app before is no error
 - 2026-12-29T00:07:28Z WORK IN PROGRESS (not finished, not built): Round 74: handoff for the release
 - 2026-12-29T01:27:02Z WORK IN PROGRESS (not finished, not built): Round 74: a waiting app that stands still always gives a picture when it is shown again
+- 2026-12-29T02:14:53Z WORK IN PROGRESS (not finished, not built): Round 74: a very quick return always gives a picture (the waiting display is switched off and on when Android left it off)
