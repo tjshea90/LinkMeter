@@ -36,12 +36,17 @@ look("an app is shown on the tablet")
 v.stop(); time.sleep(4)
 look("the app waits")
 p.sh("input keyevent 3"); time.sleep(20)
-look("it waits a while longer")
+
 T.ask("POST", "/screen/off"); time.sleep(6)
-look("it waits, the phone was put to sleep and woken")
+
 z = [q for q in texts()[0] if q[0] == "Lab One"]
 if z:
     q = [int(i) for i in z[0][1:]]; p.sh("input tap %d %d" % ((q[0] + q[2]) // 2, (q[1] + q[3]) // 2)); time.sleep(3); print("tapped its icon:", p.truth())
 T.ask("POST", "/screen/appclose?app=lab.one&end=1"); time.sleep(4)
 look("closed again")
 print("crashes:", p.crashes())
+print("ShellMain processes left:\n" + p.sh("ps -A -o PID,PPID,ELAPSED,ARGS | grep ShellMain | grep -v grep | cut -c1-200"))
+for i in range(3):
+    v = Video(T, "lab.one", base); v.wait(); time.sleep(2); v.stop(); time.sleep(1); T.ask("POST", "/screen/appclose?app=lab.one&end=1"); time.sleep(6)
+    print("after round %d:\n" % i + p.sh("ps -A -o PID,PPID,ELAPSED,ARGS | grep ShellMain | grep -v grep | cut -c1-200"))
+print("dev null input:", p.sh("ls -l /proc/$(pgrep -f ShellMain | head -1)/fd 2>&1 | head -5"))
