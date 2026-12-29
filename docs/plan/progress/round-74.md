@@ -123,3 +123,6 @@ OLD app as shown -> its chip "(shown now)" only closes the drawer -> no way to s
 ## 2026-12-29 03:05Z state
 - Final code proven: many.py again 1795 returns, 0 lost; hold basic/over/mixed/switches pass; tools/test.sh passes; return to a sleeping phone about 3 s.
 - NOW: plain checkpoint = release v0.2.367 (build.yml run 367). Then check the APK (signature, version, permissions) and close the round in HANDOFF.md.
+
+## 2026-12-29 03:15Z state
+- RELEASED v0.2.367 (run 367 green, main = 6fab995). Published APK: same certificate 78857f0b..., same permissions, same manifest but the version. The end-of-wait check passes 3 of 3 with Android's own list. Left: the install-over check on two simulated devices, the closing docs save, the report.
