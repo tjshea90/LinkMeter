@@ -48,7 +48,7 @@ class Air:
     """The hotspot between the two: passes bytes, holds them (a drop nobody is told of) or cuts everything."""
 
     def __init__(self, listen, to):
-        self.to, self.held, self.shut, self.socks = to, False, False, set()
+        self.to, self.held, self.shut, self.socks, self.log = to, False, False, set(), []
         self.s = socket.socket(); self.s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); self.s.bind(("0.0.0.0", listen)); self.s.listen(64)
         threading.Thread(target=self.accept, daemon=True).start()
 
@@ -57,7 +57,11 @@ class Air:
             c, _ = self.s.accept()
             threading.Thread(target=self.serve, args=(c,), daemon=True).start()
 
+    def note(self, *w):
+        self.log.append("%.2f " % (time.time() % 1000) + " ".join(str(x) for x in w)); del self.log[:-400]
+
     def serve(self, c):
+        came = time.time()
         while self.held:
             time.sleep(0.05)
         if self.shut:
@@ -66,7 +70,7 @@ class Air:
             d = socket.create_connection(("127.0.0.1", self.to), 5)
         except OSError:
             c.close(); return
-        self.socks |= {c, d}
+        self.socks |= {c, d}; asked = [None]; i = c.fileno()
         for a in (c, d):
             a.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         try:
@@ -76,8 +80,12 @@ class Air:
                     time.sleep(0.05); continue
                 for a in r:
                     b = a.recv(65536)
+                    if asked[0] is None and a is c:
+                        asked[0] = re.sub(r"(token|t)=[^& ]*", "t=", b[:260].split(b"\r")[0].decode("latin1")); self.note("ask", i, asked[0], "" if time.time() - came < 0.3 else "(came %.1f s before)" % (time.time() - came))
                     if not b:
-                        return
+                        self.note("end", i, "by the " + ("tablet" if a is c else "phone"), (asked[0] or "")[:60]); return
+                    if a is d and b[:5] == b"HTTP/":
+                        self.note("  got", i, re.sub(r"\s+", " ", b[:420].split(b"\r\n\r\n")[0].decode("latin1"))[:330])
                     (d if a is c else c).sendall(b)
         except (OSError, ValueError):
             pass
@@ -269,6 +277,26 @@ def use():
     ok(not p.crashes(), "no crash on the phone", p.crashes()); c = t.sh("logcat -b crash -d"); ok(PKG not in c, "no crash on the tablet", c[:900])
 
 
+def drops():
+    print("\n=== many drops, long and short")
+    ok(open_app(), "the app shows", t.words()); time.sleep(3)
+    for i in range(int(__import__("os").environ.get("ROUNDS", "14"))):
+        p.app("lab.one", "type", text="4711"); time.sleep(1); was = read(); t.clear(); del air.log[:]; bads = len(bad); kind = ("held", "shut", "cut")[i % 3 if i < 9 else 0]; secs = (14, 20, 1, 9, 6, 1, 25, 12, 1, 14, 16, 11, 19, 14)[i % 14]
+        air.note("---", kind, secs)
+        if kind == "held":
+            air.held = True; time.sleep(secs); air.cut(); air.held = False
+        elif kind == "shut":
+            air.shut = True; air.cut(); time.sleep(secs); air.shut = False
+        else:
+            air.cut()
+        air.note("--- over"); same(was, "%d: %s %d s" % (i, kind, secs), 60)
+        if len(bad) > bads:
+            print("     through the air:\n        " + "\n        ".join(l[:420] for l in air.log)); print("     tablet:", t.said()[-20:]); x = str(__import__("tab").Tablet(p.port).ask("GET", "/probe", 120)[1])
+            print("     phone:\n" + "\n".join("        " + l[:420] for l in x.splitlines() if re.search(r"video|wait|switch:|Last|kept|closed|app ", l))[:7000]); print(str(__import__("tab").Tablet(p.port).ask("GET", "/status", 60)[1])[:3000])
+        time.sleep(3)
+    ok(panel("Close app"), "Close app"); time.sleep(5); ok(not helpers(), "nothing left on the phone", helpers())
+
+
 def switch():
     print("\n=== switching between apps on the tablet")
     t.clear(); ok(open_app(), "Lab One shows", t.words()); time.sleep(2)
@@ -315,7 +343,7 @@ def mix():
 
 
 try:
-    {"use": use, "switch": switch, "over": over, "mix": mix, "mix2": mix}[PART]()
+    {"use": use, "drops": drops, "switch": switch, "over": over, "mix": mix, "mix2": mix}[PART]()
 finally:
     print("\n%s: %d checks, %d failed" % (PART, n[0], len(bad)))
     for b in bad:
