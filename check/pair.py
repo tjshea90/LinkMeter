@@ -303,7 +303,7 @@ def tell(bads):
         x = str(__import__("tab").Tablet(p.port).ask("GET", "/probe", 120)[1])
         print("     through the air:\n        " + "\n        ".join(l[:420] for l in air.log)); print("     tablet:", t.said()[-20:])
         print("     phone:\n" + "\n".join("        " + l[:420] for l in x.splitlines() if re.search(r"video|wait|switch:|Last|kept|closed|app ", l))[:7000]); j = __import__("tab").Tablet(p.port).ask("GET", "/status", 60)[1]; print("     journal:", (j.get("hlog") if isinstance(j, dict) else str(j))[:4000])
-        print(p.sh("logcat -d -v time | grep -iE 'linkmeter' | tail -60")[:9000])
+        print("     notes:\n" + p.sh("logcat -d -v time -s lmnote:I | tail -40")); print("     hidden:\n" + p.sh("logcat -d -v time | grep -iE 'linkmeter|DisplayPower|VirtualDisplay|C2|MediaCodec|WindowManager|Slow|lab.one' | tail -160")[:26000])
 
 
 def kills():

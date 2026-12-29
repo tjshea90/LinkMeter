@@ -230,3 +230,9 @@ final class LabEyes {
     }
 }
 ''')
+# the phone's journal goes to the log at once (tag lmnote)
+J = D + "HotspotJournal.java"
+t = open(J).read()
+k = "    static void note(String what) {\n"
+assert t.count(k) == 1
+open(J, "w").write(t.replace(k, k + "        android.util.Log.i(\"lmnote\", what);\n"))
