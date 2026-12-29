@@ -1,0 +1,23 @@
+== tablet fixed, phone new, stories 1 to 2500
+(replaced on the same device?) /dst/d3/f2 | seed 14 tablet->tablet move [/src/d2, /src/d3] to /dst REPLACE -> Moved 9 files (39 KB). []
+(replaced on the same device?) /dst/d3/f3 | seed 14 tablet->tablet move [/src/d2, /src/d3] to /dst REPLACE -> Moved 9 files (39 KB). []
+(replaced on the same device?) /dst/f1 | seed 64 phone->phone move [/src/d2, /src/d3, /src/f1] to /dst REPLACE late file -> Moved 6 files (146 KB). [d3: some items were not part of the move (they may have appeared while it ran). They were left where they were.]
+(replaced on the same device?) /dst/f4 | seed 94 phone->phone move [/src/f3, /src/f4] to /dst REPLACE -> Moved 2 files (90 KB). []
+(replaced on the same device?) /dst/f4 | seed 113 phone->phone copy [/src/f4] to /dst REPLACE -> Copied 1 file (212 B). []
+(replaced on the same device?) /dst/d0/d1/d2 | seed 773 tablet->tablet move [/src/d0, /src/f4] to /dst REPLACE late file -> Moved 6 files (732 B). [d0: some items were not part of the move (they may have appeared while it ran). They were left where they were.]
+(replaced on the same device?) /dst/f3 | seed 1127 tablet->tablet move [/src/d0, /src/f3] to /dst REPLACE -> Moved 3 files (237 KB). []
+(replaced on the same device?) /dst/d3/f1 | seed 1198 phone->phone move [/src/d1, /src/d3, /src/f0] to /dst REPLACE late file -> Moved 5 files (863 B). []
+(replaced on the same device?) /dst/d0/f0 | seed 1262 tablet->tablet copy [/src/d0] to /dst REPLACE -> Copied 7 files (102 KB). []
+(replaced on the same device?) /dst/f3 | seed 1272 phone->phone copy [/src/f3] to /dst REPLACE -> Copied 1 file (146 B). []
+(replaced on the same device?) /dst/d0/f0 | seed 1590 phone->phone move [/src/d0, /src/f1] to /dst REPLACE -> Moved 3 files (419 B). []
+(replaced on the same device?) /dst/f0 | seed 1654 tablet->tablet move [/src/d3, /src/f0, /src/f4] to /dst REPLACE late file -> Moved 4 files (588 B). []
+(replaced on the same device?) /dst/f3 | seed 1677 tablet->tablet copy [/src/d1, /src/f3] to /dst REPLACE late file -> Copied 1 file (151 B). []
+(replaced on the same device?) /dst/f3 | seed 1741 tablet->tablet move [/src/d3, /src/f2, /src/f3] to /dst REPLACE cuts -> Moved 2 files (123 B). []
+(replaced on the same device?) /dst/f1 | seed 1803 phone->phone copy [/src/d1, /src/f1, /src/f4] to /dst REPLACE late file -> Copied 7 files (118 KB). []
+(replaced on the same device?) /dst/f0 | seed 1811 phone->phone move [/src/f0, /src/f3] to /dst REPLACE -> Moved 2 files (186 KB). []
+(replaced on the same device?) /dst/f3 | seed 1811 phone->phone move [/src/f0, /src/f3] to /dst REPLACE -> Moved 2 files (186 KB). []
+(replaced on the same device?) /dst/d3/d4/d0 | seed 1850 phone->phone move [/src/d2, /src/d3, /src/d4] to /dst REPLACE late file -> Moved 8 files (147 KB). []
+(replaced on the same device?) /dst/f0 | seed 1910 tablet->tablet copy [/src/d0, /src/d1, /src/f0] to /dst REPLACE -> Copied 1 file (163 KB). []
+(replaced on the same device?) /dst/f3 | seed 2074 phone->phone move [/src/d2, /src/f3] to /dst REPLACE cancel late file -> Moved 2 files (141 KB). Stopped. []
+lines: 24
+1983 stories (1336 moves, 648 with cuts, 398 with a cancel, 198 with a late file): 0 lost, 24 otherwise wrong

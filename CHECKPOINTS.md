@@ -610,3 +610,9 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-29T18:11:59Z WORK IN PROGRESS (not finished, not built): round 75: F23, F25-F27, F30-F34, F37-F39 built (compiles); next F46 tests, then full checks and review
 - 2026-12-29T18:27:56Z WORK IN PROGRESS (not finished, not built): round 75: F46 tests written; full checks next, then the pre-release review
 - 2026-12-29T18:42:30Z WORK IN PROGRESS (not finished, not built): round 75: all items built, tests.sh green, release build green; the pre-release review is running
+- 2026-12-29T23:01:41Z WORK IN PROGRESS (not finished, not built): round 75: the separate pre-release review is done (docs/PRERELEASE_REVIEW_v0.2.369.md: R1-R7, O1); no finding repaired or checked yet
+- 2026-12-29T23:02:58Z WORK IN PROGRESS (not finished, not built): round 75: the reviewer's suggested repairs as one patch (NOT applied), its throwaway tests, and all test results: docs/plan/progress/r75-review/
+- 2026-12-29T23:03:30Z WORK IN PROGRESS (not finished, not built): round 75 handed over at the user's word: 46 items built, review done, R1-R7 and O1 not repaired yet; HANDOFF.md says how to go on
+- 2026-12-29T23:30:06Z WORK IN PROGRESS (not finished, not built): round 75: R1, O1 and R6 repaired (a folder under two spellings, Keep both beside other capitals, a dead link while naming), tests fail before and pass after; next R2-R5, R7
+- 2026-12-29T23:32:05Z WORK IN PROGRESS (not finished, not built): round 75: R2, R3, R4, R5, R7 and O2 repaired in the code (type-checks); their screen tests come next (tools/uipreview, Round75PreviewTest)
+- 2026-12-29T23:34:14Z WORK IN PROGRESS (not finished, not built): round 75: screen tests for R2-R5 and R7 written (Round75PreviewTest, compiles); they run on GitHub's check branch next

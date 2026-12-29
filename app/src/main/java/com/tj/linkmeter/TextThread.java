@@ -427,7 +427,7 @@ final class TextThread {
         if (input == null) {
             return;
         }
-        String old = input.getText().toString();
+        String old = draftNow(); // with a draft that already waits (a forwarded text and one from the New message screen in one go)
         heldDraft = old.trim().isEmpty() ? null : old;
         input.setText(text);
         input.setSelection(input.length());

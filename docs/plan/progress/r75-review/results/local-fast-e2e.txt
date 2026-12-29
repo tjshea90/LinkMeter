@@ -1,0 +1,57 @@
+Note: tools/test/FastE2E.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+     relay busy=true
+ok   the relay answers a ping with a known key: OK (0, then closed: true)
+ok   and an unknown key: refused (3, then closed: true)
+ok   a small download arrives whole (1000 bytes)
+ok   200 MB download, every byte right
+     download speed through the engine: 2124 Mbit/s
+ok   100 MB upload, every byte right
+     upload speed through the engine: 1565 Mbit/s
+ok   96 downloads at once (48 at a time), all whole: 96
+ok   half-close: the server answers after the app closed its side
+ok   the server closed its side first: the app reads all of it and the end
+ok   and the engine keeps no download memory for it (0 bytes)
+     relay busy=false
+     relay busy=true
+ok   40 s later the app can still upload, no reset ()
+ok   and the server gets every byte and a clean end (300000 of 300000)
+ok   a server that speaks first is heard
+ok   and answered after that
+ok   a refused connection is refused at once, as on a normal network (2 ms)
+ok   a server's reset reaches the app as a reset
+ok   a reset reaches an app that is only waiting, at once (2 ms)
+ok   a server the phone reached lately is answered at once, though the phone is still waiting for it (1 ms)
+ok   and the engine counted it as an early answer (1)
+ok   a server nobody reached before is not answered until the phone has reached it (801 ms)
+ok   a server that was there a moment ago is answered early even when it has gone
+ok   and the app is told at once that the connection is over (2 ms)
+ok   a server that failed is not answered early again: its next connection is refused at once (1 ms)
+ok   UDP goes there and back (50 of 50)
+ok   an 8000-byte datagram comes back whole
+ok   DNS through the phone's resolver: one answer, the question's number
+ok   the answer's address arrived
+ok   the answer comes from the VPN's DNS address
+ok   QUIC (UDP 443) is refused at once, so apps use TCP (1 ms)
+ok   DNS over TLS to the VPN's DNS address is refused at once (0 ms)
+ok   the engine holds no connection afterwards (0)
+ok   the relay holds no connection afterwards (0)
+ok   no engine event threw (0 isolated)
+ok   no relay event threw (0 isolated)
+ok   no relay trouble was reported []
+ok   an app reads all its server sent and the end, and keeps its own side open
+ok   the server has gone since: the phone's relay sleeps (0.0 % of a core)
+     relay busy=false
+ok   the phone's relay has gone: the tablet's engine sleeps (0.0 % of a core, 2 open)
+ok   the app that reads on hears that its connection was reset
+ok   and nothing is left open (0, 0 isolated)
+ok   130 apps use up the budget and then read everything (24576 KB, then 8704 KB)
+ok   with 130 quiet connections open a new download still gets its memory (2000000 bytes)
+ok   130 apps that do not read use up the engine's memory budget (130 open)
+ok   stopped in that moment it closes them all and throws nothing (0 open, [])
+     engine: up 135080008 down 310298545 opened 374 refused 5 dropped 0
+43 checks, 0 failed
+
+real	1m2.586s
+user	0m10.613s
+sys	0m3.769s

@@ -385,6 +385,9 @@ public final class TransferEngineTest {
         cancelEverywhere();
         progressAndMisc();
         nothingLost();
+        otherSpellings();
+        deadLinkWhileNaming();
+        randomSpellings();
         randomStories();
         System.out.println(checks + " checks, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -764,6 +767,275 @@ public final class TransferEngineTest {
         check(a.rename("/photo.txt", "/Photo.txt") && new File(ra, "Photo.txt").exists() && !new File(ra, "photo.txt").exists(), "other capitals is a rename");
         put(ra, "photo.txt", "Q");
         check(!a.rename("/photo.txt", "/Photo.txt") && Model.scan(ra).files.get("/Photo.txt").equals("P"), "but never onto another file of exactly that name");
+    }
+
+    /** Shared storage as Android gives it: names that differ only in capitals are one and the same (this disk tells them apart). */
+    static final class NoCapitals extends Flaky {
+        final DiskStore disk;
+        /** Asked for a name in this folder: counted, so that a test can see how much is asked. */
+        int stats;
+
+        NoCapitals(DiskStore disk) {
+            super(disk);
+            this.disk = disk;
+        }
+
+        /** The path as it is spelled on the disk; what is not there keeps the spelling it was asked with. */
+        String real(String path) throws IOException {
+            String cur = "/";
+            for (String part : FsPath.clean(path).split("/")) {
+                if (part.isEmpty()) {
+                    continue;
+                }
+                String hit = part;
+                String[] names = disk.resolve(cur).list();
+                if (names != null && !Arrays.asList(names).contains(part)) {
+                    for (String n : names) {
+                        if (n.equalsIgnoreCase(part)) {
+                            hit = n;
+                        }
+                    }
+                }
+                cur = FsPath.join(cur, hit);
+            }
+            return cur;
+        }
+
+        @Override
+        public FsEntry stat(String path) throws IOException {
+            stats++;
+            return super.stat(real(path));
+        }
+
+        @Override
+        public List<FsEntry> list(String dir, boolean counts) throws IOException {
+            return super.list(real(dir), counts);
+        }
+
+        @Override
+        public InputStream read(String path, long offset) throws IOException {
+            return super.read(real(path), offset);
+        }
+
+        @Override
+        public void write(String path, InputStream src, long len, long mtimeSec, Progress p) throws IOException {
+            super.write(real(path), src, len, mtimeSec, p);
+        }
+
+        @Override
+        public void mkdirs(String dir) throws IOException {
+            super.mkdirs(real(dir));
+        }
+
+        @Override
+        public void delete(String path) throws IOException {
+            super.delete(real(path));
+        }
+
+        @Override
+        public boolean rename(String from, String to) throws IOException {
+            return super.rename(real(from), real(to));
+        }
+    }
+
+    /** Round 75 (R1, O1): the same folder under two spellings, and a new name that differs from an old one only in capitals. */
+    static void otherSpellings() throws Exception {
+        TransferEngine.Policy[] pols = {TransferEngine.Policy.REPLACE, TransferEngine.Policy.SKIP, TransferEngine.Policy.BOTH};
+        for (TransferEngine.Policy pol : pols) {
+            for (boolean move : new boolean[] {true, false}) {
+                for (int way = 0; way < 2; way++) {
+                    // cut or copied in /trip, pasted into /Trip: the same folder
+                    File r = tmp();
+                    put(r, "trip/a.mp4", "the only A");
+                    put(r, "trip/day/b.mp4", "the only B");
+                    put(r, "trip/day/deep/c.mp4", "the only C");
+                    NoCapitals s = new NoCapitals(new DiskStore(r, "S"));
+                    s.noRename = way == 1;
+                    Model before = Model.scan(r);
+                    TransferEngine.Result t = run(s, s, list("/trip/a.mp4", "/trip/day"), "/Trip", move, pol, null, null, null);
+                    Model after = Model.scan(r);
+                    String tag = "other spelling, " + (move ? "cut" : "copied") + ", " + pol + ": ";
+                    for (String f : before.files.keySet()) {
+                        check(before.files.get(f).equals(after.files.get(f)), tag + f + " is still there: " + after);
+                    }
+                    check(move ? after.equals(before) && t.copied == 0 && t.failed == 0 : "the only A".equals(after.files.get("/trip/a (1).mp4"))
+                            && "the only C".equals(after.files.get("/trip/day (1)/deep/c.mp4")) && t.copied == 3, tag + t.summary(move) + " " + after);
+                }
+                // a folder into itself under the other spelling
+                File r = tmp();
+                put(r, "trip/a.mp4", "the only A");
+                put(r, "trip/day/b.mp4", "the only B");
+                NoCapitals s = new NoCapitals(new DiskStore(r, "S"));
+                s.ownCopy = true;
+                Model before = Model.scan(r);
+                TransferEngine.Result t = run(s, s, list("/trip"), "/Trip/Day", move, pol, null, null, null);
+                check(t.failed == 1 && s.ownCopies == 0 && Model.scan(r).equals(before), "a folder does not go into itself under another spelling: " + t.errors);
+            }
+        }
+        // the phone's own copy job says no as well (an older tablet asks it for that)
+        File rc = tmp();
+        put(rc, "trip/day/b.mp4", "B");
+        boolean refused = false;
+        try {
+            new DiskStore(rc, "S").copyTree("/trip", "/Trip/day/trip", null);
+        } catch (IOException e) {
+            refused = String.valueOf(e.getMessage()).contains("into itself");
+        }
+        check(refused, "copyTree refuses a folder into itself under another spelling");
+
+        // Keep both next to a name with other capitals: a file, a file in a merged folder, a folder in the way of a file
+        for (boolean move : new boolean[] {true, false}) {
+            File ra = tmp();
+            File rb = tmp();
+            put(ra, "IMG_1.JPG", "NEW");
+            put(ra, "Album/IMG_2.JPG", "NEW2");
+            put(ra, "TOP/Sub/x.txt", "X");
+            put(rb, "in/img_1.jpg", "OLD");
+            put(rb, "in/Img_1 (1).jpg", "OLDER");
+            put(rb, "in/album/img_2.jpg", "OLD2");
+            put(rb, "in/top/sub", "a file called sub");
+            NoCapitals b = new NoCapitals(new DiskStore(rb, "B"));
+            TransferEngine.Result t = run(new NoCapitals(new DiskStore(ra, "A")), b, list("/IMG_1.JPG", "/Album", "/TOP"), "/in", move, TransferEngine.Policy.BOTH,
+                    null, null, null);
+            Model got = Model.scan(rb);
+            check("OLD".equals(got.files.get("/in/img_1.jpg")) && "OLDER".equals(got.files.get("/in/Img_1 (1).jpg")) && "OLD2".equals(got.files.get("/in/album/img_2.jpg"))
+                    && "a file called sub".equals(got.files.get("/in/top/sub")), "keep both keeps the old one when only the capitals differ: " + got);
+            check("NEW".equals(got.files.get("/in/IMG_1 (2).JPG")) && "NEW2".equals(got.files.get("/in/album/IMG_2 (1).JPG")) && "X".equals(got.files.get("/in/top/Sub (1)/x.txt"))
+                    && t.copied == 3 && t.failed == 0, "and the new one: " + got + " " + t.summary(move) + t.errors);
+        }
+
+        // a storage that takes two ways of writing one accented letter for the same name (one character, or the letter and its accent); on this
+        // disk the letter is called %E9, because a test machine may not be able to write the real one
+        File rd = tmp();
+        put(rd, "in/caf%E9.txt", "OLD");
+        put(rd, "in/caf%E9 (1).txt", "OLDER");
+        Flaky forms = new Flaky(new DiskStore(rd, "B")) {
+            private String onDisk(String p) {
+                return java.text.Normalizer.normalize(p, java.text.Normalizer.Form.NFC).replace("\u00e9", "%E9");
+            }
+
+            @Override
+            public FsEntry stat(String path) throws IOException {
+                return super.stat(onDisk(path));
+            }
+
+            @Override
+            public List<FsEntry> list(String dir, boolean counts) throws IOException {
+                List<FsEntry> l = super.list(dir, counts);
+                for (FsEntry e : l) {
+                    e.name = e.name.replace("%E9", "\u00e9");
+                }
+                return l;
+            }
+
+            @Override
+            public void write(String path, InputStream src, long len, long mtimeSec, Progress p) throws IOException {
+                super.write(onDisk(path), src, len, mtimeSec, p);
+            }
+        };
+        File re = tmp();
+        put(re, "cafe.txt", "NEW");
+        Flaky accent = new Flaky(new DiskStore(re, "A")) {
+            @Override
+            public FsEntry stat(String path) throws IOException {
+                return super.stat(path.replace("\u0301", ""));
+            }
+
+            @Override
+            public InputStream read(String path, long offset) throws IOException {
+                return super.read(path.replace("\u0301", ""), offset);
+            }
+        };
+        run(accent, forms, list("/cafe\u0301.txt"), "/in", false, TransferEngine.Policy.BOTH, null, null, null);
+        Model acc = Model.scan(rd);
+        check("OLD".equals(acc.files.get("/in/caf%E9.txt")) && "OLDER".equals(acc.files.get("/in/caf%E9 (1).txt")) && "NEW".equals(acc.files.get("/in/caf%E9 (2).txt")),
+                "keep both asks the storage about names with accents: " + acc);
+
+        // an ordinary name costs no question more than before the repair (3), however many tries it takes
+        File rf = tmp();
+        File rg = tmp();
+        put(rf, "a.txt", "1");
+        put(rg, "a.txt", "0");
+        put(rg, "a (1).txt", "0");
+        NoCapitals g = new NoCapitals(new DiskStore(rg, "B"));
+        run(new DiskStore(rf, "A"), g, list("/a.txt"), "/", false, TransferEngine.Policy.BOTH, null, null, null);
+        check(new File(rg, "a (2).txt").exists() && g.stats == 3, "questions for one Keep both: " + g.stats);
+    }
+
+    /** Round 75 (R6): the link dies between the listing of a huge folder and the first question about a free name. */
+    static void deadLinkWhileNaming() throws Exception {
+        File ra = tmp();
+        put(ra, "a.jpg", "x");
+        put(ra, "b.jpg", "y");
+        final int[] asked = {0};
+        final boolean[] dead = {false};
+        Flaky b = new Flaky(new DiskStore(tmp(), "B")) {
+            @Override
+            public FsEntry stat(String path) throws IOException {
+                if (dead[0]) {
+                    asked[0]++;
+                    throw new IOException("no route");
+                }
+                return new FsEntry(FsPath.name(path), !path.endsWith(".jpg"), 1, 1);
+            }
+
+            @Override
+            public List<FsEntry> list(String dir, boolean counts) {
+                List<FsEntry> l = new ArrayList<>();
+                for (int i = 0; i < DiskStore.MAX_LIST; i++) {
+                    l.add(new FsEntry("f" + i, false, 1, 1));
+                }
+                dead[0] = true;
+                return l;
+            }
+        };
+        TransferEngine.Result r = run(new DiskStore(ra, "A"), b, list("/a.jpg", "/b.jpg"), "/", true, TransferEngine.Policy.BOTH, null, null, null);
+        check(asked[0] <= 2 && r.failed > 0 && r.copied == 0, "a dead link ends the search for a free name: asked " + asked[0] + " times, " + r.summary(true) + r.errors);
+        check(new File(ra, "a.jpg").exists() && new File(ra, "b.jpg").exists(), "and the originals are where they were");
+    }
+
+    /** One store that ignores capitals, everything asked for under random spellings: every name is there once, so whatever is chosen nothing may be lost. */
+    static void randomSpellings() throws Exception {
+        TransferEngine.Policy[] pols = {TransferEngine.Policy.REPLACE, TransferEngine.Policy.SKIP, TransferEngine.Policy.BOTH};
+        int moved = 0;
+        for (int seed = 0; seed < 600; seed++) {
+            Random rnd = new Random(seed);
+            File r = tmp();
+            List<String> dirs = new ArrayList<>(list("/"));
+            List<String> all = new ArrayList<>();
+            for (int i = 0; i < 9; i++) {
+                String at = dirs.get(rnd.nextInt(dirs.size()));
+                String p = FsPath.join(at, "n" + (char) ('a' + i));
+                if (rnd.nextInt(2) == 0) {
+                    mkdir(r, p.substring(1));
+                    dirs.add(p);
+                } else {
+                    p += ".txt";
+                    put(r, p.substring(1), "only copy of " + p);
+                }
+                all.add(p);
+            }
+            TreeSet<String> before = new TreeSet<>(Model.scan(r).files.values());
+            NoCapitals s = new NoCapitals(new DiskStore(r, "S"));
+            s.noRename = rnd.nextBoolean();
+            String from = all.get(rnd.nextInt(all.size()));
+            String to = rnd.nextInt(3) == 0 ? FsPath.parent(from) : dirs.get(rnd.nextInt(dirs.size()));
+            boolean move = rnd.nextInt(3) > 0;
+            TransferEngine.Policy pol = pols[rnd.nextInt(3)];
+            TransferEngine.Result t = run(s, s, list(capitals(from, rnd)), capitals(to, rnd), move, pol, null, null, null);
+            moved += t.copied;
+            check(new TreeSet<>(Model.scan(r).files.values()).equals(before), "spelling story " + seed + ": " + from + " -> " + to + (move ? " move " : " copy ") + pol
+                    + " lost something: " + Model.scan(r) + " wanted " + before);
+        }
+        check(moved > 200, "the spelling stories did move things: " + moved);
+    }
+
+    static String capitals(String p, Random rnd) {
+        StringBuilder sb = new StringBuilder();
+        for (char c : p.toCharArray()) {
+            sb.append(rnd.nextInt(3) == 0 ? Character.toUpperCase(c) : c);
+        }
+        return sb.toString();
     }
 
     static void cancelEverywhere() throws Exception {

@@ -1,0 +1,163 @@
+diff --git a/app/src/main/java/com/tj/linkmeter/ActivityLogCard.java b/app/src/main/java/com/tj/linkmeter/ActivityLogCard.java
+index ee5401f..ced52e6 100644
+--- a/app/src/main/java/com/tj/linkmeter/ActivityLogCard.java
++++ b/app/src/main/java/com/tj/linkmeter/ActivityLogCard.java
+@@ -448,10 +448,12 @@ final class ActivityLogCard {
+         TextView err = Ui.hint(act, "");
+         col.addView(err, Ui.lp(act, 6));
+ 
+-        AlertDialog.Builder b = new AlertDialog.Builder(act).setTitle("Activity Log").setView(Ui.scroll(act, col))
+-                .setNegativeButton("Cancel", null);
+-        b.setPositiveButton("Unlock", null); // wired below: a wrong password must not close the dialog
+-        AlertDialog d = TextsViews.show(b);
++        AlertDialog d = new TypeDialog(act);
++        d.setTitle("Activity Log");
++        d.setView(Ui.scroll(act, col));
++        d.setButton(AlertDialog.BUTTON_NEGATIVE, "Cancel", (x, w) -> { });
++        d.setButton(AlertDialog.BUTTON_POSITIVE, "Unlock", (x, w) -> { }); // wired below: a wrong password must not close the dialog
++        TextsViews.show(d);
+         boolean[] cancelled = {false}; // main thread only: a check still running then must not carry the action out after all
+         d.setOnCancelListener(dd -> {
+             cancelled[0] = true;
+@@ -516,10 +518,12 @@ final class ActivityLogCard {
+         TextView err = Ui.hint(act, "");
+         col.addView(err, Ui.lp(act, 6));
+ 
+-        AlertDialog.Builder b = new AlertDialog.Builder(act).setTitle("Activity Log").setView(Ui.scroll(act, col))
+-                .setNegativeButton("Cancel", null);
+-        b.setPositiveButton("Save", null);
+-        AlertDialog d = TextsViews.show(b);
++        AlertDialog d = new TypeDialog(act);
++        d.setTitle("Activity Log");
++        d.setView(Ui.scroll(act, col));
++        d.setButton(AlertDialog.BUTTON_NEGATIVE, "Cancel", (x, w) -> { });
++        d.setButton(AlertDialog.BUTTON_POSITIVE, "Save", (x, w) -> { });
++        TextsViews.show(d);
+         boolean[] cancelled = {false}; // main thread only, as in unlock(): a password still being made then is not saved
+         d.setOnCancelListener(dd -> {
+             cancelled[0] = true;
+diff --git a/app/src/main/java/com/tj/linkmeter/AppStream.java b/app/src/main/java/com/tj/linkmeter/AppStream.java
+index c554328..2b51dd7 100644
+--- a/app/src/main/java/com/tj/linkmeter/AppStream.java
++++ b/app/src/main/java/com/tj/linkmeter/AppStream.java
+@@ -1125,7 +1125,7 @@ final class AppStream {
+ 
+     /** The phone's sound (PhoneSound): started with the first picture, stopped with the app or a pause. A stream that breaks is tried again a few times. */
+     private void startSound() {
+-        if (sound != null || soundMuted || !prefs.appSound() || !open || paused) {
++        if (sound != null || soundMuted || !prefs.appSound() || !open || paused || gaveUp) {
+             return;
+         }
+         final String host = Net.phoneHost(act);
+diff --git a/app/src/main/java/com/tj/linkmeter/FsPath.java b/app/src/main/java/com/tj/linkmeter/FsPath.java
+index 72d47c0..9141aab 100644
+--- a/app/src/main/java/com/tj/linkmeter/FsPath.java
++++ b/app/src/main/java/com/tj/linkmeter/FsPath.java
+@@ -83,7 +83,8 @@ final class FsPath {
+         if (d.equals("/")) {
+             return true;
+         }
+-        return p.equals(d) || p.startsWith(d + "/");
++        // shared storage ignores capitals: "/Music/x" is inside "/music"
++        return p.regionMatches(true, 0, d, 0, d.length()) && (p.length() == d.length() || p.charAt(d.length()) == '/');
+     }
+ 
+     /** The part of path below dir, without a leading "/": "/a/b/c" relative to "/a" is "b/c". Empty if path is dir itself. */
+diff --git a/app/src/main/java/com/tj/linkmeter/TextThread.java b/app/src/main/java/com/tj/linkmeter/TextThread.java
+index 3e3cc86..9d15d78 100644
+--- a/app/src/main/java/com/tj/linkmeter/TextThread.java
++++ b/app/src/main/java/com/tj/linkmeter/TextThread.java
+@@ -427,7 +427,7 @@ final class TextThread {
+         if (input == null) {
+             return;
+         }
+-        String old = input.getText().toString();
++        String old = draftNow();
+         heldDraft = old.trim().isEmpty() ? null : old;
+         input.setText(text);
+         input.setSelection(input.length());
+diff --git a/app/src/main/java/com/tj/linkmeter/TextsTab.java b/app/src/main/java/com/tj/linkmeter/TextsTab.java
+index c973468..0000a41 100644
+--- a/app/src/main/java/com/tj/linkmeter/TextsTab.java
++++ b/app/src/main/java/com/tj/linkmeter/TextsTab.java
+@@ -329,6 +329,7 @@ final class TextsTab extends Tab {
+     private void resetScreen() {
+         session++;
+         endPoll(); // review R8: a poll resting after a failure ends now, not after its wait
++        forwardText = null;
+         open = null;
+         openKey = "";
+         composing = false;
+@@ -712,8 +713,17 @@ final class TextsTab extends Tab {
+ 
+     private void showMessage(String head, String text, String b1, Runnable r1, String b2, Runnable r2) {
+         messageMode = true;
++        if (open != null && (state == null || state.on)) {
++            open.pause(); // what was typed is kept (not when the phone's owner switched texts off: nothing of them stays here)
++        }
+         open = null;
+         openKey = "";
++        contactsView = null;
++        composing = false;
++        detailShown = false;
++        if (detail != null) {
++            showPlaceholder();
++        }
+         endPoll(); // review R8
+         act.backHandler = null;
+         act.setTabBarVisible(true);
+@@ -2696,6 +2706,7 @@ final class TextsTab extends Tab {
+ 
+     private void closeDetail() {
+         contactsView = null; // the Contacts screen, if that is what was open, is gone
++        forwardText = null; // forwarding was given up
+         hideKeyboard();
+         if (open != null) {
+             open.pause();
+diff --git a/app/src/main/java/com/tj/linkmeter/TransferEngine.java b/app/src/main/java/com/tj/linkmeter/TransferEngine.java
+index 8fa1159..cb231b3 100644
+--- a/app/src/main/java/com/tj/linkmeter/TransferEngine.java
++++ b/app/src/main/java/com/tj/linkmeter/TransferEngine.java
+@@ -318,7 +318,7 @@ final class TransferEngine {
+ 
+         /** A name not taken in dir (on the destination), also counting names this transfer already made. */
+         String uniqueIn(String dir, String name, boolean isDir) throws IOException {
+-            Set<String> taken = new HashSet<>();
++            Set<String> taken = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+             FsEntry d = dst.stat(dir);
+             if (d != null && d.dir) {
+                 List<FsEntry> there = dst.list(dir, false);
+@@ -326,16 +326,22 @@ final class TransferEngine {
+                     taken.add(e.name);
+                 }
+                 if (there.size() >= DiskStore.MAX_LIST) { // the listing is cut: a name it does not show may still be taken
+-                    return FsPath.unique(name, isDir, n -> {
++                    IOException[] lost = new IOException[1];
++                    String free = FsPath.unique(name, isDir, n -> {
+                         if (taken.contains(n)) {
+                             return true;
+                         }
+                         try {
+                             return dst.stat(FsPath.join(dir, n)) != null;
+                         } catch (IOException e) {
+-                            return true;
++                            lost[0] = e;
++                            return false; // ends the search
+                         }
+                     });
++                    if (lost[0] != null) {
++                        throw lost[0];
++                    }
++                    return free;
+                 }
+             }
+             return FsPath.unique(name, isDir, taken::contains);
+@@ -398,7 +404,7 @@ final class TransferEngine {
+                 return;
+             }
+             String destTop = FsPath.join(dstDir, name);
+-            boolean selfCopy = sameStore && FsPath.clean(destTop).equals(srcRoot);
++            boolean selfCopy = sameStore && FsPath.clean(destTop).equalsIgnoreCase(srcRoot); // shared storage ignores capitals: another spelling is the same file
+             if (selfCopy && move) {
+                 res.skipped++; // already there
+                 skipRoot(items, ri, true);

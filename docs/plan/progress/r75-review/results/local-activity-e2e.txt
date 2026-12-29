@@ -1,0 +1,34 @@
+Note: tools/test/ActivityE2E.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+ok   an HTTP Host header on port 80 is sniffed (sniff-http.example)
+ok   and the destination it reports is the address the app dialed, not the test's redirect
+ok   a real TLS ClientHello's SNI on port 443 is sniffed (sniff-tls.example)
+ok   a captured port that never shows a hostname within the sniff cap gives up without crashing or inventing one (16384 bytes)
+ok   5 simultaneous port-80 connections each get their own, correct hostname sniffed (5/5)
+ok   a small download on an uncaptured port arrives whole (1000 bytes)
+ok   20 MB download on an uncaptured port, every byte right
+ok   10 MB upload on an uncaptured port, every byte right
+ok   half-close: the server answers after the app closed its side
+ok   the server closed its side first: the app reads all of it and the end
+ok   and the engine keeps no download memory for it (0 bytes)
+ok   40 s later the app can still upload, no reset ()
+ok   and the server gets every byte and a clean end (300000 of 300000)
+ok   a server's reset reaches the app as a reset
+ok   a reset reaches an app that is only waiting, at once (3 ms)
+ok   a refused connection is refused at once, as on a normal network (1 ms)
+ok   UDP (standing in for DNS/QUIC) goes there and back untouched, never dropped (50 of 50)
+ok   an 8000-byte datagram comes back whole
+ok   an app reads all its server sent and the end, and keeps its own side open
+ok   the server has gone since: the engine sleeps (0.0 % of a core)
+ok   the engine holds no connection afterwards (0)
+ok   no trouble was reported []
+ok   no connection was reset after an error (0 isolated)
+ok   a port that is not 80 or 443 is never sniffed, however much data crosses it
+ok   130 apps that do not read use up the engine's memory budget (130 open)
+ok   stopped in that moment it closes them all and throws nothing (0 open, [])
+     engine: up 10825935 down 21367770 udp up 33090 down 33090 opened 147 refused 1 dropped 0
+26 checks, 0 failed
+
+real	0m53.260s
+user	0m7.012s
+sys	0m1.082s

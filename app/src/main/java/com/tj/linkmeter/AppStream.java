@@ -1123,9 +1123,12 @@ final class AppStream {
         }, wait);
     }
 
-    /** The phone's sound (PhoneSound): started with the first picture, stopped with the app or a pause. A stream that breaks is tried again a few times. */
+    /**
+     * The phone's sound (PhoneSound): started with the first picture, stopped with the app or a pause. A stream that breaks is tried again a few times,
+     * but not under the "Tap here to try again" card: there the next picture starts it.
+     */
     private void startSound() {
-        if (sound != null || soundMuted || !prefs.appSound() || !open || paused) {
+        if (sound != null || soundMuted || !prefs.appSound() || !open || paused || gaveUp) {
             return;
         }
         final String host = Net.phoneHost(act);

@@ -170,13 +170,7 @@ final class Attach {
                 try {
                     final String dir = folderFor(it.name);
                     rs.mkdirs(dir);
-                    String unique = FsPath.unique(it.name, false, nm -> {
-                        try {
-                            return rs.stat(FsPath.join(dir, nm)) != null;
-                        } catch (IOException e) {
-                            return true;
-                        }
-                    });
+                    String unique = FsPath.freeName(it.name, false, nm -> rs.stat(FsPath.join(dir, nm)) != null);
                     String dest = FsPath.join(dir, unique);
                     InputStream in;
                     long size = it.size;
