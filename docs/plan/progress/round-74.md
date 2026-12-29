@@ -77,7 +77,7 @@ OLD app as shown -> its chip "(shown now)" only closes the drawer -> no way to s
 - OPEN: app opened by its icon ON THE PHONE while it waits: must come up on the phone (am start without a display stays on the waiting display).
 
 ## 2026-12-28 23:45Z state
-- The one fresh reviewer is DONE (docs/PRERELEASE_REVIEW_v0.2.366.md: 2 Medium, 8 Low, all fixed in 5aaf..; do not start another one).
+- The one fresh reviewer is DONE (docs/PRERELEASE_REVIEW_v0.2.367.md: 2 Medium, 8 Low, all fixed in 5aaf..; do not start another one).
 - Pair run 52406145908 (code before the fixes): old/old reproduces the user's report exactly (every switch "already open on the phone's own screen", Last app says "No other app was shown yet"); new/new "use" 35 of 35 ok (12 s and 50 s away, Pause/Continue, tablet dark 45 s, LinkMeter killed on the tablet, hotspot held 14 s and gone 20 s: same screen, code still typed); new phone + old tablet ok; old phone + new tablet not run (the emulator's launcher hung: dialog; now hidden).
 - "switch" new/new: 1 fail: after lab.one opened lab.two by itself the drawer said "Lab Slow (shown now)". OPEN: run 52408106686 prints the dump.
 - cost.py: same processor time and memory as 0.2.365, a switch answers in 0.17 s instead of 1.15 s.
@@ -114,4 +114,8 @@ OLD app as shown -> its chip "(shown now)" only closes the drawer -> no way to s
 ## 2026-12-29 02:40Z state
 - PROVEN: many.py on the off-and-on fix: 1795 returns on 8 simulated phones, 0 lost; 6 of them needed the fix (picture after 2.2 to 2.5 s instead of never). hold basic/mixed/switches, pair use/switch/over/mix/mix2 and cost pass on the same code.
 - hold "over" had one fail "the app's screen was closed" (the message "destroyed" had not come 1.5 s after the time was over; the app did open anew right after). Run 52433799765 looks 3 times how long it takes.
-- After that: HANDOFF.md, plain checkpoint = release v0.2.366.
+- After that: HANDOFF.md, plain checkpoint = release v0.2.367.
+
+## 2026-12-29 02:55Z state
+- "the app's screen was closed" is right: Android's own list has it gone; the lab app is only FROZEN in the background and hears of it later (check now asks Android's list).
+- The off-and-on could also hit a return to a SLEEPING phone, whose display Android is still switching on (3.7 s instead of 2.7): the 1.2 s now count only while Display.getState() is ON (ScreenEncoder). check/sleepy.py: run 52435200247 before, 52435219552 after that trim. If the after is not slower than about 2.7 s: many.py once more (its proof must hold with the trim), then release v0.2.367.
