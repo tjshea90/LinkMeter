@@ -297,6 +297,24 @@ def drops():
     ok(panel("Close app"), "Close app"); time.sleep(5); ok(not helpers(), "nothing left on the phone", helpers())
 
 
+def tell(bads):
+    if len(bad) > bads:
+        x = str(__import__("tab").Tablet(p.port).ask("GET", "/probe", 120)[1])
+        print("     through the air:\n        " + "\n        ".join(l[:420] for l in air.log)); print("     tablet:", t.said()[-20:])
+        print("     phone:\n" + "\n".join("        " + l[:420] for l in x.splitlines() if re.search(r"video|wait|switch:|Last|kept|closed|app ", l))[:7000]); print(str(__import__("tab").Tablet(p.port).ask("GET", "/status", 60)[1])[:3000])
+        print(p.sh("logcat -d -v time | grep -iE 'linkmeter' | tail -60")[:9000])
+
+
+def kills():
+    print("\n=== LinkMeter ended by Android on the tablet, then a drop soon after it is back")
+    ok(open_app(), "the app shows", t.words()); time.sleep(3)
+    for i in range(int(__import__("os").environ.get("ROUNDS", "9"))):
+        p.app("lab.one", "type", text="4711"); time.sleep(1); was = read(); t.clear(); del air.log[:]; bads = len(bad); air.note("--- away and killed")
+        away(6); t.sh("am kill " + PKG); time.sleep(6); air.note("--- front"); t.front(); same(was, "%d: LinkMeter started again" % i); wait = (2, 4, 0, 6, 1, 3)[i % 6]; time.sleep(wait); air.note("--- held, %d s after" % wait)
+        air.held = True; time.sleep(14); air.cut(); air.held = False; air.note("--- over"); same(was, "%d: 14 s without a word, then back" % i, 60); tell(bads); time.sleep(3)
+    ok(panel("Close app"), "Close app"); time.sleep(5); ok(not helpers(), "nothing left on the phone", helpers())
+
+
 def switch():
     print("\n=== switching between apps on the tablet")
     t.clear(); ok(open_app(), "Lab One shows", t.words()); time.sleep(2)
@@ -343,7 +361,7 @@ def mix():
 
 
 try:
-    {"use": use, "drops": drops, "switch": switch, "over": over, "mix": mix, "mix2": mix}[PART]()
+    {"use": use, "drops": drops, "kills": kills, "switch": switch, "over": over, "mix": mix, "mix2": mix}[PART]()
 finally:
     print("\n%s: %d checks, %d failed" % (PART, n[0], len(bad)))
     for b in bad:

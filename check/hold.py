@@ -87,9 +87,9 @@ def cpu(pid):
 
 
 def icon(name):
-    for n in range(6):
-        if n in (0, 3):
-            p.sh("input keyevent 3"); time.sleep(1.5); p.sh("input swipe 270 1000 270 200 200"); time.sleep(2.5)
+    for n in range(16):  # this home screen often takes a made swipe for nothing, with or without LinkMeter (touch.py)
+        if n % 2 == 0:
+            p.sh("input keyevent 3"); time.sleep(1.5); p.sh("input swipe 270 1000 270 200 %d" % (120 + 25 * n)); time.sleep(2.5)
         x = p.sh("rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml > /dev/null 2>&1; cat /sdcard/u.xml")
         m = re.search(r'text="%s"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % name, x)
         if m:
