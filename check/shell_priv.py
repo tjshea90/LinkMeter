@@ -235,12 +235,24 @@ J = D + "HotspotJournal.java"
 t = open(J).read()
 k = "    static void note(String what) {\n"
 assert t.count(k) == 1
-open(J, "w").write(t.replace(k, k + "        android.util.Log.i(\"lmnote\", what);\n"))
+t = t.replace(k, k + "        lab(what);\n")
+t = t.replace(k, "    private static final StringBuilder LAB = new StringBuilder();\n    static synchronized void lab(String what) {\n        android.util.Log.w(\"lmnote\", what);\n        LAB.append(new java.text.SimpleDateFormat(\"HH:mm:ss.SSS\", java.util.Locale.US).format(new java.util.Date())).append(' ').append(what).append((char) 10);\n        if (LAB.length() > 6000) {\n            LAB.delete(0, LAB.length() - 4000);\n        }\n    }\n    static synchronized String lab() {\n        return LAB.toString();\n    }\n\n" + k)
+open(J, "w").write(t)
+J = D + "Screen.java"
+t = open(J).read()
+k = "Last videos (oldest first):\\n\" + RING.report();"
+assert t.count(k) == 1, t.count(k)
+open(J, "w").write(t.replace(k, k[:-1] + " + \"\\nLAB\\n\" + HotspotJournal.lab() + \"\\nLABEND\";"))
+J = D + "ScreenEncoder.java"
+t = open(J).read()
+k = "                    System.err.println(\"no picture of the kept app: "
+if k in t:
+    open(J, "w").write(t.replace(k, "                    android.util.Log.w(\"lmnote\", \"HELPER new surface \" + newSurfaces + \" \" + (o != null));\n" + k))
 # how long the helper took to let an app wait and to show it again
 J = D + "BuiltInVideo.java"
 t = open(J).read()
 if "awaitNote(true, ms) == ScreenEncoder.HELD;" in t:  # not in the released one
-    t = t.replace("        return awaitNote(true, ms) == ScreenEncoder.HELD;\n", "        long labT = android.os.SystemClock.elapsedRealtime(); boolean labHeld = awaitNote(true, ms) == ScreenEncoder.HELD;\n        android.util.Log.i(\"lmnote\", \"held \" + labHeld + \" after \" + (android.os.SystemClock.elapsedRealtime() - labT) + \" ms\"); return labHeld;\n")
-    t = t.replace("        return awaitNote(false, ms);\n", "        long labT = android.os.SystemClock.elapsedRealtime(); int labNote = awaitNote(false, ms);\n        android.util.Log.i(\"lmnote\", \"resumed \" + labNote + \" after \" + (android.os.SystemClock.elapsedRealtime() - labT) + \" ms\"); return labNote;\n")
+    t = t.replace("        return awaitNote(true, ms) == ScreenEncoder.HELD;\n", "        long labT = android.os.SystemClock.elapsedRealtime(); boolean labHeld = awaitNote(true, ms) == ScreenEncoder.HELD;\n        HotspotJournal.lab(\"held \" + labHeld + \" after \" + (android.os.SystemClock.elapsedRealtime() - labT) + \" ms\"); return labHeld;\n")
+    t = t.replace("        return awaitNote(false, ms);\n", "        long labT = android.os.SystemClock.elapsedRealtime(); int labNote = awaitNote(false, ms);\n        HotspotJournal.lab(\"resumed \" + labNote + \" after \" + (android.os.SystemClock.elapsedRealtime() - labT) + \" ms\"); return labNote;\n")
     assert t.count("labT") == 4, t.count("labT")
     open(J, "w").write(t)

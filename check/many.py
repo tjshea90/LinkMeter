@@ -21,11 +21,17 @@ def read():
     return m[-1].groups()[:2] if m else None
 
 
+def notes():
+    x = str(T.ask("GET", "/probe", 120)[1]); m = re.search(r"\nLAB\n(.*?)\nLABEND", x, re.S)
+    return "\n".join((m.group(1) if m else x[-1500:]).splitlines()[-14:] + [l[:300] for l in x.splitlines() if " app lab" in l][-5:]) + "\n" + p.sh("logcat -d -v time | grep 'HELPER new' | tail -3")
+
+
 v = new(); v.wait(); time.sleep(2); p.app("lab.one", "type", text="4711"); time.sleep(1); was = read(); print("start:", was, v.said(), flush=True)
-lost = slow = 0; firsts = []; load = False; end = time.time() + 17 * 60; i = 0; p.sh("logcat -G 4M; logcat -c")
+lost = slow = refused = again = 0; firsts = []; load = False; end = time.time() + 17 * 60; i = 0; p.sh("logcat -G 4M; logcat -c")
 while time.time() < end and lost < 4:
     i += 1
     if i % 25 == 0:
+        fresh = p.sh("logcat -d -v time | grep -c 'HELPER new'").strip(); again += int(fresh) if fresh.isdigit() else 0; p.sh("logcat -c")
         load = not load; p.sh("pkill yes"); print("  %d so far, busy next: %s, first picture %s" % (i, load, sorted("%.2f" % f for f in firsts)[-5:]), flush=True)
         if load:
             p.sh("for n in 1 2 3 4; do (yes > /dev/null 2>&1 &) ; done")
@@ -41,11 +47,14 @@ while time.time() < end and lost < 4:
     burst = 0
     if random.random() < 0.25:  # and that one is left again before it shows
         burst = random.choice((0.02, 0.1, 0.3, 0.5)); time.sleep(burst); o2 = v; v = new(); o2.stop()
-    good = v.wait(25); f = v.first or 99; firsts.append(f); kept = "kept" in v.head.get("x-caps", "")
+    good = v.wait(25)
+    if v.code is None and "Refused" in v.err:  # two requests that crossed on the way: the tablet asks again
+        refused += 1; v = new(); good = v.wait(25)
+    f = v.first or 99; firsts.append(f); kept = "kept" in v.head.get("x-caps", "")
     if not kept or not good or f > 4:
         w = read()
         print("%s %d: %s stay %.2f gap %.2f burst %.2f busy %s: first picture %.2f s, kept %s, %s, now %s" % ("LOST" if not kept or not good else "slow", i, mode, stay, gap, burst, load, f, kept, v.said(), w), flush=True)
-        print("     notes:\n" + p.sh("logcat -d -v time -s lmnote:I | tail -14"), flush=True)
+        print("     notes:\n" + notes(), flush=True)
         if not kept or not good:
             lost += 1; print(p.sh("logcat -d -v time | grep -vE 'yes|adbd' | grep -iE 'linkmeter|DisplayPower|VirtualDisplay|LogicalDisplay|C2|Codec|WindowManager|ActivityTaskManager|Slow|BufferQueue|PowerManager' | tail -120")[:22000], flush=True)
             p.app("lab.one", "type", text="4711"); time.sleep(1); was = read()
@@ -55,7 +64,6 @@ while time.time() < end and lost < 4:
         w = read()
         if w != was:
             lost += 1; print("LOST %d: %s was %s" % (i, w, was), flush=True); p.app("lab.one", "type", text="4711"); time.sleep(1); was = read()
-p.sh("pkill yes"); firsts.sort(); held = [int(x) for x in re.findall(r"held true after (\d+) ms", p.sh("logcat -d -s lmnote:I"))]; res = [int(x) for x in re.findall(r"resumed -\d after (\d+) ms", p.sh("logcat -d -s lmnote:I"))]
-print("\n%d times: %d lost, %d slow; first picture middle %.2f, 99%% %.2f, longest %.2f s" % (i, lost, slow, firsts[len(firsts) // 2], firsts[int(len(firsts) * 0.99)], firsts[-1]))
-print("held after ms (%d): longest %s; shown again after ms (%d): longest %s" % (len(held), sorted(held)[-8:], len(res), sorted(res)[-8:])); print("crashes:", p.crashes())
+p.sh("pkill yes"); firsts.sort()
+print("\n%d times: %d lost, %d slow, %d crossed, about %d new surfaces; first picture middle %.2f, 95%% %.2f, 99%% %.2f, longest %s" % (i, lost, slow, refused, again, firsts[len(firsts) // 2], firsts[int(len(firsts) * 0.95)], firsts[int(len(firsts) * 0.99)], ["%.2f" % f for f in firsts[-8:]])); print("crashes:", p.crashes())
 sys.exit(1 if lost else 0)
