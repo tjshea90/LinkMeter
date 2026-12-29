@@ -244,7 +244,8 @@ def false_ones(what):
 
 def same(was, what, secs=40):
     a = time.time(); s = shows(secs=secs); took = time.time() - a; time.sleep(1.5); r = read()
-    ok(s and r == was, what + ": the same screen, the code still typed", (was, r, "%.1f s" % took))
+    if not ok(s and r == was, what + ": the same screen, the code still typed", (was, r, "%.1f s" % took)):
+        tell(-1)
     if took > 6:
         print("     SLOW: %s" % [l[:200] for l in str(__import__("tab").Tablet(p.port).ask("GET", "/probe", 120)[1]).splitlines() if "Wake" in l or "Sleep" in l][-5:])
 
@@ -270,8 +271,8 @@ def use():
     print("\n=== Android ends LinkMeter on the tablet behind another app")
     away(6); t.sh("am kill " + PKG); time.sleep(2); ok(not t.sh("pidof " + PKG).strip(), "LinkMeter is gone from the tablet"); time.sleep(4); ok(len(helpers()) == 1, "the app still waits on the phone", helpers()); t.clear(); t.front(); same(was, "LinkMeter started again"); time.sleep(2); t.shot("restored"); print("     ", t.words())
     print("\n=== the hotspot drops")
-    air.held = True; time.sleep(14); air.cut(); air.held = False; same(was, "14 s without a word, then back", 60)
-    t.clear(); air.shut = True; air.cut(); time.sleep(20); t.shot("hotspot-gone"); print("     ", t.words()[-3:]); air.shut = False; same(was, "20 s without the hotspot", 60); time.sleep(4)
+    del air.log[:]; air.note("--- held"); air.held = True; time.sleep(14); air.cut(); air.held = False; air.note("--- over"); same(was, "14 s without a word, then back", 60); was = read()
+    t.clear(); air.shut = True; air.cut(); time.sleep(20); t.shot("hotspot-gone"); print("     ", t.words()[-3:]); air.shut = False; air.note("--- hotspot back"); same(was, "20 s without the hotspot", 60); time.sleep(4)
     t.sh("input tap 300 300"); time.sleep(1); false_ones("after the drops")
     print("\n=== Close app"); ok(panel("Close app"), "Close app"); time.sleep(5); ok(not helpers(), "nothing left on the phone", helpers()); print("     tablet alarms:", [l.strip()[:90] for l in t.sh("dumpsys alarm | grep 'linkmeter:run-app'").splitlines()][:3])
     ok(not p.crashes(), "no crash on the phone", p.crashes()); c = t.sh("logcat -b crash -d"); ok(PKG not in c, "no crash on the tablet", c[:900])
@@ -301,7 +302,7 @@ def tell(bads):
     if len(bad) > bads:
         x = str(__import__("tab").Tablet(p.port).ask("GET", "/probe", 120)[1])
         print("     through the air:\n        " + "\n        ".join(l[:420] for l in air.log)); print("     tablet:", t.said()[-20:])
-        print("     phone:\n" + "\n".join("        " + l[:420] for l in x.splitlines() if re.search(r"video|wait|switch:|Last|kept|closed|app ", l))[:7000]); print(str(__import__("tab").Tablet(p.port).ask("GET", "/status", 60)[1])[:3000])
+        print("     phone:\n" + "\n".join("        " + l[:420] for l in x.splitlines() if re.search(r"video|wait|switch:|Last|kept|closed|app ", l))[:7000]); j = __import__("tab").Tablet(p.port).ask("GET", "/status", 60)[1]; print("     journal:", (j.get("hlog") if isinstance(j, dict) else str(j))[:4000])
         print(p.sh("logcat -d -v time | grep -iE 'linkmeter' | tail -60")[:9000])
 
 
