@@ -1,0 +1,355 @@
+name: check-r75
+# Proof for round 75, never merged: the released 0.2.367 against round 75's code, on simulated devices (rig of round 74) plus the offline tests and the screen previews.
+# This branch has no build-apk workflow on purpose: nothing here is merged or released.
+on:
+  push:
+    branches: ['claude/r75-check']
+permissions:
+  contents: read
+env:
+  OLD: '0.2.367'
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      want: ${{ steps.w.outputs.want }}
+    env: { GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: w
+        run: echo "want=$(tr -s ' \n' ',' < check/want.txt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - run: |
+          set -euo pipefail
+          mkdir -p w/s
+          gh release download "v$OLD" -R "$GITHUB_REPOSITORY" -p "LinkMeter-$OLD.apk" -O w/old.apk
+          export GITHUB_RUN_NUMBER=$((100000 + GITHUB_RUN_NUMBER))
+          ./gradlew --no-daemon assembleRelease --console=plain 2>&1 | tail -15
+          cp app/build/outputs/apk/release/app-release.apk w/new.apk
+          cp -r app/src /tmp/new-src; python3 check/shell_priv.py
+          ./gradlew --no-daemon assembleRelease --console=plain 2>&1 | tail -15
+          cp app/build/outputs/apk/release/app-release.apk w/s/new.apk
+          rm -rf app/src; git checkout -q "v$OLD" -- app; python3 check/shell_priv.py
+          ./gradlew --no-daemon assembleRelease --console=plain 2>&1 | tail -15
+          cp app/build/outputs/apk/release/app-release.apk w/s/old.apk
+          check/apps/build.sh "$PWD/w/apps"; cp w/apps/lab-*.apk w/s/
+          sha256sum w/*.apk w/s/*.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: apks, path: "w/*.apk\nw/s/*", retention-days: 5 }
+  offline:
+    needs: build
+    if: contains(needs.build.outputs.want, 'offline')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - run: |
+          for i in 1 2 3; do if sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; then break; fi; sleep 15; done
+          tools/test.sh
+          sudo env "PATH=$PATH" "JAVA_HOME=$JAVA_HOME" tools/fast_e2e.sh; sudo env "PATH=$PATH" "JAVA_HOME=$JAVA_HOME" tools/activity_e2e.sh
+  previews:
+    needs: build
+    if: contains(needs.build.outputs.want, 'previews')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { which: [new, old] }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - if: matrix.which == 'old'
+        run: git checkout -q "v$OLD" -- app tools
+      - run: tools/preview.sh > prev.log 2>&1; r=$?; grep -E "FAILED|tests completed|Test.*(PASSED|SKIPPED)" prev.log | sort | uniq | tail -80; python3 check/junit.py tools/uipreview/app/build/test-results; exit $r
+        shell: bash {0}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "previews-${{ matrix.which }}", path: "tools/uipreview/out\ntools/uipreview/app/build/test-results\nprev.log", retention-days: 5 }
+  causes:
+    needs: build
+    if: contains(needs.build.outputs.want, 'causes')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env: { ANDROID_AVD_HOME: /home/runner/avd }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: w }
+      - run: git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" lab-src
+      - run: cd lab-src && lab/device.sh phone
+      - name: What happens
+        timeout-minutes: 40
+        run: PYTHONPATH=lab-src:check python3 -u check/causes.py w/s/old.apk w/s
+  hold:
+    needs: build
+    if: contains(needs.build.outputs.want, 'hold')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: { part: [basic, over, mixed, switches] }
+    env: { ANDROID_AVD_HOME: /home/runner/avd }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: w }
+      - run: git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" lab-src
+      - run: cd lab-src && lab/device.sh phone
+      - name: Judge it
+        timeout-minutes: 30
+        run: PYTHONPATH=lab-src:check python3 -u check/hold.py w/s/new.apk w/s ${{ matrix.part }}
+  timeover:
+    needs: build
+    if: contains(needs.build.outputs.want, 'timeover')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: { copy: [1, 2, 3] }
+    env: { ANDROID_AVD_HOME: /home/runner/avd }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: w }
+      - run: git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" lab-src
+      - run: cd lab-src && lab/device.sh phone
+      - name: Judge it
+        timeout-minutes: 30
+        run: PYTHONPATH=lab-src:check python3 -u check/hold.py w/s/new.apk w/s over
+  cost:
+    needs: build
+    if: contains(needs.build.outputs.want, 'cost')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env: { ANDROID_AVD_HOME: /home/runner/avd }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: w }
+      - run: git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" lab-src
+      - run: cd lab-src && lab/device.sh phone
+      - name: Measure both
+        timeout-minutes: 30
+        run: PYTHONPATH=lab-src:check python3 -u check/cost.py w/s/old.apk w/s/new.apk w/s
+  dark:
+    needs: build
+    if: contains(needs.build.outputs.want, 'dark')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env: { ANDROID_AVD_HOME: /home/runner/avd }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: w }
+      - run: git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" lab-src
+      - run: cd lab-src && lab/device.sh phone
+      - name: Start on a sleeping phone
+        timeout-minutes: 30
+        run: PYTHONPATH=lab-src:check python3 -u check/dark.py w/s/old.apk w/s/new.apk w/s
+  touch:
+    needs: build
+    if: contains(needs.build.outputs.want, 'touch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env: { ANDROID_AVD_HOME: /home/runner/avd }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: w }
+      - run: git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" lab-src
+      - run: cd lab-src && lab/device.sh phone
+      - name: The phone's own screen
+        timeout-minutes: 30
+        run: PYTHONPATH=lab-src:check python3 -u check/touch.py w/s/new.apk w/s
+  sleepy:
+    needs: build
+    if: contains(needs.build.outputs.want, 'sleepy')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env: { ANDROID_AVD_HOME: /home/runner/avd }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: w }
+      - run: git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" lab-src
+      - run: cd lab-src && lab/device.sh phone
+      - name: Back to a sleeping phone
+        timeout-minutes: 30
+        run: PYTHONPATH=lab-src:check python3 -u check/sleepy.py w/s/new.apk w/s
+  many:
+    needs: build
+    if: contains(needs.build.outputs.want, 'many')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: { seed: [1, 2, 3, 4, 5, 6, 7, 8] }
+    env: { ANDROID_AVD_HOME: /home/runner/avd }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: w }
+      - run: git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" lab-src
+      - run: cd lab-src && lab/device.sh phone
+      - name: Hundreds of times
+        timeout-minutes: 30
+        run: PYTHONPATH=lab-src:check python3 -u check/many.py w/s/new.apk w/s ${{ matrix.seed }}
+  drops:
+    needs: build
+    if: contains(needs.build.outputs.want, 'drops')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { copy: [1, 2, 3] }
+    env: { ANDROID_AVD_HOME: /home/runner/avd }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: w }
+      - run: git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" lab-src
+      - run: cd lab-src && lab/device.sh phone
+      - run: check/two.sh
+      - name: Use them
+        timeout-minutes: 40
+        run: PYTHONPATH=lab-src:check python3 -u check/pair.py w/s/new.apk w/s/new.apk w/s drops
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "drops-${{ matrix.copy }}", path: out, retention-days: 5 }
+  published:
+    needs: build
+    if: contains(needs.build.outputs.want, 'published')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { copy: [1] }
+    env: { ANDROID_AVD_HOME: /home/runner/avd }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: w }
+      - run: git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" lab-src
+      - run: cd lab-src && lab/device.sh phone
+      - run: check/two.sh
+      - name: The published file over the old one
+        timeout-minutes: 15
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          for v in 0.2.365 0.2.367; do gh release download "v$v" -R "$GITHUB_REPOSITORY" -p "LinkMeter-$v.apk" -O "$v.apk"; done
+          bad=0
+          for d in emulator-5554 emulator-5556; do
+            a="adb -s $d"; echo "=== $d Android $($a shell getprop ro.build.version.release)"
+            $a uninstall com.tj.linkmeter >/dev/null 2>&1 || true
+            $a install -r 0.2.365.apk; $a shell am start -W -n com.tj.linkmeter/.MainActivity | grep -E "Status|TotalTime"; sleep 6
+            $a install -r 0.2.367.apk || bad=1; $a shell dumpsys package com.tj.linkmeter | grep -E "versionName|firstInstall|lastUpdate"
+            $a logcat -b crash -c; for i in 1 2 3; do $a shell am force-stop com.tj.linkmeter; sleep 2; $a shell am start -W -n com.tj.linkmeter/.MainActivity | grep -E "Status|TotalTime"; sleep 4; done
+            $a shell pidof com.tj.linkmeter || bad=1; c="$($a logcat -b crash -d | grep -c linkmeter || true)"; echo "crashes: $c"; [ "$c" = 0 ] || bad=1
+          done
+          exit $bad
+  kills:
+    needs: build
+    if: contains(needs.build.outputs.want, 'kills')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { copy: [1, 2, 3, 4] }
+    env: { ANDROID_AVD_HOME: /home/runner/avd }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: w }
+      - run: git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" lab-src
+      - run: cd lab-src && lab/device.sh phone
+      - run: check/two.sh
+      - name: Use them
+        timeout-minutes: 40
+        run: PYTHONPATH=lab-src:check python3 -u check/pair.py w/s/new.apk w/s/new.apk w/s kills
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "kills-${{ matrix.copy }}", path: out, retention-days: 5 }
+  again:
+    needs: build
+    if: contains(needs.build.outputs.want, 'again')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { copy: [1, 2, 3, 4, 5] }
+    env: { ANDROID_AVD_HOME: /home/runner/avd }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: w }
+      - run: git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" lab-src
+      - run: cd lab-src && lab/device.sh phone
+      - run: check/two.sh
+      - name: Use them
+        timeout-minutes: 40
+        run: PYTHONPATH=lab-src:check python3 -u check/pair.py w/s/new.apk w/s/new.apk w/s use
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "again-${{ matrix.copy }}", path: out, retention-days: 5 }
+  pair:
+    needs: build
+    if: contains(needs.build.outputs.want, 'pair')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: use, phone: new, tablet: new }
+          - { part: switch, phone: new, tablet: new }
+          - { part: over, phone: new, tablet: new }
+          - { part: mix, phone: old, tablet: new }
+          - { part: mix2, phone: new, tablet: old }
+          - { part: switch, phone: old, tablet: old }
+    env: { ANDROID_AVD_HOME: /home/runner/avd }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: w }
+      - run: git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" lab-src
+      - run: cd lab-src && lab/device.sh phone
+      - run: check/two.sh
+      - name: Use them
+        timeout-minutes: 40
+        run: PYTHONPATH=lab-src:check python3 -u check/pair.py w/s/${{ matrix.phone }}.apk w/s/${{ matrix.tablet }}.apk w/s ${{ matrix.part }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "pair-${{ matrix.part }}-${{ matrix.phone }}-${{ matrix.tablet }}", path: out, retention-days: 5 }
