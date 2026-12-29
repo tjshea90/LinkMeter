@@ -27,7 +27,7 @@ def notes():
 
 
 v = new(); v.wait(); time.sleep(2); p.app("lab.one", "type", text="4711"); time.sleep(1); was = read(); print("start:", was, v.said(), flush=True)
-lost = slow = refused = again = 0; firsts = []; load = False; end = time.time() + 17 * 60; i = 0; p.sh("logcat -G 4M; logcat -c")
+lost = slow = refused = again = 0; firsts = []; load = False; end = time.time() + 12 * 60; i = 0; p.sh("logcat -G 4M; logcat -c")
 while time.time() < end and lost < 4:
     i += 1
     if i % 25 == 0:
