@@ -2060,11 +2060,13 @@ final class Screen {
         // or a list that could not be read, is brought to the front below, which changes nothing in an app that is there
         asItWas[0] = there || !DisplayTop.empty(seen, d);
         if ((!there || !front) && !gone.get()) {
+            k.video.pictureDue(false);
             String err = launchOnDisplay(c, app, d);
             if (err != null) {
                 why.append(err);
                 return 0;
             }
+            k.video.pictureDue(true);
             APP_SHOWN.set(app);
         }
         return k.video.awaitFirst(there ? 6000 : 12000, why, gone) ? note : 0;

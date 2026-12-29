@@ -284,6 +284,11 @@ final class BuiltInVideo {
         return awaitNote(false, ms);
     }
 
+    /** A shown-again app ought to give a picture from now on (true), or not yet: an app is being opened on its display (ScreenEncoder "p"). */
+    void pictureDue(boolean due) {
+        send(due ? "p 1" : "p 0");
+    }
+
     /** A packet length that is no picture but the helper's word about waiting. */
     static boolean isNote(int len) {
         return len == ScreenEncoder.HELD || len == ScreenEncoder.RESUMED_AVC || len == ScreenEncoder.RESUMED_HEVC;

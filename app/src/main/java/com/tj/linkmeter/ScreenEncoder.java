@@ -38,7 +38,7 @@ import java.nio.ByteBuffer;
  * line "ERR <why>" and the process ends.
  * Standard input: lines "k" (a keyframe now), "b <bits per second>" (a new bitrate), and the end of the input ends the stream. Round 74, mode
  * "new" only: "h <seconds>" (no picture for now, keep the app's display that long: {@link #HELD}) and "r <kbps> <fps> avc|hevc 0|1" (the
- * picture again, at the display's own size: {@link #RESUMED_AVC}).
+ * picture again, at the display's own size: {@link #RESUMED_AVC}), "p 0" (an app is being opened there, no picture is due) and "p 1" (it is).
  * This runs in a process where the hidden-API checks do not apply, so reflection works; every hidden call is tried in more than
  * one way and the last failure is reported. NOT TRIED ON A PHONE when written (the sandbox has none): the caller falls back to
  * screenrecord when this does not give a first picture.
@@ -53,8 +53,10 @@ final class ScreenEncoder {
     /** The kept app is shown again, with a new encoder: H.264, or H.265. */
     static final int RESUMED_AVC = -4;
     static final int RESUMED_HEVC = -5;
-    /** A kept app that is shown again and gives no picture for this long gets a new surface; the second time after twice as long. */
-    private static final long NO_PICTURE_MS = 900;
+    /** A kept app that is shown again and gives no picture for this long: its display is switched off and on once more, twice at most. */
+    private static final long NO_PICTURE_MS = 1200;
+    /** How long the display is left off then: Android needs a moment to switch it off, longer when the phone is busy. */
+    private static final long[] OFF_MS = {500, 1500};
     private ScreenEncoder() {}
 
     // DisplayManager.VIRTUAL_DISPLAY_FLAG_*
@@ -76,6 +78,8 @@ final class ScreenEncoder {
     private static final Object HOLD_LOCK = new Object();
     /** Seconds the app is to be kept waiting without a picture (0: not asked). */
     private static int holdAsked;
+    /** Since when a kept app that is shown again ought to give a picture; 0: not now, an app is being opened on its display ("p 0"). */
+    private static volatile long pictureDue;
     /** The words of a "show it again" line (null: none came). */
     private static String[] resumeAsked;
     /** The encoder that runs now (null while the app is kept waiting): what the bitrate and keyframe lines are for. */
@@ -201,7 +205,10 @@ final class ScreenEncoder {
                                 if (liveCodec != null) {
                                     liveCodec.signalEndOfInputStream(); // the picture loop comes round now, not at its next sign of life
                                 }
+                                HOLD_LOCK.notifyAll();
                             }
+                        } else if (line.startsWith("p ") && !mirror) {
+                            pictureDue = line.equals("p 1") ? android.os.SystemClock.elapsedRealtime() : 0;
                         } else if (line.startsWith("r ") && !mirror) {
                             synchronized (HOLD_LOCK) {
                                 resumeAsked = line.split(" ");
@@ -226,9 +233,7 @@ final class ScreenEncoder {
         byte[] tmp = new byte[256 * 1024];
         long lastOut = 0; // round 44: when the last packet went out (0: no picture yet)
         boolean h265 = hevc;
-        String[] shown = null; // the "r" line this app is shown again with, until its first picture
-        long shownAt = 0;
-        int newSurfaces = 0;
+        int offAndOn = 0;
         try {
             while (true) {
                 int holdS;
@@ -289,32 +294,35 @@ final class ScreenEncoder {
                         awake.wake(); // its own sleep ran on while nothing held it awake
                     }
                     focusOn(displayId);
+                    pictureDue = android.os.SystemClock.elapsedRealtime(); // before the note: a "p 0" may be the answer to it
+                    offAndOn = 0;
                     out.writeInt(h265 ? RESUMED_HEVC : RESUMED_AVC);
                     out.flush();
-                    shown = back;
-                    shownAt = android.os.SystemClock.elapsedRealtime();
-                    newSurfaces = 0;
                 }
-                if (shown != null && lastOut == 0 && newSurfaces < 2
-                        && android.os.SystemClock.elapsedRealtime() - shownAt > NO_PICTURE_MS * (1 + newSurfaces)) {
-                    // Found on the simulated phone, about once in 60 quick returns: an app that stands still and draws nothing by itself gave no
-                    // picture at all (Android had drawn the display before it was fully back), and the app was opened anew for nothing. A new
-                    // surface makes Android draw the whole display once more; the display stays on, the app notices nothing.
-                    newSurfaces++;
-                    shownAt = android.os.SystemClock.elapsedRealtime();
-                    Opened o = openEncoder(h265 ? "video/hevc" : "video/avc", w, h, Math.max(100, Math.min(50000, Integer.parseInt(shown[1]))),
-                            Math.max(0, Math.min(240, Integer.parseInt(shown[2]))), shown[4].equals("1"), how);
-                    System.err.println("no picture of the kept app: a new surface " + (o == null ? "was refused: " + how : "was given"));
-                    if (o != null) {
-                        synchronized (HOLD_LOCK) {
-                            liveCodec = o.codec; // an "h" that came a moment ago is seen at the top of this loop, whichever encoder it ended
+                long due = pictureDue;
+                if (lastOut == 0 && due > 0 && awake != null && offAndOn < OFF_MS.length
+                        && android.os.SystemClock.elapsedRealtime() - due > NO_PICTURE_MS) {
+                    // Found on the simulated phone, about once in 150 very quick returns: the app was back before Android had switched its display
+                    // off. Android 17 then takes the display for one that was on all the time and does not switch it on, but its picture maker
+                    // (SurfaceFlinger) has it off, with the new surface: no picture ever came, and the app was opened anew for nothing.
+                    // Asleep for a moment and woken again, both agree; the app notices what it does when a screen goes off and on.
+                    awake.stop();
+                    awake.sleep();
+                    synchronized (HOLD_LOCK) {
+                        if (holdAsked == 0) {
+                            HOLD_LOCK.wait(OFF_MS[offAndOn]); // an "h" ends the wait: the app is left again
                         }
-                        vd.setSurface(o.surface); // before the old one goes: nothing may draw into a surface that is gone
-                        let(codec, surface);
-                        codec = o.codec;
-                        surface = o.surface;
-                        config = new byte[0];
                     }
+                    offAndOn++;
+                    awake = DisplayAwake.start(ctx, displayId);
+                    if (awake != null) {
+                        awake.wake();
+                    }
+                    focusOn(displayId);
+                    if (pictureDue > 0) {
+                        pictureDue = android.os.SystemClock.elapsedRealtime();
+                    }
+                    System.err.println("no picture of the kept app: its display was switched off and on");
                 }
                 // Battery audit 2026-12-21 (LM-P1): a picture wakes this at once, whatever the timeout; the timeout only has to bring the loop
                 // round for the next sign of life, so it is the time left to it (was a flat 0.2 s: five wake-ups a second on a still screen)
