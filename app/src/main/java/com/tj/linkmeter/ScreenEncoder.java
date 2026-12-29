@@ -53,6 +53,8 @@ final class ScreenEncoder {
     /** The kept app is shown again, with a new encoder: H.264, or H.265. */
     static final int RESUMED_AVC = -4;
     static final int RESUMED_HEVC = -5;
+    /** A kept app that is shown again and gives no picture for this long gets a new surface; the second time after twice as long. */
+    private static final long NO_PICTURE_MS = 900;
     private ScreenEncoder() {}
 
     // DisplayManager.VIRTUAL_DISPLAY_FLAG_*
@@ -224,6 +226,9 @@ final class ScreenEncoder {
         byte[] tmp = new byte[256 * 1024];
         long lastOut = 0; // round 44: when the last packet went out (0: no picture yet)
         boolean h265 = hevc;
+        String[] shown = null; // the "r" line this app is shown again with, until its first picture
+        long shownAt = 0;
+        int newSurfaces = 0;
         try {
             while (true) {
                 int holdS;
@@ -286,6 +291,30 @@ final class ScreenEncoder {
                     focusOn(displayId);
                     out.writeInt(h265 ? RESUMED_HEVC : RESUMED_AVC);
                     out.flush();
+                    shown = back;
+                    shownAt = android.os.SystemClock.elapsedRealtime();
+                    newSurfaces = 0;
+                }
+                if (shown != null && lastOut == 0 && newSurfaces < 2
+                        && android.os.SystemClock.elapsedRealtime() - shownAt > NO_PICTURE_MS * (1 + newSurfaces)) {
+                    // Found on the simulated phone, about once in 60 quick returns: an app that stands still and draws nothing by itself gave no
+                    // picture at all (Android had drawn the display before it was fully back), and the app was opened anew for nothing. A new
+                    // surface makes Android draw the whole display once more; the display stays on, the app notices nothing.
+                    newSurfaces++;
+                    shownAt = android.os.SystemClock.elapsedRealtime();
+                    Opened o = openEncoder(h265 ? "video/hevc" : "video/avc", w, h, Math.max(100, Math.min(50000, Integer.parseInt(shown[1]))),
+                            Math.max(0, Math.min(240, Integer.parseInt(shown[2]))), shown[4].equals("1"), how);
+                    System.err.println("no picture of the kept app: a new surface " + (o == null ? "was refused: " + how : "was given"));
+                    if (o != null) {
+                        synchronized (HOLD_LOCK) {
+                            liveCodec = o.codec; // an "h" that came a moment ago is seen at the top of this loop, whichever encoder it ended
+                        }
+                        vd.setSurface(o.surface); // before the old one goes: nothing may draw into a surface that is gone
+                        let(codec, surface);
+                        codec = o.codec;
+                        surface = o.surface;
+                        config = new byte[0];
+                    }
                 }
                 // Battery audit 2026-12-21 (LM-P1): a picture wakes this at once, whatever the timeout; the timeout only has to bring the loop
                 // round for the next sign of life, so it is the time left to it (was a flat 0.2 s: five wake-ups a second on a still screen)
