@@ -236,3 +236,11 @@ t = open(J).read()
 k = "    static void note(String what) {\n"
 assert t.count(k) == 1
 open(J, "w").write(t.replace(k, k + "        android.util.Log.i(\"lmnote\", what);\n"))
+# how long the helper took to let an app wait and to show it again
+J = D + "BuiltInVideo.java"
+t = open(J).read()
+if "awaitNote(true, ms) == ScreenEncoder.HELD;" in t:  # not in the released one
+    t = t.replace("        return awaitNote(true, ms) == ScreenEncoder.HELD;\n", "        long labT = android.os.SystemClock.elapsedRealtime(); boolean labHeld = awaitNote(true, ms) == ScreenEncoder.HELD;\n        android.util.Log.i(\"lmnote\", \"held \" + labHeld + \" after \" + (android.os.SystemClock.elapsedRealtime() - labT) + \" ms\"); return labHeld;\n")
+    t = t.replace("        return awaitNote(false, ms);\n", "        long labT = android.os.SystemClock.elapsedRealtime(); int labNote = awaitNote(false, ms);\n        android.util.Log.i(\"lmnote\", \"resumed \" + labNote + \" after \" + (android.os.SystemClock.elapsedRealtime() - labT) + \" ms\"); return labNote;\n")
+    assert t.count("labT") == 4, t.count("labT")
+    open(J, "w").write(t)
