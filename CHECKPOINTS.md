@@ -610,3 +610,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-29T18:11:59Z WORK IN PROGRESS (not finished, not built): round 75: F23, F25-F27, F30-F34, F37-F39 built (compiles); next F46 tests, then full checks and review
 - 2026-12-29T18:27:56Z WORK IN PROGRESS (not finished, not built): round 75: F46 tests written; full checks next, then the pre-release review
 - 2026-12-29T18:42:30Z WORK IN PROGRESS (not finished, not built): round 75: all items built, tests.sh green, release build green; the pre-release review is running
+- 2026-12-29T23:01:41Z WORK IN PROGRESS (not finished, not built): round 75: the separate pre-release review is done (docs/PRERELEASE_REVIEW_v0.2.369.md: R1-R7, O1); no finding repaired or checked yet
