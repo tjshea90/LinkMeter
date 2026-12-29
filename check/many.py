@@ -47,16 +47,21 @@ while time.time() < end and lost < 4:
     burst = 0
     if random.random() < 0.25:  # and that one is left again before it shows
         burst = random.choice((0.02, 0.1, 0.3, 0.5)); time.sleep(burst); o2 = v; v = new(); o2.stop()
-    good = v.wait(25)
+    good = v.wait(2.8)
+    if not good and v.ended is None:  # no picture yet: what the phone's display does right now
+        dark = p.sh("dumpsys display | grep -iE 'LinkMeter|mWakefulness|mScreenState|mPendingScreen|mPowerRequest|mDisplayState|mCommittedState|mActualState|mDisplayBlanks' | cut -c1-260 | tail -45; echo ==POWER; dumpsys power | grep -iE 'groupId|wakefulness|LinkMeter' | cut -c1-240 | head -30; echo ==WINDOW; dumpsys window displays | grep -iE 'Display: mDisplayId|mSleeping|sleepToken|mCurrentFocus|mAwake|isSleeping|mAllSleepTokens|mDisplayInfo=' | cut -c1-240 | head -30; echo ==ACT; dumpsys activity activities | grep -iE 'Display #|SleepToken|isSleeping|mResumed|state=|ResumedActivity|nowVisible|sleeping' | cut -c1-200 | head -40; echo ==SF; dumpsys SurfaceFlinger | grep -iE -A6 'LinkMeter' | cut -c1-220 | head -70")
+        good = v.wait(22)
+    else:
+        dark = ""
     if v.code is None and "Refused" in v.err:  # two requests that crossed on the way: the tablet asks again
         refused += 1; v = new(); good = v.wait(25)
     f = v.first or 99; firsts.append(f); kept = "kept" in v.head.get("x-caps", "")
     if not kept or not good or f > 4:
         w = read()
         print("%s %d: %s stay %.2f gap %.2f burst %.2f busy %s: first picture %.2f s, kept %s, %s, now %s" % ("LOST" if not kept or not good else "slow", i, mode, stay, gap, burst, load, f, kept, v.said(), w), flush=True)
-        print("     notes:\n" + notes(), flush=True)
+        print("     notes:\n" + notes(), flush=True); print("     while there was no picture:\n" + dark[:12000], flush=True)
         if not kept or not good:
-            lost += 1; print(p.sh("logcat -d -v time | grep -vE 'yes|adbd' | grep -iE 'linkmeter|DisplayPower|VirtualDisplay|LogicalDisplay|C2|Codec|WindowManager|ActivityTaskManager|Slow|BufferQueue|PowerManager' | tail -120")[:22000], flush=True)
+            lost += 1; print(p.sh("logcat -d -v time | grep -E 'VirtualDisplayAdapter|DisplayPowerController|DisplayDevice|LogicalDisplay|PowerGroup|SleepToken|PowerManager|lmnote|SurfaceFlinger|power mode|screen on|screen off|Unblocked|Transition requested|DeferredDisplay|Content Recording|setClientSurface|wm_|PhoneWindowManager|DisplayPolicy|KeyguardService' | sed 's/remoteTransitionInfo.*//' | cut -c1-210 | tail -170")[:34000], flush=True)
             p.app("lab.one", "type", text="4711"); time.sleep(1); was = read()
         else:
             slow += 1
