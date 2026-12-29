@@ -1,14 +1,12 @@
-# Round 75, finishing (started 2026-12-29 20:27Z by another account than the one that built F1-F46)
+# Round 75, finishing (2026-12-29, 20:27Z to 23:20Z, by another account than the one that built F1-F46). STOPPED AT THE USER'S WORD, handed over.
 
-THE USER SAID (2026-12-29 20:21Z): "Can you finish the build on linkmeter claude/aihub-access-check-mccedw Started by another claude account without losing progress or data? If you cannot finish the job where it left off don't start"
+THE USER SAID (20:21Z): "Can you finish the build on linkmeter claude/aihub-access-check-mccedw Started by another claude account without losing progress or data? If you cannot finish the job where it left off don't start"
+AND (22:11Z): "Is it stuck? Stop and save at the next logical point so a different claude account can take over"
 
-Work branch: claude/aihub-access-check-mccedw (from 29dc087). Released from claude/runapp-pause-r74 (fast-forward it to this branch, then a plain checkpoint).
-Check branch: claude/r75-check (NEVER merged; no build-apk workflow on it; rig of round 74 in check/, what runs is in check/want.txt, v0.2.367 beside this code).
-Sandbox: dl.google.com 403 (no local Gradle build; GitHub's build does it), no /dev/kvm; javac type-check with android-all from the Google mirror of Maven Central works; /dev/net/tun for the two e2e tests.
-
-## State
-- 20:27-20:45Z: nobody pushed anything newer to the work branch, claude/runapp-pause-r74 or main; a push works; main and r74 are ancestors of 29dc087. The other account's pre-release review was never saved: it is redone from the start.
-- First check run (build, offline tests, e2e, previews new/old, hold, pair, cost) is on GitHub for 0e4530b.
-
-## Next
-1. tools/test.sh, tools/fast_e2e.sh, tools/activity_e2e.sh here; 2. one fresh reviewer (full diff since v0.2.367) -> docs/PRERELEASE_REVIEW_v0.2.N.md; 3. fix High/Medium, re-check; 4. before/after against v0.2.367; 5. release; 6. close in HANDOFF.md.
+The full state, the findings and the exact next step are in the round 75 block at the top of HANDOFF.md. In short:
+- 20:27-20:45Z: nobody pushed anything newer; a push works; GitHub builds the release APK of this code; test.sh, fast_e2e, activity_e2e pass here.
+- 20:49-22:12Z: the one fresh reviewer (its own copy, never the writer's notes): docs/PRERELEASE_REVIEW_v0.2.369.md. R1 High, R2 and R3 Medium, R4-R7 Low, O1 High but older. None repaired, none checked in the code by me.
+- 23:01-23:20Z: report, the tried repairs as one patch (NOT applied), the throwaway tests and all results saved in docs/plan/progress/r75-review/ (README there).
+- Branches: claude/aihub-access-check-mccedw (work, only WIP saves so far), claude/r75-check (rig, never merged), claude/runapp-pause-r74 and main (untouched, still fc25157 and 6bea7bc).
+- Read but not proven: why "pair mix"/"mix2" fail (probably the rig: it expects a version without Pause); why "previews" does not build on GitHub (prev.log of the artifact not read).
+- NEXT: HANDOFF.md, "EXACT NEXT STEP".
