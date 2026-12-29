@@ -1703,6 +1703,32 @@ final class TextThread {
             return new float[] {tl, tl, tr, tr, br, br, bl, bl};
         }
 
+        /**
+         * Round 75 (F25): the picture of a message. A fetch that failed (the link, a busy phone) is tried again later instead of leaving the plain icon
+         * until the app restarts; and a picture the phone could not make small is not opened at its full size for a 200 dp square.
+         */
+        private Thumbs.Loader messagePicture() {
+            return (key1, path, kind, px) -> {
+                byte[] bytes;
+                try {
+                    bytes = tab.remote().part(path, px, 4 * 1024 * 1024);
+                } catch (IOException e) {
+                    throw new Thumbs.TryLater(e);
+                }
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+                int longer = Math.max(o.outWidth, o.outHeight);
+                int sample = 1;
+                while (longer / sample > 720) {
+                    sample *= 2;
+                }
+                o.inJustDecodeBounds = false;
+                o.inSampleSize = sample;
+                return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+            };
+        }
+
         void bind(final ThreadRows.Row r) {
             final Sms.Msg m = r.msg;
             int side = Ui.dp(act, 10);
@@ -1748,10 +1774,7 @@ final class TextThread {
                         iv.setImageDrawable(new FileIcon(FileKind.IMAGE, p.name)); // never the last message's picture while this one loads
                     }
                     iv.setOnClickListener(v -> open(p));
-                    Thumbs.get(act).load(iv, "sms|" + p.id, p.id, FileKind.IMAGE, 360, (key1, path, kind, px) -> {
-                        byte[] bytes = tab.remote().part(path, px, 4 * 1024 * 1024);
-                        return BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-                    });
+                    Thumbs.get(act).load(iv, "sms|" + p.id, p.id, FileKind.IMAGE, 360, messagePicture());
                 }
             } else {
                 partsBox.removeAllViews();
@@ -1765,10 +1788,7 @@ final class TextThread {
                     LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(Ui.dp(act, 200), Ui.dp(act, 200));
                     ip.bottomMargin = Ui.dp(act, 4);
                     partsBox.addView(iv, ip);
-                    Thumbs.get(act).load(iv, "sms|" + p.id, p.id, FileKind.IMAGE, 360, (key1, path, kind, px) -> {
-                        byte[] bytes = tab.remote().part(path, px, 4 * 1024 * 1024);
-                        return BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-                    });
+                    Thumbs.get(act).load(iv, "sms|" + p.id, p.id, FileKind.IMAGE, 360, messagePicture());
                 } else {
                     TextView file = Ui.text(act, (p.image() ? "Picture: " : "Attachment: ") + p.name, 14, ink, true);
                     file.setPaintFlags(file.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);

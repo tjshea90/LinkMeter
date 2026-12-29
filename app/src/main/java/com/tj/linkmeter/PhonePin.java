@@ -37,7 +37,7 @@ final class PhonePin {
 
     /** Saves a PIN (4 to 16 digits) or clears it (empty text). A new PIN gives the wrong-tries count a fresh start. */
     static void set(Context c, String pin) {
-        sp(c).edit().putString("pin", pin == null ? "" : pin).putInt(FAILS, 0).putInt(DOUBTS, 0).apply();
+        sp(c).edit().putString("pin", pin == null ? "" : pin).putInt(FAILS, 0).putInt(DOUBTS, 0).commit(); // on the disk before "saved" is answered (round 75, F34)
     }
 
     /** True when the PIN may be typed now: one is saved and the last tries did not fail. */
@@ -52,15 +52,15 @@ final class PhonePin {
         return s.getInt(FAILS, 0) > 0 || s.getInt(DOUBTS, 0) > 0;
     }
 
-    /** Writes down what one try told (UnlockTry): unlocked clears both counts, a wrong PIN adds to both, a doubt to the second only. */
+    /** Writes down, on the disk at once (round 75, F34: a lost count could lead to one wrong try too many), what one try told (UnlockTry): unlocked clears both counts, a wrong PIN adds to both, a doubt to the second only. */
     static void typed(Context c, int verdict) {
         SharedPreferences s = sp(c);
         if (verdict == UnlockTry.UNLOCKED) {
-            s.edit().putInt(FAILS, 0).putInt(DOUBTS, 0).apply();
+            s.edit().putInt(FAILS, 0).putInt(DOUBTS, 0).commit();
         } else if (verdict == UnlockTry.WRONG) {
-            s.edit().putInt(FAILS, s.getInt(FAILS, 0) + 1).putInt(DOUBTS, s.getInt(DOUBTS, 0) + 1).apply();
+            s.edit().putInt(FAILS, s.getInt(FAILS, 0) + 1).putInt(DOUBTS, s.getInt(DOUBTS, 0) + 1).commit();
         } else if (verdict == UnlockTry.DOUBT) {
-            s.edit().putInt(DOUBTS, s.getInt(DOUBTS, 0) + 1).apply();
+            s.edit().putInt(DOUBTS, s.getInt(DOUBTS, 0) + 1).commit();
         }
     }
 

@@ -72,9 +72,17 @@ final class TextsVault {
         return km != null && km.isDeviceSecure();
     }
 
-    /** Pictures and files that were opened in another app are kept in the cache folder for a while; this removes the ones older than this. */
+    /**
+     * Pictures and files that were opened in another app are kept in the cache folder for a while; this removes the ones older than this. Round 75
+     * (F27): also the copies of picked files (a picked file opened with another app left its copy there for good).
+     */
     static void sweepOpened(Context c, long maxAgeMs) {
-        File[] all = new File(c.getCacheDir(), "texts-open").listFiles();
+        sweep(new File(c.getCacheDir(), "texts-open"), maxAgeMs);
+        sweep(new File(c.getCacheDir(), "attach"), maxAgeMs);
+    }
+
+    private static void sweep(File dir, long maxAgeMs) {
+        File[] all = dir.listFiles();
         if (all == null) {
             return;
         }
@@ -95,6 +103,7 @@ final class TextsVault {
     static synchronized void wipe(Context c) {
         deleteAll(dir(c));
         deleteAll(new File(c.getCacheDir(), "texts-open"));
+        deleteAll(new File(c.getCacheDir(), "attach"));
         try {
             KeyStore ks = KeyStore.getInstance(PROVIDER);
             ks.load(null);

@@ -607,3 +607,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-29T18:03:12Z WORK IN PROGRESS (not finished, not built): round 75: F1-F6, F10, F11, F40, F41, F43-F45 built (compiles); the rest of docs/AUDIT_R75.md is open
 - 2026-12-29T18:05:26Z WORK IN PROGRESS (not finished, not built): round 75: F7-F9, F12-F18, F22, F28, F29 built (compiles); next F19-F21, F24, F35, F36, F42 (engines)
 - 2026-12-29T18:10:37Z WORK IN PROGRESS (not finished, not built): round 75: F19-F21, F24, F35, F36, F42 built, both engine e2e suites pass (run them one after the other); next F23, F25-F27, F30-F34, F37-F39, F46
+- 2026-12-29T18:11:59Z WORK IN PROGRESS (not finished, not built): round 75: F23, F25-F27, F30-F34, F37-F39 built (compiles); next F46 tests, then full checks and review

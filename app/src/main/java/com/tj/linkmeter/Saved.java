@@ -6,6 +6,9 @@ import android.content.SharedPreferences;
 /**
  * Remembers how the phone was before LinkMeter first changed something, so "Restore everything"
  * can put it back exactly. Cleared again once the restore has worked.
+ *
+ * Round 75 (F34): the remember... notes are written with commit(): the note is on the disk BEFORE the change it guards is made, also when the app
+ * is killed right after. (A lost clear... only means one more restore, so those keep apply().) None of them is called on the screen's thread.
  */
 final class Saved {
     private Saved() {}
@@ -19,7 +22,7 @@ final class Saved {
      * keeps the first mask ever stored) and calls this only just before a REAL write.
      */
     static void rememberTypes(Context c, long mask) {
-        sp(c).edit().putLong("nt", mask).apply();
+        sp(c).edit().putLong("nt", mask).commit();
     }
 
     static long types(Context c) {
@@ -63,7 +66,7 @@ final class Saved {
      * it and switches the radio back on. 0 = none.
      */
     static void rememberBlip(Context c, long at) {
-        sp(c).edit().putLong("blip", at).apply();
+        sp(c).edit().putLong("blip", at).commit();
     }
 
     static long blip(Context c) {
@@ -76,7 +79,7 @@ final class Saved {
 
     /** Airplane mode was turned on from the tablet and ends by itself at this wall-clock time (the tablet cannot end it: the link is down). 0 = none. */
     static void rememberAirplaneUntil(Context c, long at) {
-        sp(c).edit().putLong("airUntil", at).apply();
+        sp(c).edit().putLong("airUntil", at).commit();
     }
 
     static long airplaneUntil(Context c) {
@@ -94,7 +97,7 @@ final class Saved {
      */
     static void setAirplaneByUs(Context c, boolean on) {
         if (on) {
-            sp(c).edit().putBoolean("airByUs", true).apply();
+            sp(c).edit().putBoolean("airByUs", true).commit();
         } else if (sp(c).contains("airByUs")) {
             sp(c).edit().remove("airByUs").apply();
         }
@@ -131,7 +134,7 @@ final class Saved {
     static void rememberHotspotBand(Context c, int band) {
         SharedPreferences p = sp(c);
         if (!p.contains("hb") && band > 0) {
-            p.edit().putInt("hb", band).apply();
+            p.edit().putInt("hb", band).commit();
         }
     }
 

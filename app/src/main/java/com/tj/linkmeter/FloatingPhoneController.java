@@ -263,6 +263,7 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
     /** The screen turned: keep the card on it. */
     void configurationChanged() {
         ui.post(this::place);
+        ui.post(this::placeText); // round 75 (F32): the texting card too (nothing to do when it is not there)
     }
 
     // ------------------------------------------------------------------ what to show
@@ -764,6 +765,7 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
         }
         texts.open(number == null ? "" : number);
         syncText();
+        ui.post(this::update); // round 75 (F32): an open texting card is also a reason to listen to the phone and to keep the service on
     }
 
     @Override
@@ -893,6 +895,7 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
                 textView.reset();
             }
             syncText();
+            ui.post(FloatingPhoneController.this::update); // round 75 (F32): the listening and the service may end with it
         }
 
         @Override

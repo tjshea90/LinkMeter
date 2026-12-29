@@ -78,12 +78,19 @@ final class AttachPreview {
         });
     }
 
-    /** One page of a PDF, white background, {@code widthPx} wide. */
-    private static Bitmap pdfPage(PdfRenderer r, int index, int widthPx) {
+    /** One page of a PDF, white background, {@code widthPx} wide, or narrower so that a very tall page is no higher than {@code maxSide} (round 75, F37). */
+    private static Bitmap pdfPage(PdfRenderer r, int index, int widthPx, int maxSide) {
         PdfRenderer.Page page = r.openPage(index);
         try {
-            int w = Math.max(64, widthPx);
-            int h = Math.max(64, Math.round(w * (page.getHeight() / (float) page.getWidth())));
+            long pw = Math.max(1, page.getWidth());
+            long ph = Math.max(1, page.getHeight());
+            int w = Math.max(1, widthPx);
+            long tall = Math.max(1, w * ph / pw);
+            if (tall > maxSide) {
+                w = (int) Math.max(1, maxSide * pw / ph);
+                tall = maxSide;
+            }
+            int h = (int) tall;
             Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             b.eraseColor(Color.WHITE);
             page.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
@@ -109,6 +116,26 @@ final class AttachPreview {
         return out;
     }
 
+    /**
+     * The first picture of a video, already small when Android can do that (round 75, F38: a 4K frame at full size is 33 MB for a thumbnail). The
+     * box is square, so it fits a video held upright and one held sideways; {@link #scaled} still has the last word on the size.
+     */
+    private static Bitmap frame(MediaMetadataRetriever m, int px) {
+        try {
+            String w = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
+            String h = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
+            if (w != null && h != null && Math.max(Integer.parseInt(w), Integer.parseInt(h)) > px) {
+                Bitmap small = m.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, px, px);
+                if (small != null) {
+                    return small;
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // the way below
+        }
+        return m.getFrameAtTime(0);
+    }
+
     /** A large thumbnail for the strip above the box, or null when this kind of file has none (the screen then draws its icon). Never throws. */
     static Bitmap thumb(Context c, Attach.Item it, int px) {
         try {
@@ -119,7 +146,7 @@ final class AttachPreview {
                     try (ParcelFileDescriptor fd = openFd(c, it)) {
                         PdfRenderer r = new PdfRenderer(fd);
                         try {
-                            return r.getPageCount() == 0 ? null : scaled(pdfPage(r, 0, px), px);
+                            return r.getPageCount() == 0 ? null : scaled(pdfPage(r, 0, px, px), px);
                         } finally {
                             r.close();
                         }
@@ -132,7 +159,7 @@ final class AttachPreview {
                         } else {
                             m.setDataSource(file(it).getPath());
                         }
-                        return scaled(m.getFrameAtTime(0), px);
+                        return scaled(frame(m, px), px);
                     } finally {
                         m.release();
                     }
@@ -265,7 +292,7 @@ final class AttachPreview {
                         count[0] = pdf[0].getPageCount();
                     }
                     if (count[0] > 0) {
-                        b = pdfPage(pdf[0], page[0], wpx);
+                        b = pdfPage(pdf[0], page[0], wpx, 2400);
                     }
                 } catch (IOException | RuntimeException | OutOfMemoryError ignored) {
                     // shown as a problem below

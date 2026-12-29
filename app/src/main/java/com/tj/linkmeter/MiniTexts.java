@@ -64,6 +64,8 @@ final class MiniTexts {
     private boolean peopleAsked;
     private volatile int watchGen;
     private volatile boolean watching;
+    /** Round 75 (F31): the floating phone is gone. An answer that comes in after that must not ask its closed helper threads for more (that threw). */
+    private volatile boolean closed;
 
     MiniTexts(Context c, Sink s) {
         ctx = c.getApplicationContext();
@@ -176,6 +178,9 @@ final class MiniTexts {
     // ------------------------------------------------------------------ asking the phone
 
     private void loadThreads() {
+        if (closed) {
+            return;
+        }
         final int my = ++threadsGen;
         net.execute(() -> {
             List<Sms.Thread> got = null;
@@ -203,6 +208,9 @@ final class MiniTexts {
     }
 
     private void loadThread() {
+        if (closed) {
+            return;
+        }
         final int my = ++threadGen;
         final String k = key;
         net.execute(() -> {
@@ -251,7 +259,7 @@ final class MiniTexts {
     }
 
     private void loadPeople() {
-        if (peopleAsked) {
+        if (peopleAsked || closed) {
             return;
         }
         peopleAsked = true;
@@ -346,6 +354,9 @@ final class MiniTexts {
     }
 
     private void sent(Sms.Msg temp, String k, boolean recorded, String error) {
+        if (closed) {
+            return;
+        }
         if (!recorded) {
             temp.state = Sms.STATE_FAILED;
             temp.error = error == null || error.isEmpty() ? "the phone could not be reached" : error;
@@ -409,6 +420,7 @@ final class MiniTexts {
 
     /** The floating phone itself is gone: the helper threads end too. */
     void close() {
+        closed = true;
         stop();
         net.shutdown();
         outbox.shutdown();

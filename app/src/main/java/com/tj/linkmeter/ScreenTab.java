@@ -666,6 +666,11 @@ final class ScreenTab extends Tab {
         }
         exitFullscreen();
         updateBack();
+        hideStill();
+        if (still != null) {
+            still.setFrame(null, 0, 0); // round 75 (F39): 2 to 4 MB for a picture nobody sees; the next quiet moment of the video fetches a new one
+        }
+        stillSeq = -1;
         if (prefs != null) {
             endProfile(false);
             if (woke && prefs.sleepOnLeave()) {
@@ -743,6 +748,7 @@ final class ScreenTab extends Tab {
             act.ui.removeCallbacks(statePoll);
             act.ui.post(statePoll); // R9: the questions go on (the Run app may have put the phone to sleep meanwhile)
             applyAwake();
+            connectCtl(); // round 75 (F33): pauseForApp closed the touch line; without this every touch went the slow way until the tab was left
             applyMode();
         }
     }
@@ -1451,14 +1457,14 @@ final class ScreenTab extends Tab {
             f.bmp = BitmapFactory.decodeByteArray(data, 0, data.length, o);
             String[] wh = st.size.split("x");
             if (f.bmp == null || wh.length != 2) {
-                f.bmp = null;
+                recycle(f);
                 f.note = "The phone sent a picture this tablet couldn't read.";
                 return f;
             }
             f.w = Integer.parseInt(wh[0].trim());
             f.h = Integer.parseInt(wh[1].trim());
         } catch (IOException | NumberFormatException e) {
-            f.bmp = null;
+            recycle(f);
             f.note = "Couldn't reach the phone: " + (e instanceof IOException ? Client.say((IOException) e) : e.getMessage());
         }
         return f;
@@ -1488,6 +1494,7 @@ final class ScreenTab extends Tab {
 
     private void show(Frame f) {
         if (pics == null || !polling) {
+            recycle(f); // round 75 (F39): it came after the tab was left; its memory goes now
             return;
         }
         if (f.bmp != null) {

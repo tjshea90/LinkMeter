@@ -92,10 +92,29 @@ public final class HeadsetMicService extends Service {
 
     /** Six seconds after the ask: if the headset has not switched to its call mode by then, wait for it (cancelled when the service ends or asks again). */
     private final Runnable scoCheck = () -> {
-        if (running && !am.isBluetoothScoOn() && HeadsetMicRules.mayAsk(Cfg.headsetMic(this), resting)) {
+        // Round 75 (F23): Android 10's isBluetoothScoOn() only repeats the setBluetoothScoOn(true) of our own ask, so it was always "on" here
+        if (!running || !HeadsetMicRules.mayAsk(Cfg.headsetMic(this), resting)) {
+            return;
+        }
+        if (callModeUp()) {
+            status = "on: the headset mic is the tablet's mic";
+        } else {
             waitForHeadset("the headset did not switch to its call mode");
         }
     };
+
+    /** Is the call mode really up: what Android last announced to us, or its last announcement of all (kept for whoever asks: it was up before our ask). */
+    private boolean callModeUp() {
+        if (scoConnected) {
+            return true;
+        }
+        try {
+            Intent last = registerReceiver(null, new IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED));
+            return last != null && last.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, -1) == AudioManager.SCO_AUDIO_STATE_CONNECTED;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
 
     private final BroadcastReceiver watch = new BroadcastReceiver() {
         @Override

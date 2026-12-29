@@ -44,6 +44,9 @@ final class SmsStaging {
         String n = name == null ? "" : name.replaceAll("[\\\\/:*?\"<>|\\u0000-\\u001f]", "_").trim();
         if (n.length() > 80) {
             String ext = FsPath.ext(n);
+            if (ext.length() > 16) {
+                ext = ""; // round 75 (F26): not an ending but the rest of a long name with a dot in it; cutting for it went below zero
+            }
             n = n.substring(0, 80 - (ext.isEmpty() ? 0 : ext.length() + 1)) + (ext.isEmpty() ? "" : "." + ext);
         }
         return n.isEmpty() ? "file" : n;
