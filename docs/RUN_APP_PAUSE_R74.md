@@ -48,7 +48,7 @@ Now the picture ends and the display stays:
 | tablet, `AppStream` | asks for the video with `&keep=600`. Leaving Run app for another app, the tablet's screen going off, a lost hotspot: nothing to press. **Pause** in the side panel does the same by hand. |
 | phone, `Screen.waitOrClose` | when the picture ends and Close app was not pressed: hands the helper to `HeldApp` |
 | helper, `ScreenEncoder` | line `h SECONDS`: display without a surface, encoder and display lock let go, note `HELD`. Android switches such a display off and STOPS the app, as when a phone's screen goes off. Line `r KBPS FPS CODEC VBR`: a new encoder on the same display, the display woken, note `RESUMED_*`. |
-| phone, `HeldApp` | keeps at most one; an exact alarm at the end of the time (it wakes a sleeping phone once), and the helper's own clock 20 s later should LinkMeter be gone |
+| phone, `HeldApp` | keeps at most one; an exact alarm at the end of the time (it wakes a sleeping phone once), and the helper's own clock a minute later should LinkMeter be gone |
 
 - **Coming back:** by itself, no tap, within the 10 minutes (`HoldRules.KEEP_S`; mail codes last about that long). After that the window says the app
   was closed and offers to open it again. X-Caps on the video: `hold` (this phone can), `kept` (this is the app that waited). An app that ended
@@ -61,6 +61,11 @@ Now the picture ends and the display stays:
 - **The phone's keys:** Android gives the keys to the display used last. An app that waits on a dark display kept them: a key (also LinkMeter's own wake
   key) then waited up to 30 s for a window that could not come, a return to a sleeping phone took 8 s, and Android may take the waiting app for one that
   hangs. So the helper gives the role back to the phone's own screen (`focusTopTask(0)`) when the wait begins, and to the app's display when it is shown.
+- **A very quick return:** Android needs a moment to switch the waiting display off (8 ms, 0.3 s and more on a busy phone). A tablet that is back before that
+  got no picture at all (one quick return in 150 on the simulated phone): Android 17 took the display for one that had been on all the time and never told its
+  picture maker to switch it on (`dumpsys SurfaceFlinger`: "powerMode=Off" for LinkMeter's display while power, display and window manager say ON), and after
+  6 s the app was opened anew, its code lost. So an app that is shown again and gives no picture for 1.2 s has its display put to sleep for 0.5 s (the second
+  time 1.5 s) and woken: then both agree. Not while an app is being opened there (line `p 0`, then `p 1`). A new surface does NOT help (tried).
 - **The app is not force-stopped when the time is over:** its screens close; a messaging app must still get its messages.
 - **The tablet's LinkMeter ended by Android meanwhile** (2 GB tablet): `MainActivity.onSaveInstanceState` keeps which app it was; the window comes back.
 - **A dropped hotspot:** the tablet's next picture request takes the display over from the old one, so an app no longer starts again after a drop.
@@ -74,4 +79,5 @@ Now the picture ends and the display stays:
 ## Where it is tested
 `tools/test`: `DisplayTopTest` (the real lines of Android 17), `HoldRulesTest`, `TouchLineRulesTest`. Preview checks: `RunAppPausePreviewTest`.
 Simulated devices (branch `claude/runapp-pause-r74-check`, never merged): `check/hold.py` (phone, Android 17), `check/pair.py` (phone and tablet
-together, with a hotspot that can drop). Not testable there: Samsung's own changes to Android 17, Shizuku itself, the A15's encoder.
+together, with a hotspot that can drop), `check/many.py` (left and shown again hundreds of times, on a quiet and a busy phone), `check/touch.py` (the
+phone's own screen while an app waits), `check/cost.py` (against v0.2.365). Not testable there: Samsung's own changes to Android 17, Shizuku itself, the A15's encoder.
