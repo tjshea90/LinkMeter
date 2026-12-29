@@ -603,3 +603,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-29T02:40:47Z WORK IN PROGRESS (not finished, not built): Round 74: handoff and review file for v0.2.367
 - 2026-12-29T02:42:37Z WORK IN PROGRESS (not finished, not built): Round 74: a waiting app on a sleeping phone is given the time its display needs
 - 2026-12-29T03:03:32Z round 74: no more wrong errors when an app or the screen starts; switching between apps knows which app is really open; an app waits on the phone exactly as it is while you use another tablet app (Pause does it by hand) and closes by itself after 10 minutes
+- 2026-12-29T03:08:50Z docs: round 74 closed, false errors, switching and pause released as v0.2.367
