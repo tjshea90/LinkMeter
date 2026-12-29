@@ -300,6 +300,9 @@ final class ScreenEncoder {
                     out.flush();
                 }
                 long due = pictureDue;
+                if (lastOut == 0 && due > 0 && vd.getDisplay().getState() != android.view.Display.STATE_ON) {
+                    pictureDue = due = android.os.SystemClock.elapsedRealtime(); // a phone that slept: Android is still switching the display on
+                }
                 if (lastOut == 0 && due > 0 && awake != null && offAndOn < OFF_MS.length
                         && android.os.SystemClock.elapsedRealtime() - due > NO_PICTURE_MS) {
                     // Found on the simulated phone, about once in 150 very quick returns: the app was back before Android had switched its display

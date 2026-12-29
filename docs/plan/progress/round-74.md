@@ -104,3 +104,14 @@ OLD app as shown -> its chip "(shown now)" only closes the drawer -> no way to s
 
 ## 2026-12-29 02:00Z state
 - FOUND the lost app (many.py, about 1 in 60 quick returns): resume is answered, but the encoder gives no picture for 6 s when the app stands still (nothing draws again after the new surface), so Screen.showAgain gave up and the app was opened new. FIX in ScreenEncoder: no picture 0.9 s after "r" -> a new encoder surface (again after 1.8 s more). Being proven by many.py (6 seeds x 12 min); its line "about N new surfaces" says how often the fix was used, "lost" must be 0.
+
+## 2026-12-29 02:25Z state
+- The new-surface fix was NOT enough (4 of 1334, then 8 of 1757 lost). REAL cause, seen in every one of the 8 (dumpsys while no picture): SurfaceFlinger "powerMode=Off, isEnabled=false" for LinkMeter's display while DisplayManager, power and window manager all say ON/awake: the tablet was back before DisplayPowerController[2] had switched the display off ("Blocking screen off" then at once "Blocking screen on"), so no "Requesting power mode ... to 2" was ever sent.
+- Fix now (branch): 1.2 s without a picture after a return -> the display is put to sleep, 0.5 s (second time 1.5 s), woken again: DisplayManager then sends off and on. Phone sends "p 0"/"p 1" around opening an app there, so an app that starts slowly is not disturbed.
+- Two check runs on f07eb97's code: "many" (8 seeds, must show 0 lost and some "off and on"), and "hold pair cost".
+- Then: ptest.sh, previews, HANDOFF.md, plain checkpoint = release.
+
+## 2026-12-29 02:40Z state
+- PROVEN: many.py on the off-and-on fix: 1795 returns on 8 simulated phones, 0 lost; 6 of them needed the fix (picture after 2.2 to 2.5 s instead of never). hold basic/mixed/switches, pair use/switch/over/mix/mix2 and cost pass on the same code.
+- hold "over" had one fail "the app's screen was closed" (the message "destroyed" had not come 1.5 s after the time was over; the app did open anew right after). Run 52433799765 looks 3 times how long it takes.
+- After that: HANDOFF.md, plain checkpoint = release v0.2.366.
