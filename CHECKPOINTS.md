@@ -609,3 +609,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-29T18:10:37Z WORK IN PROGRESS (not finished, not built): round 75: F19-F21, F24, F35, F36, F42 built, both engine e2e suites pass (run them one after the other); next F23, F25-F27, F30-F34, F37-F39, F46
 - 2026-12-29T18:11:59Z WORK IN PROGRESS (not finished, not built): round 75: F23, F25-F27, F30-F34, F37-F39 built (compiles); next F46 tests, then full checks and review
 - 2026-12-29T18:27:56Z WORK IN PROGRESS (not finished, not built): round 75: F46 tests written; full checks next, then the pre-release review
+- 2026-12-29T18:42:30Z WORK IN PROGRESS (not finished, not built): round 75: all items built, tests.sh green, release build green; the pre-release review is running
