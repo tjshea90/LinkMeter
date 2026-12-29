@@ -243,7 +243,7 @@ final class TextThread {
 
             @Override
             public void afterTextChanged(Editable s) {
-                tab.local().setDraft(key, s.toString());
+                tab.local().setDraft(key, draftNow());
                 flow.boxChanged(s.toString());
                 paintStrip();
                 updateSend();
@@ -401,7 +401,7 @@ final class TextThread {
         act.ui.removeCallbacks(retry);
         retryPending = false;
         if (input != null) {
-            tab.local().setDraft(key, input.getText().toString());
+            tab.local().setDraft(key, draftNow());
         }
         tab.local().flush();
     }
@@ -419,12 +419,27 @@ final class TextThread {
         reload();
     }
 
-    /** Text to put in the box (a forwarded message). */
-    void prefill(String text) {
-        if (input != null && input.getText().length() == 0) {
-            input.setText(text);
-            input.setSelection(text.length());
+    /** What was already in the box when a new text was put there by {@link #putNew}: it comes back once that text is sent. */
+    private String heldDraft;
+
+    /** Text to put in the box (a forwarded message, or one from the New message screen). An unsent draft waits until it is sent. */
+    void putNew(String text) {
+        if (input == null) {
+            return;
         }
+        String old = input.getText().toString();
+        heldDraft = old.trim().isEmpty() ? null : old;
+        input.setText(text);
+        input.setSelection(input.length());
+    }
+
+    /** What to keep as this conversation's draft: what is in the box, and the older draft that waits behind it. */
+    private String draftNow() {
+        String now = input.getText().toString();
+        if (heldDraft == null) {
+            return now;
+        }
+        return now.trim().isEmpty() ? heldDraft : now + "\n" + heldDraft;
     }
 
     /** Sends what is in the box, as the Send button does (the New message screen puts its text in and presses it). */
@@ -1044,6 +1059,12 @@ final class TextThread {
         flow.sent();
         final List<Attach.Item> items = new ArrayList<>(pending);
         input.setText("");
+        if (heldDraft != null) {
+            String back = heldDraft;
+            heldDraft = null;
+            input.setText(back);
+            input.setSelection(input.length());
+        }
         pending.clear();
         showChips();
         paintStrip();

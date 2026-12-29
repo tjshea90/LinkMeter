@@ -321,8 +321,21 @@ final class TransferEngine {
             Set<String> taken = new HashSet<>();
             FsEntry d = dst.stat(dir);
             if (d != null && d.dir) {
-                for (FsEntry e : dst.list(dir, false)) {
+                List<FsEntry> there = dst.list(dir, false);
+                for (FsEntry e : there) {
                     taken.add(e.name);
+                }
+                if (there.size() >= DiskStore.MAX_LIST) { // the listing is cut: a name it does not show may still be taken
+                    return FsPath.unique(name, isDir, n -> {
+                        if (taken.contains(n)) {
+                            return true;
+                        }
+                        try {
+                            return dst.stat(FsPath.join(dir, n)) != null;
+                        } catch (IOException e) {
+                            return true;
+                        }
+                    });
                 }
             }
             return FsPath.unique(name, isDir, taken::contains);
@@ -616,7 +629,14 @@ final class TransferEngine {
             itemMoved = 0;
             if (move) {
                 try {
-                    src.delete(it.src);
+                    FsEntry now = src.stat(it.src);
+                    if (now != null && (now.size != it.size || now.time != it.mtime)) {
+                        // a recording or a download still being written: what was copied is only its beginning
+                        res.errors.add(it.rel + ": changed while it was being moved. The original was kept.");
+                        incomplete[ri] = true;
+                    } else {
+                        src.delete(it.src);
+                    }
                 } catch (IOException e) {
                     res.errors.add(it.rel + ": copied, but the original could not be removed (" + e.getMessage() + ")");
                     incomplete[ri] = true;
@@ -625,21 +645,21 @@ final class TransferEngine {
             notifyMaybe();
         }
 
-        /** After a move: the original folder goes if everything in it was copied; otherwise only empty folders go. */
+        /** After a move: the original folders go, but only empty ones: what appeared in them after they were listed was never copied. */
         void cleanUpSource(List<Item> items, int ri, String srcRoot) {
             try {
                 if (!items.get(0).dir) {
                     return; // a file was deleted right after it was copied
                 }
-                if (!incomplete[ri]) {
-                    src.delete(srcRoot);
-                    return;
-                }
                 for (int i = items.size() - 1; i >= 0; i--) {
                     Item it = items.get(i);
-                    if (it.dir && src.list(it.src, false).isEmpty()) {
-                        src.delete(it.src);
+                    if (it.dir) {
+                        src.removeEmptyFolder(it.src);
                     }
+                }
+                if (!incomplete[ri] && src.stat(srcRoot) != null) {
+                    res.errors.add(FsPath.name(srcRoot) + ": some items were not part of the move (they may have appeared while it ran). "
+                            + "They were left where they were.");
                 }
             } catch (IOException e) {
                 res.errors.add(FsPath.name(srcRoot) + ": the original folder could not be removed (" + e.getMessage() + ")");

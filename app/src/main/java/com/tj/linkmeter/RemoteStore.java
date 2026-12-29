@@ -256,6 +256,27 @@ final class RemoteStore implements Store {
         refreshInfo();
     }
 
+    /** Without rec=1 the other device refuses a folder that is not empty. */
+    @Override
+    public boolean removeEmptyFolder(String path) throws IOException {
+        try {
+            obj(link.call("POST", "/fs/rm?p=" + enc(path), 60000));
+        } catch (IOException e) {
+            boolean full;
+            try {
+                full = !list(path, false).isEmpty();
+            } catch (IOException ignored) {
+                full = false; // the first answer says more
+            }
+            if (full) {
+                return false;
+            }
+            throw e;
+        }
+        refreshInfo();
+        return true;
+    }
+
     @Override
     public boolean rename(String from, String to) throws IOException {
         Client.Resp r = link.call("POST", "/fs/mv?from=" + enc(from) + "&to=" + enc(to), 30000);

@@ -294,11 +294,14 @@ final class FsApi {
         if (e == null) {
             return Reply.err(404, "not found");
         }
-        if (e.dir && !"1".equals(q.get("rec")) && !store.list(path, false).isEmpty()) {
-            return Reply.err(409, "the folder is not empty");
-        }
         File f = store.resolve(path);
-        store.delete(path);
+        if (e.dir && !"1".equals(q.get("rec"))) {
+            if (!store.removeEmptyFolder(path)) {
+                return Reply.err(409, "the folder is not empty");
+            }
+        } else {
+            store.delete(path);
+        }
         media.changed(f);
         return Reply.ok();
     }
@@ -316,7 +319,8 @@ final class FsApi {
         if (FsPath.clean(to).equals(FsPath.clean(path))) {
             return Reply.json(Json.obj("ok", true, "name", name));
         }
-        if (store.stat(to) != null) {
+        // other capitals only: the storage says the name exists (it is this very thing); DiskStore.rename tells a real clash
+        if (!FsPath.clean(to).equalsIgnoreCase(FsPath.clean(path)) && store.stat(to) != null) {
             return Reply.err(409, "something with that name already exists");
         }
         File old = store.resolve(path);

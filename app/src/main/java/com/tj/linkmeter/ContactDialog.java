@@ -77,13 +77,16 @@ final class ContactDialog {
         }
         col.addView(phone.view, Ui.lp(c, 14));
 
-        AlertDialog.Builder b = new AlertDialog.Builder(c).setTitle(title).setView(Ui.scroll(c, col)).setNegativeButton("Cancel", null);
-        b.setPositiveButton("Save", (d, w) -> save.save(nameBox.getText().toString().trim(),
+        final AlertDialog d = new TypeDialog(c);
+        d.setTitle(title);
+        d.setView(Ui.scroll(c, col));
+        d.setButton(AlertDialog.BUTTON_NEGATIVE, "Cancel", (x, w) -> { });
+        d.setButton(AlertDialog.BUTTON_POSITIVE, "Save", (x, w) -> save.save(nameBox.getText().toString().trim(),
                 numberBox == null ? number : numberBox.getText().toString().trim(), phone.sw.isChecked() && phone.sw.isEnabled()));
         if (hasTabletName && usePhoneName != null) {
-            b.setNeutralButton("Use the phone's name", (d, w) -> usePhoneName.run());
+            d.setButton(AlertDialog.BUTTON_NEUTRAL, "Use the phone's name", (x, w) -> usePhoneName.run());
         }
-        final AlertDialog d = TextsViews.show(b);
+        TextsViews.show(d);
         final TextWatcher watcher = new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int a, int b2, int c2) {

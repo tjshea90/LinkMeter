@@ -267,11 +267,25 @@ final class Ui {
         final TextView value;
 
         Fact(Context c, String name) {
-            view = new LinearLayout(c);
+            final TextView label = text(c, name, 14, DIM, false);
+            final int labelWidth = (int) Math.ceil(label.getPaint().measureText(name)) + dp(c, 12);
+            value = text(c, "--", 14, FG, true);
+            value.setGravity(Gravity.END);
+            view = new LinearLayout(c) {
+                /** A long value wraps instead of squeezing the name to nothing; it always has a bit less than half of the line. */
+                @Override
+                protected void measureChildWithMargins(View child, int widthSpec, int widthUsed, int heightSpec, int heightUsed) {
+                    if (child == value && MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED) {
+                        int inner = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
+                        int most = Math.max(inner - labelWidth, inner * 45 / 100);
+                        widthUsed = Math.max(widthUsed, inner - most);
+                    }
+                    super.measureChildWithMargins(child, widthSpec, widthUsed, heightSpec, heightUsed);
+                }
+            };
             view.setOrientation(LinearLayout.HORIZONTAL);
             view.setGravity(Gravity.CENTER_VERTICAL);
-            view.addView(text(c, name, 14, DIM, false), weight());
-            value = text(c, "--", 14, FG, true);
+            view.addView(label, weight());
             view.addView(value);
         }
 

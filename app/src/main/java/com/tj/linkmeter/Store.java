@@ -62,6 +62,18 @@ interface Store {
     /** Deletes a file, or a folder with everything in it. Never the storage root. */
     void delete(String path) throws IOException;
 
+    /**
+     * Deletes a folder only if nothing is in it: true = removed, false = something is still inside (nothing was touched). For a move,
+     * which must never take along what appeared in a folder after it was listed.
+     */
+    default boolean removeEmptyFolder(String path) throws IOException {
+        if (!list(path, false).isEmpty()) {
+            return false;
+        }
+        delete(path);
+        return true;
+    }
+
     /** Moves within this device in one step (instant, no copying). false = could not, the caller copies and deletes instead. */
     boolean rename(String from, String to) throws IOException;
 
@@ -70,17 +82,21 @@ interface Store {
 
     /**
      * Everything below a folder, folders before what is in them, in name order. The default asks folder by folder; a remote
-     * store answers with one request. Stops with an IOException past 200000 entries.
+     * store answers with one request. Stops with an IOException past 200000 entries, and for a folder whose listing is cut at
+     * {@link DiskStore#MAX_LIST}: a copy would silently miss the rest.
      */
     default List<Found> walk(String root) throws IOException {
         List<Found> out = new ArrayList<>();
-        walkInto(root, "", out);
+        walkInto(root, "", out, true);
         return out;
     }
 
-    /** Helper for {@link #walk}. */
-    default void walkInto(String dir, String relDir, List<Found> out) throws IOException {
+    /** Helper for {@link #walk}. whole: refuse a folder that is too big to be listed whole (false: take what is listed, for a count). */
+    default void walkInto(String dir, String relDir, List<Found> out, boolean whole) throws IOException {
         List<FsEntry> kids = list(dir, false);
+        if (whole && kids.size() >= DiskStore.MAX_LIST) {
+            throw new IOException(DiskStore.TOO_MANY);
+        }
         FileSort.sort(kids, FileSort.Order.NAME, true);
         for (FsEntry e : kids) {
             if (out.size() > 200000) {
@@ -89,7 +105,7 @@ interface Store {
             String rel = relDir.isEmpty() ? e.name : relDir + "/" + e.name;
             out.add(new Found(rel, e.dir, e.size, e.time));
             if (e.dir) {
-                walkInto(FsPath.join(dir, e.name), rel, out);
+                walkInto(FsPath.join(dir, e.name), rel, out, whole);
             }
         }
     }

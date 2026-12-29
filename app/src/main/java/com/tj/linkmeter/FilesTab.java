@@ -1216,7 +1216,7 @@ final class FilesTab extends Tab implements Transfers.Listener {
             b.clearSelection();
             background(() -> {
                 Store s = b.store(act);
-                if (s.stat(to) != null) {
+                if (!name.equalsIgnoreCase(e.name) && s.stat(to) != null) {
                     throw new IOException("\"" + name + "\" already exists.");
                 }
                 if (b.side == FileBrowser.OTHER) {
@@ -1276,7 +1276,9 @@ final class FilesTab extends Tab implements Transfers.Listener {
                         long total = 0;
                         int files = 0;
                         int dirs = 0;
-                        for (Store.Found f : d.walk(path)) {
+                        List<Store.Found> all = new ArrayList<>();
+                        d.walkInto(path, "", all, false);
+                        for (Store.Found f : all) {
                             if (f.dir) {
                                 dirs++;
                             } else {

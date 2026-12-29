@@ -575,7 +575,7 @@ final class PhoneTab extends Tab {
         paints++;
         if (tFast != null) {
             tFast.setText(FastRelay.line(act));
-            tgFast.show(Cfg.fastAllowed(act), fastListener);
+            toggle(tgFast, Cfg.fastAllowed(act), fastListener);
         }
         PhoneScreenRules.Chip c = PhoneScreenRules.chip(f);
         Ui.paintChip(chip, PhoneScreenRules.chipText(c), factColor(PhoneScreenRules.chipTone(c)));

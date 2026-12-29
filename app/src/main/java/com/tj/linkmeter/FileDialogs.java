@@ -83,12 +83,11 @@ final class FileDialogs {
         et.setSingleLine(true);
         et.setText(initial);
         et.setSelection(0, selectBase ? FsPath.base(initial).length() : initial.length());
-        AlertDialog d = new AlertDialog.Builder(a)
-                .setTitle(title)
-                .setView(et)
-                .setPositiveButton(button, (x, w) -> ok.accept(et.getText().toString().trim()))
-                .setNegativeButton("Cancel", null)
-                .create();
+        AlertDialog d = new TypeDialog(a);
+        d.setTitle(title);
+        d.setView(et);
+        d.setButton(AlertDialog.BUTTON_POSITIVE, button, (x, w) -> ok.accept(et.getText().toString().trim()));
+        d.setButton(AlertDialog.BUTTON_NEGATIVE, "Cancel", (x, w) -> { });
         if (d.getWindow() != null) {
             d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
         }

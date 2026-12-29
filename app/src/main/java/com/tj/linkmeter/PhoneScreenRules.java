@@ -537,8 +537,8 @@ final class PhoneScreenRules {
     static final String TEXTS_SWITCH = "Let the tablet use my texts";
     static final String TEXTS_EXPLAIN = "Off until you switch it on. When on, only the tablet you paired can read your texts and send "
             + "texts and pictures through this phone.";
-    static final String TEXTS_RCS = "Chats that use RCS (\"chat features\" in Google Messages) are kept inside that app and cannot be "
-            + "seen here; turn chat features off there to see those conversations as plain texts.";
+    static final String TEXTS_RCS = "Chats that use RCS (\"chat features\" in Google Messages) are read from their notifications. "
+            + "The tablet shows them only if LinkMeter may read notifications on this phone.";
     static final String CALLS_EXPLAIN = "Off until you switch it on. When on, only the tablet you paired can dial, answer and end calls "
             + "through this phone, see its call list and contacts, and connect it to your Bluetooth headset. The headset stays connected "
             + "to THIS phone: the sound of a call never goes through the tablet. Emergency numbers and codes with # cannot be dialed "

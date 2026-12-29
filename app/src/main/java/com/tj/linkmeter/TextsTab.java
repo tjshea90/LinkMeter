@@ -1222,7 +1222,7 @@ final class TextsTab extends Tab {
         body.addView(emptyView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         col.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        TextView note = Ui.text(act, "Shows texts and picture messages. Chats that use RCS (chat features in Google Messages) are not shown.",
+        TextView note = Ui.text(act, "Shows texts and picture messages. Chats (RCS) show what arrived in a notification, if the phone allows it.",
                 11, Ui.DIM, false);
         note.setPadding(Ui.dp(act, 16), Ui.dp(act, 4), Ui.dp(act, 16), Ui.dp(act, 6));
         col.addView(note, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1769,7 +1769,6 @@ final class TextsTab extends Tab {
             pinned.setVisibility(it.pinned ? View.VISIBLE : View.GONE);
             muted.setVisibility(it.muted ? View.VISIBLE : View.GONE);
             TextsViews.bindBadge(badge, it.unread && !it.muted ? it.newCount : -1);
-            badge.setBackground(TextsViews.shape(Ui.GREEN, Ui.dp(act, 10)));
             final String code = OtpCodes.forList(t.snippet, it.unread, t.time, System.currentTimeMillis());
             if (code.isEmpty()) {
                 copyCode.setVisibility(View.GONE);
@@ -2100,7 +2099,7 @@ final class TextsTab extends Tab {
             act.applySecure();
         }).view, Ui.lp(act, 6));
         col.addView(Ui.hint(act, "Texts reach this tablet from the phone over the phone's own hotspot. Ordinary texts (SMS and MMS) are not end-to-end "
-                + "encrypted by any app: the phone company can read them. RCS chats stay inside Google Messages."), Ui.lp(act, 12));
+                + "encrypted by any app: the phone company can read them. RCS chats are read from the phone's notifications."), Ui.lp(act, 12));
         col.addView(Ui.button(act, "Clear the saved copy now", v -> {
             if (cache != null) {
                 cache.clear();
@@ -2486,7 +2485,9 @@ final class TextsTab extends Tab {
             @Override
             public View getView(int i, View convert, ViewGroup parent) {
                 final ContactEntry e = contactRows.get(i);
-                return personRow(e.name, PhoneNumbers.pretty(e.number) + (e.tabletOnly ? "  ·  on this tablet only" : ""), null);
+                PersonHolder h = convert != null && convert.getTag() instanceof PersonHolder ? (PersonHolder) convert.getTag() : new PersonHolder();
+                h.bind(e.name, PhoneNumbers.pretty(e.number) + (e.tabletOnly ? "  ·  on this tablet only" : ""));
+                return h.row;
             }
         };
         contactsView.setAdapter(contactsAdapter);
@@ -2671,12 +2672,15 @@ final class TextsTab extends Tab {
         if (open != null) {
             open.pause();
         }
+        // from the Calls tab the list may not have been built yet, or a message ("Checking the phone…") stands in its place
+        ensureListUi();
+        messageMode = false;
         open = new TextThread(this, key, name, addresses);
         openKey = key;
         detail.removeAllViews();
         detail.addView(open.build(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         if (forwardText != null) {
-            open.prefill(forwardText);
+            open.putNew(forwardText);
             forwardText = null;
         }
         detailShown = true;
@@ -2955,8 +2959,34 @@ final class TextsTab extends Tab {
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         cp.leftMargin = Ui.dp(act, 12);
         row.addView(col, cp);
-        row.setOnClickListener(l);
+        if (l != null) { // even a null listener makes a row take the touch, and then a list never hears of the tap
+            row.setOnClickListener(l);
+        }
         return row;
+    }
+
+    /** One row of the Contacts list, used again while the list is scrolled. */
+    private final class PersonHolder {
+        final LinearLayout row;
+        final TextView avatar;
+        final TextView name;
+        final TextView number;
+
+        PersonHolder() {
+            row = (LinearLayout) personRow("", " ", null); // a number, so that its line is there
+            avatar = (TextView) row.getChildAt(0);
+            LinearLayout col = (LinearLayout) row.getChildAt(1);
+            name = (TextView) col.getChildAt(0);
+            number = (TextView) col.getChildAt(1);
+            row.setTag(this);
+        }
+
+        void bind(String who, String what) {
+            TextsViews.bindAvatar(avatar, who, what.isEmpty() ? who : PhoneNumbers.key(what), false);
+            name.setText(who);
+            number.setText(what);
+            number.setVisibility(what.isEmpty() ? View.GONE : View.VISIBLE);
+        }
     }
 
     private void showSuggestions(String q, List<Sms.Person> people) {
@@ -3065,7 +3095,7 @@ final class TextsTab extends Tab {
             openThread(key, name.toString(), addresses);
         }
         if (text != null && open != null) {
-            open.prefill(text);
+            open.putNew(text);
             open.submit();
         }
     }

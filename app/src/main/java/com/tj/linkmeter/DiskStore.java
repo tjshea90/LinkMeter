@@ -18,6 +18,9 @@ final class DiskStore implements Store {
     static final String PART = ".lmpart";
     /** Most entries one listing returns. */
     static final int MAX_LIST = 12000;
+    /** Why a folder with that many entries is not copied or moved whole. */
+    static final String TOO_MANY = "A folder here has 12,000 items or more, too many to take whole. Open it, select all and move those, "
+            + "then move the rest.";
 
     private final File root;
     private final String id;
@@ -201,6 +204,26 @@ final class DiskStore implements Store {
         deleteTree(f);
     }
 
+    /** The system itself refuses to delete a folder that has something in it, also something that arrived this very moment. */
+    @Override
+    public boolean removeEmptyFolder(String path) throws IOException {
+        File f = resolve(path);
+        if (f.equals(root)) {
+            throw new IOException("won't delete the storage root");
+        }
+        if (!f.isDirectory()) {
+            return false;
+        }
+        if (f.delete()) {
+            return true;
+        }
+        String[] kids = f.list();
+        if (kids != null && kids.length == 0) {
+            throw new IOException("couldn't delete " + f.getName());
+        }
+        return false;
+    }
+
     private void deleteTree(File f) throws IOException {
         if (f.isDirectory() && !isLink(f)) {
             File[] kids = f.listFiles();
@@ -219,14 +242,42 @@ final class DiskStore implements Store {
     public boolean rename(String from, String to) throws IOException {
         File a = resolve(from);
         File b = resolve(to);
-        if (a.equals(root) || b.exists() || !a.exists()) {
+        if (a.equals(root) || !a.exists()) {
             return false;
         }
         File dir = b.getParentFile();
         if (dir == null || !dir.isDirectory()) {
             return false;
         }
+        // shared storage takes "abc" and "ABC" for the same name: there the new name "exists" already, as the very thing to be renamed
+        String want = FsPath.name(FsPath.clean(to));
+        File spelled = new File(dir, want);
+        if (b.exists() || spelled.exists()) {
+            return onlyCapitals(a, dir, want) && renameTwice(a, spelled);
+        }
         return a.renameTo(b);
+    }
+
+    /** Is the wanted name the thing's own name with other capitals, and nothing else in the folder is called exactly that? */
+    private static boolean onlyCapitals(File a, File dir, String want) {
+        if (!dir.equals(a.getParentFile()) || a.getName().equals(want) || !a.getName().equalsIgnoreCase(want)) {
+            return false;
+        }
+        String[] names = dir.list();
+        return names != null && !java.util.Arrays.asList(names).contains(want);
+    }
+
+    /** By way of a name of its own, because a store that ignores capitals may take the direct rename for "nothing to do". */
+    private static boolean renameTwice(File a, File b) {
+        File mid = new File(a.getParentFile(), "lm-rename-" + System.nanoTime());
+        if (!a.renameTo(mid)) {
+            return false;
+        }
+        if (mid.renameTo(b)) {
+            return true;
+        }
+        mid.renameTo(a);
+        return false;
     }
 
     @Override
@@ -254,8 +305,12 @@ final class DiskStore implements Store {
 
     private void copyNode(String from, String to, FsEntry e, Progress p) throws IOException {
         if (e.dir) {
+            List<FsEntry> kids = list(from, false);
+            if (kids.size() >= MAX_LIST) {
+                throw new IOException(TOO_MANY);
+            }
             mkdirs(to);
-            for (FsEntry k : list(from, false)) {
+            for (FsEntry k : kids) {
                 copyNode(FsPath.join(from, k.name), FsPath.join(to, k.name), k, p);
             }
         } else {
