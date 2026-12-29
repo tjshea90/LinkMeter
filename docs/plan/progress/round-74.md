@@ -126,3 +126,6 @@ OLD app as shown -> its chip "(shown now)" only closes the drawer -> no way to s
 
 ## 2026-12-29 03:15Z state
 - RELEASED v0.2.367 (run 367 green, main = 6fab995). Published APK: same certificate 78857f0b..., same permissions, same manifest but the version. The end-of-wait check passes 3 of 3 with Android's own list. Left: the install-over check on two simulated devices, the closing docs save, the report.
+
+## 2026-12-29 03:20Z state
+- ALL DONE. The published v0.2.367 installs over v0.2.365 and starts without a crash on Android 17 and Android 10 (simulated). Main = 6bea7bc (docs). Nothing open but the user's look on the real phone and tablet.
