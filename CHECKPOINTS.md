@@ -600,3 +600,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-29T01:27:02Z WORK IN PROGRESS (not finished, not built): Round 74: a waiting app that stands still always gives a picture when it is shown again
 - 2026-12-29T02:14:53Z WORK IN PROGRESS (not finished, not built): Round 74: a very quick return always gives a picture (the waiting display is switched off and on when Android left it off)
 - 2026-12-29T02:23:27Z WORK IN PROGRESS (not finished, not built): Round 74: docs, the very quick return
+- 2026-12-29T02:40:47Z WORK IN PROGRESS (not finished, not built): Round 74: handoff and review file for v0.2.367
