@@ -353,8 +353,9 @@ def mix():
     t.clear(); ok(open_app(), "the app shows", t.words()); time.sleep(3); print("     said:", t.words())
     p.app("lab.one", "type", text="4711"); time.sleep(1); was = read()
     away(10); t.front(); ok(shows(), "10 s away: it shows again", t.words()); time.sleep(2); print("     before and after:", was, read())
-    if panel("Pause"):
-        time.sleep(2); print("     Pause said:", t.words()[-2:]); ok(shows("lab.one", 5), "an older phone: the app stays shown, the tablet says why")
+    if panel("Pause"):  # both versions of round 75's comparison (0.2.367 and later) know Pause, on either side
+        time.sleep(2.5); print("     Pause said:", t.words()[-2:]); ok(t.find("is paused", 5) and state() == "none", "Pause: the window says so and no picture runs", [x for x, _ in t.nodes() if x][:8])
+        ok(t.tap("Continue", exact=True), "Continue"); same(was, "Pause and Continue"); time.sleep(2)
     ok(panel("Home"), "Home"); time.sleep(1.5); ok(t.tap("Lab Two", 20), "tap Lab Two"); ok(shows("lab.two", 25), "it is in front", p.truth()); time.sleep(3); print("     said:", t.words()[-3:])
     away(45); t.front(); time.sleep(3); print("     45 s away:", t.words()[-2:], [x for x, _ in t.nodes() if x][:3]); t.tap("Tap here", 5); time.sleep(8); print("     ", p.truth(), state())
     ok(panel("Close app"), "Close app"); time.sleep(6); ok(not helpers(), "nothing left on the phone", helpers())

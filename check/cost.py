@@ -54,7 +54,7 @@ for turn in range(2):
         print("--- %s, turn %d" % (which, turn + 1), flush=True)
         p.sh("am force-stop com.tj.linkmeter")
         T = p.setup(apk, ["%s/lab-%s.apk" % (sys.argv[3], n) for n in ("one", "two")] if turn == 0 and which == "old" else [])
-        keep = "&w=592&h=1024&dpi=170&br=3000000&fps=60&smart=1&fs=100&panel=1&mo=2&kb=1" + ("&keep=600" if which == "new" else "")
+        keep = "&w=592&h=1024&dpi=170&br=3000000&fps=60&smart=1&fs=100&panel=1&mo=2&kb=1&keep=600"
         for i in range(5):
             v = Video(T, "lab.one", keep); c = Ctl(T); v.wait(); c.up()
             if i:
@@ -76,7 +76,7 @@ for turn in range(2):
         v.stop(); c.stop(); T.ask("POST", "/screen/appclose?app=lab.one&end=1"); T.ask("POST", "/screen/appclose?app=lab.two&end=1"); time.sleep(8)
         measure(which, "after Close app", 20)
 
-print("\n%-62s %28s %28s" % ("", "released 0.2.365", "this branch"))
+print("\n%-62s %28s %28s" % ("", "released 0.2.367", "this branch"))
 for k in sorted(R):
     f = lambda w: "%6.2f  %s" % (st.median(R[k].get(w, [0])), R[k].get(w, "-"))
     print("%-62s %28s %28s" % (k, f("old")[:44], f("new")[:44]))
