@@ -329,6 +329,7 @@ final class TextsTab extends Tab {
     private void resetScreen() {
         session++;
         endPoll(); // review R8: a poll resting after a failure ends now, not after its wait
+        forwardText = null;
         open = null;
         openKey = "";
         composing = false;
@@ -712,8 +713,12 @@ final class TextsTab extends Tab {
 
     private void showMessage(String head, String text, String b1, Runnable r1, String b2, Runnable r2) {
         messageMode = true;
-        open = null;
-        openKey = "";
+        if (open != null || listPane == null) { // a conversation stood here, or texts were switched off (then nothing of them stays)
+            if (open != null && (state == null || state.on)) {
+                open.pause(); // what was typed is kept
+            }
+            emptyDetail(); // left as it was, it came back dead after "Try again"
+        }
         endPoll(); // review R8
         act.backHandler = null;
         act.setTabBarVisible(true);
@@ -1592,8 +1597,8 @@ final class TextsTab extends Tab {
 
     /** Starts a new message with this text in the box (a forwarded message). */
     void forward(String text) {
-        forwardText = text;
         showNew();
+        forwardText = text;
     }
 
     private void onRowClick(int i) {
@@ -2695,18 +2700,26 @@ final class TextsTab extends Tab {
     }
 
     private void closeDetail() {
-        contactsView = null; // the Contacts screen, if that is what was open, is gone
         hideKeyboard();
         if (open != null) {
             open.pause();
         }
+        emptyDetail();
+        arrange();
+        renderList();
+    }
+
+    /** Nothing is open any more: no conversation, no New message, no Contacts; and a text that was to be forwarded is not. */
+    private void emptyDetail() {
+        contactsView = null;
+        forwardText = null;
         open = null;
         openKey = "";
         composing = false;
         detailShown = false;
-        showPlaceholder();
-        arrange();
-        renderList();
+        if (detail != null) {
+            showPlaceholder();
+        }
     }
 
     /** The compose box has the keyboard: the tab bar gets out of the way. */
@@ -2721,6 +2734,7 @@ final class TextsTab extends Tab {
         if (open != null) {
             open.pause();
         }
+        forwardText = null;
         open = null;
         openKey = "";
         picked.clear();

@@ -333,22 +333,7 @@ final class TransferEngine {
                 ask |= there.size() >= DiskStore.MAX_LIST; // the listing is cut: a name it does not show may still be taken
             }
             final boolean askIt = ask;
-            final IOException[] lost = {null};
-            String free = FsPath.unique(name, isDir, n -> {
-                if (taken.contains(n)) {
-                    return true;
-                }
-                try {
-                    return askIt && dst.stat(FsPath.join(dir, n)) != null;
-                } catch (IOException e) {
-                    lost[0] = e;
-                    return false; // ends the search: with no answer there is no knowing, and asking 10,000 times more would not help
-                }
-            });
-            if (lost[0] != null) {
-                throw lost[0];
-            }
-            return free;
+            return FsPath.freeName(name, isDir, n -> taken.contains(n) || askIt && dst.stat(FsPath.join(dir, n)) != null);
         }
 
         void account(Item it, boolean copied) {

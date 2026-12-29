@@ -11,7 +11,9 @@ Each one was read in the code first, then shown by a test that fails on 29dc087'
 - **O1 REPAIRED** (`TransferEngine.uniqueIn`). Real: before, "Keep both" of IMG_1.JPG beside img_1.jpg left only the new one. Capitals make no difference now, and for names with accents or other special letters the storage
   itself is asked. An ordinary name costs exactly as many questions as before (3, tested). Tests: `otherSpellings`.
 - **R6 REPAIRED** (`TransferEngine.uniqueIn`). Real: before, 10,002 questions after the link died; now 1 per file, and the job ends with the reason. Test: `deadLinkWhileNaming`.
-- R2, R3, R4, R5, R7: open. O2, O3: open.
+- **O2 REPAIRED with R6**: the search for a free name is one function now for both (`FsPath.freeName`: no answer ends it), used by the engine and by sending a file to the other device (`Attach.run`),
+  where the same fault could make "Sending..." hang when the hotspot dropped at the wrong moment.
+- R2, R3, R4, R5, R7: open.
 
 # Review of round 75 (v0.2.367 6fab995 .. 95e404d), separate fresh-context reviewer
 

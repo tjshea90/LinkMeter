@@ -413,6 +413,16 @@ final class ActivityLogCard {
         return e;
     }
 
+    /** The dialog of both password questions; the caller says what its buttons do (they do nothing by themselves). It takes its keyboard along when it closes. */
+    private AlertDialog passwordQuestion(LinearLayout col, String ok) {
+        AlertDialog d = new TypeDialog(act);
+        d.setTitle("Activity Log");
+        d.setView(Ui.scroll(act, col));
+        d.setButton(AlertDialog.BUTTON_NEGATIVE, "Cancel", (x, w) -> { });
+        d.setButton(AlertDialog.BUTTON_POSITIVE, ok, (x, w) -> { });
+        return TextsViews.show(d);
+    }
+
     private static char[] chars(EditText e) {
         Editable t = e.getText();
         char[] out = new char[t.length()];
@@ -448,10 +458,7 @@ final class ActivityLogCard {
         TextView err = Ui.hint(act, "");
         col.addView(err, Ui.lp(act, 6));
 
-        AlertDialog.Builder b = new AlertDialog.Builder(act).setTitle("Activity Log").setView(Ui.scroll(act, col))
-                .setNegativeButton("Cancel", null);
-        b.setPositiveButton("Unlock", null); // wired below: a wrong password must not close the dialog
-        AlertDialog d = TextsViews.show(b);
+        AlertDialog d = passwordQuestion(col, "Unlock"); // its buttons are wired below: a wrong password must not close it
         boolean[] cancelled = {false}; // main thread only: a check still running then must not carry the action out after all
         d.setOnCancelListener(dd -> {
             cancelled[0] = true;
@@ -516,10 +523,7 @@ final class ActivityLogCard {
         TextView err = Ui.hint(act, "");
         col.addView(err, Ui.lp(act, 6));
 
-        AlertDialog.Builder b = new AlertDialog.Builder(act).setTitle("Activity Log").setView(Ui.scroll(act, col))
-                .setNegativeButton("Cancel", null);
-        b.setPositiveButton("Save", null);
-        AlertDialog d = TextsViews.show(b);
+        AlertDialog d = passwordQuestion(col, "Save");
         boolean[] cancelled = {false}; // main thread only, as in unlock(): a password still being made then is not saved
         d.setOnCancelListener(dd -> {
             cancelled[0] = true;
