@@ -129,6 +129,10 @@ public final class ActivityTitleAccess extends AccessibilityService {
         WRITER.execute(() -> {
             try {
                 log.append(row);
+                Runnable r = ActivityVpn.onRowAppended;
+                if (r != null) {
+                    r.run(); // the other device may be looking at this log right now, as for a row of the network itself
+                }
             } catch (IOException | RuntimeException e) {
                 // a write failure is a missed row, never a reason to do anything else (same rule ActivityVpn's own sink follows)
             }

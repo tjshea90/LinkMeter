@@ -428,7 +428,8 @@ public class FastVpn extends VpnService {
         gateReceiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context c, Intent i) {
-                h.post(FastVpn.this::gateChanged);
+                h.removeCallbacks(onGate); // a burst of events is one look: gateChanged reads how things are now
+                h.post(onGate);
             }
         };
         IntentFilter f = new IntentFilter();
@@ -539,6 +540,10 @@ public class FastVpn extends VpnService {
         e.onThreadStart(() -> android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_FOREGROUND));
         engine = e;
         e.start();
+        if (!wanted) { // switched off while Android was still setting the VPN up (onDestroy runs on another thread): nothing stays up
+            tearDown();
+            return;
+        }
         startPool();
         phone = r.getAddress().getHostAddress();
         onSince = SystemClock.elapsedRealtime();
@@ -639,6 +644,15 @@ public class FastVpn extends VpnService {
 
     // ------------------------------------------------------------------------------------------- the Wi-Fi
 
+    private final Runnable onWifi = this::wifiChanged;
+    private final Runnable onGate = this::gateChanged;
+
+    /** Android tells of one change of Wi-Fi in several events: one look at how it is now (it may ask the phone, for seconds) does for all. */
+    private void wifiEvent() {
+        h.removeCallbacks(onWifi);
+        h.post(onWifi);
+    }
+
     private void watch() {
         if (callback != null) {
             return;
@@ -647,17 +661,17 @@ public class FastVpn extends VpnService {
         callback = new ConnectivityManager.NetworkCallback() {
             @Override
             public void onAvailable(Network n) {
-                h.post(FastVpn.this::wifiChanged);
+                wifiEvent();
             }
 
             @Override
             public void onLinkPropertiesChanged(Network n, LinkProperties lp) {
-                h.post(FastVpn.this::wifiChanged);
+                wifiEvent();
             }
 
             @Override
             public void onLost(Network n) {
-                h.post(FastVpn.this::wifiChanged);
+                wifiEvent();
             }
         };
         try {
@@ -727,7 +741,12 @@ public class FastVpn extends VpnService {
             }
             Network n = wifi;
             if (n != null) {
-                n.bindSocket(ch.socket());
+                try {
+                    n.bindSocket(ch.socket());
+                } catch (IOException | RuntimeException e) {
+                    ch.close(); // that Wi-Fi has just gone
+                    throw e;
+                }
             }
             return ch;
         }

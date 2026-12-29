@@ -82,6 +82,8 @@ final class ActivityStack {
     static final int UP_MAX = 256 * 1024;
     static final int DOWN_MAX = 256 * 1024;
     static final long BUDGET = 24L * 1024 * 1024;
+    /** With the budget used up, buffers that stand empty are taken back at most this often (and up to eight times less often while none is found). */
+    static final long RECLAIM_MS = 1_000L;
     static final int MAX_CONNS = 1024;
     static final int MAX_UDP_FLOWS = 512;
     /** Direct connect, no second hop: a short timeout is enough (contrast TunStack's 25s, which also waits on a relay). */
@@ -148,6 +150,10 @@ final class ActivityStack {
 
     /** The budget ran out and some connection is not reading because of it (see interest); close() looks at them again. */
     private boolean starved;
+    /** When empty buffers may be collected again, how long after that try the next one is, and that one just gave memory back. */
+    private long reclaimAt;
+    private long reclaimGap = RECLAIM_MS;
+    private boolean reclaimed;
     /** How many unexpected errors are shrugged off before the engine stops (as TunStack and the phone's relay). */
     private final ErrorBudget errors = new ErrorBudget(20, 10_000L);
     /** Keeps the engine asleep on Android while a server's socket is dead and nothing is wanted from it (round 65). */
@@ -255,6 +261,10 @@ final class ActivityStack {
                 if (!udpFlows.isEmpty() && (wait == 0 || wait > UDP_SWEEP_MS)) {
                     wait = UDP_SWEEP_MS;
                 }
+                if (starved) { // a buffer that has emptied since is found then: nothing else may ever wake the connections that wait for it
+                    long look = Math.max(1, reclaimAt - now);
+                    wait = wait == 0 ? look : Math.min(wait, look);
+                }
                 sleeping = true;
                 if (inHead == inTail) {
                     if (wait == 0) {
@@ -285,7 +295,14 @@ final class ActivityStack {
                 }
                 now = mono();
                 timers(now);
-                sweepUdp(now);
+                if (now - udpSweptAt >= UDP_SWEPT_MS) { // not at every turn: under load there are thousands of turns a second
+                    udpSweptAt = now;
+                    sweepUdp(now);
+                }
+                if (reclaimed || (starved && reclaimIdle(null))) {
+                    reclaimed = false;
+                    memoryFreed();
+                }
                 flushAcks();
                 rest.turn(selector, did);
             }
@@ -680,7 +697,7 @@ final class ActivityStack {
             if (took < len) {
                 int rest = Math.min(len - took, c.up.room());
                 int grow = c.up.growthFor(c.up.size() + rest);
-                if (grow > 0 && allocated + grow > BUDGET) {
+                if (grow > 0 && !fits(grow, c.up)) {
                     rest = Math.min(rest, c.up.capacity() - c.up.size()); // over the budget: only what fits now
                 } else if (grow > 0) {
                     allocated += grow;
@@ -890,6 +907,37 @@ final class ActivityStack {
         }
     }
 
+    /** Within the budget for all connections together? When it is used up, the buffers that stand empty are taken back first. */
+    private boolean fits(int grow, Ring keep) {
+        return allocated + grow <= BUDGET || (reclaimIdle(keep) && allocated + grow <= BUDGET);
+    }
+
+    /**
+     * A buffer keeps its array when it runs empty, for the next bytes; enough quiet connections could so hold the whole budget, and no other
+     * could grow one. Only when the budget is used up: the empty ones let theirs go (a ring without an array is a new ring). True if some did;
+     * the loop then lets the connections that wait try again (not here: this is asked from within {@link #interest}).
+     */
+    private boolean reclaimIdle(Ring keep) {
+        long now = mono();
+        if (now < reclaimAt) {
+            return false;
+        }
+        long before = allocated;
+        for (Conn o : conns.values()) {
+            if (o.up != keep && o.up.size() == 0 && o.up.capacity() > 0) {
+                allocated -= o.up.release();
+            }
+            if (o.down != keep && o.down.size() == 0 && o.down.capacity() > 0) {
+                allocated -= o.down.release();
+            }
+        }
+        boolean some = allocated < before;
+        reclaimGap = some ? RECLAIM_MS : Math.min(8 * RECLAIM_MS, reclaimGap * 2);
+        reclaimAt = now + reclaimGap;
+        reclaimed |= some;
+        return some;
+    }
+
     /** Which socket events this connection waits for now. */
     private void interest(Conn c) {
         if (c.state != OPEN || c.sk == null) {
@@ -916,7 +964,7 @@ final class ActivityStack {
         if (r.room() <= 0) {
             return false;
         }
-        return r.capacity() > r.size() || allocated + r.growthFor(r.size() + 1) <= BUDGET;
+        return r.capacity() > r.size() || fits(r.growthFor(r.size() + 1), r);
     }
 
     /** May this ring grow? Only within the budget for all connections together. */
@@ -925,7 +973,7 @@ final class ActivityStack {
         if (grow == 0) {
             return true;
         }
-        if (allocated + grow > BUDGET) {
+        if (!fits(grow, r)) {
             return r.capacity() > r.size(); // no growth: what is already there must do
         }
         allocated += grow;
@@ -1194,6 +1242,9 @@ final class ActivityStack {
             // closed
         }
     }
+
+    private static final long UDP_SWEPT_MS = 1_000L;
+    private long udpSweptAt;
 
     private void sweepUdp(long now) {
         if (udpFlows.isEmpty()) {

@@ -75,6 +75,8 @@ final class TunStack {
     static final int DOWN_MAX = 256 * 1024;
     /** All connections together never hold more than this (the tablet's app may use 128 MB in all). */
     static final long BUDGET = 24L * 1024 * 1024;
+    /** With the budget used up, buffers that stand empty are taken back at most this often (and up to eight times less often while none is found). */
+    static final long RECLAIM_MS = 1_000L;
     static final int MAX_CONNS = 1024;
     static final long CONNECT_MS = 25_000L;
     static final int RTO_MIN = 300;
@@ -138,6 +140,10 @@ final class TunStack {
     private long allocated;
     /** A connection was left without OP_READ because the budget had no room to grow its ring: the next close looks at every connection again. */
     private boolean starved;
+    /** When empty buffers may be collected again, how long after that try the next one is, and that one just gave memory back. */
+    private long reclaimAt;
+    private long reclaimGap = RECLAIM_MS;
+    private boolean reclaimed;
     private final ErrorBudget errors = new ErrorBudget(20, 10_000L);
     /** Keeps the engine asleep on Android while a relay socket is dead and nothing is wanted from it (round 65). */
     private final SelectorRest rest = new SelectorRest();
@@ -292,6 +298,10 @@ final class TunStack {
             while (running) {
                 long now = mono();
                 long wait = nextTimer == Long.MAX_VALUE ? 0 : Math.max(1, nextTimer - now);
+                if (starved) { // a buffer that has emptied since is found then: nothing else may ever wake the connections that wait for it
+                    long look = Math.max(1, reclaimAt - now);
+                    wait = wait == 0 ? look : Math.min(wait, look);
+                }
                 sleeping = true;
                 if (inHead == inTail) {
                     if (wait == 0) {
@@ -321,6 +331,10 @@ final class TunStack {
                     }
                 }
                 timers(mono());
+                if (reclaimed || (starved && reclaimIdle(null))) {
+                    reclaimed = false;
+                    memoryFreed();
+                }
                 flushAcks();
                 rest.turn(selector, did);
             }
@@ -655,6 +669,10 @@ final class TunStack {
                 relayFailed("The phone's relay did not answer: " + e.getMessage());
                 refuse(c);
             } else {
+                if (c.awaitAnswer) { // answered early, and the phone's word never came: as in answerEarly()
+                    relayFailed("The phone's relay did not answer: " + e.getMessage());
+                    known.forget(c.dst, c.dport);
+                }
                 abort(c, true); // the server or the phone reset the connection: the app gets a reset too
             }
         }
@@ -815,7 +833,7 @@ final class TunStack {
             if (took < len) {
                 int rest = Math.min(len - took, c.up.room());
                 int grow = c.up.growthFor(c.up.size() + rest);
-                if (grow > 0 && allocated + grow > BUDGET) {
+                if (grow > 0 && !fits(grow, c.up)) {
                     rest = Math.min(rest, c.up.capacity() - c.up.size()); // over the budget: only what fits now
                 } else if (grow > 0) {
                     allocated += grow;
@@ -1001,6 +1019,37 @@ final class TunStack {
         }
     }
 
+    /** Within the budget for all connections together? When it is used up, the buffers that stand empty are taken back first. */
+    private boolean fits(int grow, Ring keep) {
+        return allocated + grow <= BUDGET || (reclaimIdle(keep) && allocated + grow <= BUDGET);
+    }
+
+    /**
+     * A buffer keeps its array when it runs empty, for the next bytes; enough quiet connections could so hold the whole budget, and no other
+     * could grow one. Only when the budget is used up: the empty ones let theirs go (a ring without an array is a new ring). True if some did;
+     * the loop then lets the connections that wait try again (not here: this is asked from within {@link #interest}).
+     */
+    private boolean reclaimIdle(Ring keep) {
+        long now = mono();
+        if (now < reclaimAt) {
+            return false;
+        }
+        long before = allocated;
+        for (Conn o : conns.values()) {
+            if (o.up != keep && o.up.size() == 0 && o.up.capacity() > 0) {
+                allocated -= o.up.release();
+            }
+            if (o.down != keep && o.down.size() == 0 && o.down.capacity() > 0) {
+                allocated -= o.down.release();
+            }
+        }
+        boolean some = allocated < before;
+        reclaimGap = some ? RECLAIM_MS : Math.min(8 * RECLAIM_MS, reclaimGap * 2);
+        reclaimAt = now + reclaimGap;
+        reclaimed |= some;
+        return some;
+    }
+
     /** Which socket events this connection waits for now. */
     private void interest(Conn c) {
         if (c.state != OPEN || c.sk == null || c.hello != null) {
@@ -1028,7 +1077,7 @@ final class TunStack {
         if (r.room() <= 0) {
             return false;
         }
-        return r.capacity() > r.size() || allocated + r.growthFor(r.size() + 1) <= BUDGET;
+        return r.capacity() > r.size() || fits(r.growthFor(r.size() + 1), r);
     }
 
     /** May this ring grow? Only within the budget for all connections together. */
@@ -1037,7 +1086,7 @@ final class TunStack {
         if (grow == 0) {
             return true;
         }
-        if (allocated + grow > BUDGET) {
+        if (!fits(grow, r)) {
             return r.capacity() > r.size(); // no growth: what is already there must do
         }
         allocated += grow;
@@ -1276,11 +1325,16 @@ final class TunStack {
     private void openUdp(InetSocketAddress relay) throws IOException {
         closeUdp();
         DatagramChannel ch = link.udp();
-        ch.configureBlocking(false);
-        ch.connect(relay);
+        try {
+            ch.configureBlocking(false);
+            ch.connect(relay);
+            udpKey = ch.register(selector, SelectionKey.OP_READ);
+        } catch (IOException | RuntimeException e) {
+            ch.close(); // Wi-Fi is changing: without this one socket would be left open for every datagram
+            throw e;
+        }
         udp = ch;
         udpTo = relay;
-        udpKey = ch.register(selector, SelectionKey.OP_READ);
     }
 
     private void closeUdp() {

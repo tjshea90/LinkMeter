@@ -309,7 +309,7 @@ public class ActivityVpn extends VpnService {
         try {
             up();
             retryMs = RETRY_MS;
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             down(State.WAITING, "Could not start the Activity Log's VPN (" + e.getMessage() + "); trying again.");
             h.postDelayed(retry, retryMs);
             retryMs = Math.min(5 * 60_000L, retryMs * 2);
@@ -317,6 +317,10 @@ public class ActivityVpn extends VpnService {
     }
 
     private void up() throws IOException {
+        final SecretKey key = logKey; // onDestroy (another thread) clears it, perhaps in the middle of this
+        if (!wanted || key == null) {
+            return;
+        }
         if (engine != null || pfd != null) {
             tearDown(); // an engine that ended by itself and was not handled yet: its descriptor and threads go first (round 35, LM-02)
         }
@@ -350,12 +354,16 @@ public class ActivityVpn extends VpnService {
         } catch (ErrnoException e) {
             throw new IOException(e.getMessage());
         }
-        log = new ActivityLog(new ActivityRecordFile(file(this)), new AesGcmSealer(logKey));
+        log = new ActivityLog(new ActivityRecordFile(file(this)), new AesGcmSealer(key));
         runningLog = log;
         engineUpAt = android.os.SystemClock.elapsedRealtime();
         ActivityStack e = new ActivityStack(tun, link, eventsFor(++engineGen), sink);
         engine = e;
         e.start();
+        if (!wanted) { // switched off while Android was still setting the VPN up: nothing stays up
+            tearDown();
+            return;
+        }
         onSince = SystemClock.elapsedRealtime();
         state = State.ON;
         detail = "";
