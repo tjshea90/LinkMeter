@@ -3,6 +3,7 @@
 # See tools/uipreview/README.md. Not part of tools/test.sh or of the release pipeline.
 set -e
 cd "$(dirname "$0")/uipreview"
-if command -v gradle >/dev/null 2>&1; then G=gradle; else G=../../gradlew; fi
+# The wrapper's Gradle fits the Android plugin; a machine's own one may be too new for it (GitHub's was). PREVIEW_GRADLE=gradle takes that one where the wrapper can't load.
+G="${PREVIEW_GRADLE:-../../gradlew}"
 "$G" --no-daemon -q :app:testDebugUnitTest "$@"
 ls -1 out/*.png

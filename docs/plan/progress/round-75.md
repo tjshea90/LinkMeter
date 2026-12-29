@@ -5,3 +5,4 @@ Each finding is read in the code before it is repaired. Lines below are the newe
 
 ## Running notes
 - 12-29 23:26Z started; nobody pushed anything newer than c4d00bd; next: local test set-up, then R1 and O1
+- 12-29 23:35Z R1-R7, O1, O2 all repaired in the code (WIP saves be41151, 441962f, 1a0acaf); check branch pushed as 5af36d5 with jobs previews, offline, pair; the reason 'previews' never ran on GitHub: tools/preview.sh takes the machine's own Gradle (9), the plugin needs the wrapper's 8.14
