@@ -912,6 +912,8 @@ public final class SmsProtocolTest {
             }
             String cut = SmsStaging.safeName(longName + ".jpeg");
             check(cut.length() <= 80 && cut.endsWith(".jpeg"), "staging: a long name is cut but keeps its extension: " + cut.length());
+            String noEnding = SmsStaging.safeName("a." + longName.substring(0, 100));
+            check(noEnding.length() == 80 && noEnding.startsWith("a.n"), "staging: a long name with an early dot is only cut (round 75, F26): " + noEnding);
             check(throwsOf(IOException.class, () -> st.put("x", "x/y", stream(new byte[0]), 0)), "staging: empty is refused");
             check(messageOf(() -> st.put("x", "x/y", stream(new byte[1]), SmsStaging.MAX_FILE + 1)).contains("too big"), "staging: too big is refused before reading, with that reason");
             int filesBefore = dir.list().length;

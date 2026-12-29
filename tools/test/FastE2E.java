@@ -182,6 +182,7 @@ public final class FastE2E {
             FastRelayCore again = new FastRelayCore(RELAY, () -> Collections.singletonList(FastProto.key(SECRET)), FastE2E::fakeDns, toLoopback, on -> { });
             again.loopbackOk = true;
             again.start();
+            emptyBuffersGivenBack(engine);
             stoppedWhileStarved(engine);
             again.stop();
             System.out.println("     engine: up " + engine.tcpUp + " down " + engine.tcpDown + " opened " + engine.opened
@@ -207,7 +208,7 @@ public final class FastE2E {
                 daemon(() -> serveBlob(s));
             }
         });
-        ServerSocket banner = new ServerSocket(BANNER, 16, InetAddress.getLoopbackAddress());
+        ServerSocket banner = new ServerSocket(BANNER, 256, InetAddress.getLoopbackAddress());
         daemon(() -> {
             while (true) {
                 Socket s = banner.accept();
@@ -597,6 +598,82 @@ public final class FastE2E {
         java.lang.reflect.Field f = o.getClass().getDeclaredField(name);
         f.setAccessible(true);
         return f;
+    }
+
+    /**
+     * Round 75 (F35): 130 apps let their buffers grow, read everything and then keep their connections open and quiet. The buffers stand empty but
+     * hold the whole memory budget: a new download must still get one.
+     */
+    private static void emptyBuffersGivenBack(TunStack engine) throws Exception {
+        final int bytes = 230_000;
+        final List<Socket> apps = Collections.synchronizedList(new ArrayList<Socket>());
+        final java.util.concurrent.CountDownLatch sent = new java.util.concurrent.CountDownLatch(130);
+        final java.util.concurrent.CountDownLatch read = new java.util.concurrent.CountDownLatch(130);
+        final java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+        try {
+            for (int i = 0; i < 130; i++) {
+                daemon(() -> {
+                    Socket a = new Socket();
+                    apps.add(a);
+                    a.setReceiveBufferSize(4096);
+                    a.connect(new InetSocketAddress(NET, BANNER), 10000);
+                    daemon(() -> {
+                        a.getOutputStream().write(new byte[bytes]);
+                        sent.countDown();
+                        return null;
+                    });
+                    go.await();
+                    InputStream in = a.getInputStream();
+                    byte[] buf = new byte[16384];
+                    int got = 0;
+                    int n;
+                    try {
+                        while (got < bytes + 22 && (n = in.read(buf)) > 0) {
+                            got += n;
+                        }
+                    } catch (IOException e) {
+                        System.out.println("     (an app: " + e + ")");
+                    }
+                    if (got == bytes + 22) {
+                        read.countDown();
+                    } else {
+                        System.out.println("     (an app got " + got + " bytes, then the end)");
+                    }
+                    return null;
+                });
+            }
+            sent.await(5, TimeUnit.SECONDS);
+            Thread.sleep(1500);
+            long full = field(engine, "allocated").getLong(engine);
+            go.countDown();
+            boolean all = read.await(40, TimeUnit.SECONDS);
+            Thread.sleep(300);
+            long held = field(engine, "allocated").getLong(engine);
+            yes(all && full > TunStack.BUDGET - TunStack.DOWN_MAX, "130 apps use up the budget and then read everything (" + full / 1024 + " KB, then " + held / 1024 + " KB)");
+            try (Socket s = connect(BLOB)) {
+                s.setSoTimeout(6000);
+                s.getOutputStream().write("GET 2000000 5\n".getBytes(StandardCharsets.US_ASCII));
+                byte[] buf = new byte[16384];
+                int got = 0;
+                int n;
+                try {
+                    while ((n = s.getInputStream().read(buf)) > 0) {
+                        got += n;
+                    }
+                } catch (SocketTimeoutException e) {
+                    // too few, below
+                }
+                yes(got == 2_000_000, "with 130 quiet connections open a new download still gets its memory (" + got + " bytes)");
+            }
+        } finally {
+            go.countDown();
+            for (Socket a : new ArrayList<>(apps)) {
+                a.close();
+            }
+        }
+        for (int i = 0; i < 60 && engine.open > 0; i++) {
+            Thread.sleep(100);
+        }
     }
 
     /**

@@ -312,6 +312,8 @@ public final class FsProtocolTest {
         check(threw(() -> rs.mkdirs("/Notes/n1.txt")), "mkdir over a file");
         Client.Resp rmNonEmpty = Client.call("127.0.0.1", "POST", "/fs/rm?p=%2FNotes%2Fsub", TOKEN, 3000, 5000);
         check(rmNonEmpty.code == 409 && new File(root, "Notes/sub/n2.txt").exists(), "rm of a full folder without rec=1 is refused");
+        check(!rs.removeEmptyFolder("/Notes/sub") && new File(root, "Notes/sub/n2.txt").exists(), "removeEmptyFolder leaves a folder with something in it");
+        check(new File(root, "Notes/bare").mkdir() && rs.removeEmptyFolder("/Notes/bare") && !new File(root, "Notes/bare").exists(), "and removes an empty one");
         rs.delete("/Notes/sub");
         check(!new File(root, "Notes/sub").exists(), "delete removes a folder tree");
         check(threw(() -> rs.delete("/Notes/sub")), "delete of a missing path");

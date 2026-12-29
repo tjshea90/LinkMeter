@@ -241,4 +241,47 @@ public class RunAppPausePreviewTest {
         check(((TextView) get(app, "msg")).getVisibility() == View.GONE && !d.showing(), "it has: the drawer just closes");
         done(a, app);
     }
+
+    /** Round 75 (F12, F13): the window's own Copy and paste list is not "somebody left", and a pause puts the drawer away. */
+    @Test
+    public void ownMenuAndTheDrawer() throws Exception {
+        MainActivity a = tablet();
+        Object app = window(a, "com.example.shop", "Example shop");
+        focus(app, true);
+        android.app.AlertDialog menu = ClipShare.menu(a, a);
+        check(menu != null && menu.isShowing(), "setup: the list is open");
+        set(app, "ownMenu", menu);
+        focus(app, false);
+        ((Runnable) get(app, "autoPause")).run();
+        check(!paused(app), "half a minute reading the list: not paused");
+        PreviewTest.lastTablet.pause();
+        ((Runnable) get(app, "autoPause")).run();
+        check(paused(app), "Home pressed over the list: paused when looked at again");
+        PreviewTest.lastTablet.resume();
+        PreviewTest.settle();
+        menu.dismiss();
+        done(a, app);
+
+        // paused by hand, then the list: closing it is not "coming back", so the app stays paused
+        app = window(a, "com.example.shop", "Example shop");
+        focus(app, true);
+        pictureStops(app);
+        HoldAwakePreviewTest.run(app, "pauseByHand", NONE);
+        menu = ClipShare.menu(a, a);
+        set(app, "ownMenu", menu);
+        focus(app, false);
+        menu.dismiss();
+        focus(app, true);
+        check(paused(app), "paused by hand, list opened and closed: still paused");
+        done(a, app);
+        check(get(app, "ownMenu") == null, "the window that ends lets go of its list");
+
+        app = window(a, "com.example.shop", "Example shop");
+        AppDrawer d = (AppDrawer) get(app, "drawer");
+        d.reveal();
+        check(d.showing(), "setup: the drawer is open");
+        ((Runnable) get(app, "autoPause")).run();
+        check(paused(app) && !d.showing(), "paused with the drawer open: the drawer is put away, the card can be read");
+        done(a, app);
+    }
 }

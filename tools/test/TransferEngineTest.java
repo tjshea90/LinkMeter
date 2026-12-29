@@ -157,12 +157,21 @@ public final class TransferEngineTest {
                     }
                 }
             }
+            // round 75 (F1): a move takes away the folders it listed, and only when nothing is in them any more. On one store a merge can land inside
+            // the very folder that is moved (/d1/d1 to /, with a /d1/d1/d1 in it): those files used to be deleted right after they were moved
+            List<String> listed = new ArrayList<>();
+            for (String dir : src.dirs) {
+                if (FsPath.isSameOrUnder(dir, root)) {
+                    listed.add(dir);
+                }
+            }
             copyNode(src, root, dst, FsPath.join(dstDir, destName), pol, move, incomplete);
             if (move && isDir) {
-                if (!incomplete[0]) {
-                    src.removeTree(root);
-                } else {
-                    src.removeEmptyDirsUnder(root);
+                listed.sort((x, y) -> y.length() - x.length());
+                for (String dir : listed) {
+                    if (src.children(dir).isEmpty()) {
+                        src.dirs.remove(dir);
+                    }
                 }
             }
         }
@@ -375,6 +384,7 @@ public final class TransferEngineTest {
         failures();
         cancelEverywhere();
         progressAndMisc();
+        nothingLost();
         randomStories();
         System.out.println(checks + " checks, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
@@ -682,6 +692,78 @@ public final class TransferEngineTest {
         public boolean cancelled() {
             return ++calls > at;
         }
+    }
+
+    /** Round 75 (F1, F2, F3, F10): a move takes away only what was copied, a folder too big to list whole is refused, other capitals are a rename. */
+    static void nothingLost() throws Exception {
+        for (boolean ownWay : new boolean[] {true, false}) { // DiskStore's own removeEmptyFolder, and the one every Store has
+            File ra = tmp();
+            File rb = tmp();
+            DiskStore a = new DiskStore(ra, "A");
+            a.bufferSize = 512;
+            put(ra, "src/one.txt", text("1", 1800));
+            put(ra, "src/sub/two.txt", text("2", 1300));
+            Store from = ownWay ? a : new Flaky(a);
+            TransferEngine.Plan plan = TransferEngine.plan(from, list("/src"));
+            boolean[] made = new boolean[1];
+            TransferEngine.Result r = TransferEngine.run(plan, from, new DiskStore(rb, "B"), "/in", true, TransferEngine.Policy.BOTH, null, s -> {
+                if (!made[0]) {
+                    made[0] = true;
+                    try {
+                        put(ra, "src/sub/arrived.txt", "NEW");
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    }
+                }
+            }, null);
+            check(made[0] && new File(ra, "src/sub/arrived.txt").exists(), "a file that arrives while its folder is moved is still there afterwards");
+            check(!new File(ra, "src/one.txt").exists() && new File(rb, "in/src/sub/two.txt").exists() && r.copied == 2, "the rest was moved");
+            check(!r.errors.isEmpty() && r.errors.get(r.errors.size() - 1).contains("not part of the move"), "and it is said: " + r.errors);
+        }
+
+        // a file that grows while it is moved keeps its original
+        File ra = tmp();
+        File rb = tmp();
+        DiskStore a = new DiskStore(ra, "A");
+        put(ra, "rec.txt", text("r", 1000));
+        Flaky grows = new Flaky(a) {
+            @Override
+            public InputStream read(String path, long offset) throws IOException {
+                InputStream in = super.read(path, offset);
+                try (java.io.FileOutputStream more = new java.io.FileOutputStream(new File(ra, "rec.txt"), true)) {
+                    more.write("MORE".getBytes(StandardCharsets.UTF_8));
+                }
+                return in;
+            }
+        };
+        TransferEngine.Result g = run(grows, new DiskStore(rb, "B"), list("/rec.txt"), "/in", true, TransferEngine.Policy.BOTH, null, null, null);
+        check(new File(ra, "rec.txt").length() == 1004 && !g.errors.isEmpty(), "a file that grew while it was moved keeps its original: " + g.errors);
+
+        // a folder whose listing is cut
+        Flaky huge = new Flaky(a) {
+            @Override
+            public List<FsEntry> list(String dir, boolean counts) throws IOException {
+                List<FsEntry> l = new ArrayList<>();
+                FsEntry one = in.stat("/rec.txt");
+                for (int i = 0; i < DiskStore.MAX_LIST; i++) {
+                    l.add(one);
+                }
+                return l;
+            }
+        };
+        String said = "";
+        try {
+            huge.walk("/");
+        } catch (IOException e) {
+            said = String.valueOf(e.getMessage());
+        }
+        check(said.equals(DiskStore.TOO_MANY), "a folder with 12,000 items is refused, not cut: " + said);
+
+        // capitals: this disk tells Name and name apart, so both a plain rename and a real clash can be tried
+        put(ra, "photo.txt", "P");
+        check(a.rename("/photo.txt", "/Photo.txt") && new File(ra, "Photo.txt").exists() && !new File(ra, "photo.txt").exists(), "other capitals is a rename");
+        put(ra, "photo.txt", "Q");
+        check(!a.rename("/photo.txt", "/Photo.txt") && Model.scan(ra).files.get("/Photo.txt").equals("P"), "but never onto another file of exactly that name");
     }
 
     static void cancelEverywhere() throws Exception {

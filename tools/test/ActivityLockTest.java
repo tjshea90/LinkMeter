@@ -61,6 +61,13 @@ public final class ActivityLockTest {
             yes(lock.residentKey() == KEY_A, "and the same key stays cached the whole time (round " + i + ")");
         }
 
+        // round 75 (F7): the screen goes dark on the open log: left is told twice (the tab, then the app), three minutes pass, it asks again
+        ActivityLock dark = new ActivityLock();
+        dark.unlocked(t, KEY_A);
+        dark.left(t + 10_000L);
+        dark.left(t + 100_000L);
+        yes(dark.needsUnlock(t + 10_000L + 3 * 60_000L), "left for three minutes: asks, counted from the first time it was told");
+
         // a password change / erase should relock immediately via relock(), tested above; also check that leaving before
         // ever unlocking (should not happen in practice, but must not crash or silently "unlock") still asks
         ActivityLock neverUnlocked = new ActivityLock();
