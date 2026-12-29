@@ -119,3 +119,7 @@ OLD app as shown -> its chip "(shown now)" only closes the drawer -> no way to s
 ## 2026-12-29 02:55Z state
 - "the app's screen was closed" is right: Android's own list has it gone; the lab app is only FROZEN in the background and hears of it later (check now asks Android's list).
 - The off-and-on could also hit a return to a SLEEPING phone, whose display Android is still switching on (3.7 s instead of 2.7): the 1.2 s now count only while Display.getState() is ON (ScreenEncoder). check/sleepy.py: run 52435200247 before, 52435219552 after that trim. If the after is not slower than about 2.7 s: many.py once more (its proof must hold with the trim), then release v0.2.367.
+
+## 2026-12-29 03:05Z state
+- Final code proven: many.py again 1795 returns, 0 lost; hold basic/over/mixed/switches pass; tools/test.sh passes; return to a sleeping phone about 3 s.
+- NOW: plain checkpoint = release v0.2.367 (build.yml run 367). Then check the APK (signature, version, permissions) and close the round in HANDOFF.md.
