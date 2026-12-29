@@ -185,9 +185,8 @@ def over():
     ok(19 <= took <= 24, "20 s were asked for: closed after %.1f s" % took)
     time.sleep(1.5); quiet("time over")
     b = time.time()
-    while time.time() - b < 25 and not any("destroyed" in l for l in p.said("lab.one")):
-        time.sleep(0.5)
-    ok(any("destroyed" in l for l in p.said("lab.one")), "the app's screen was closed", ("%.1f s later" % (time.time() - b), p.said("lab.one")[-3:], p.sh("dumpsys activity activities | grep -E 'lab.one|Display #' | cut -c1-160 | head -12")))
+    ok("lab.one" not in p.sh("dumpsys activity activities | grep -E 'Hist |ResumedActivity'"), "the app's screen was closed", # by Android's own list: an app frozen in the background hears of it later
+       ("%.1f s later" % (time.time() - b), p.said("lab.one")[-3:], p.sh("dumpsys activity activities | grep -E 'lab.one|Display #' | cut -c1-160 | head -12")))
     ok(p.sh("pidof lab.one").strip() != "", "the app was not force-stopped (a messaging app still gets its messages)")
     v = video(); ok(v.wait(), "asked for after that: opened anew", v.said()); ok("kept" not in caps(v), "and the phone says so", caps(v)); time.sleep(1)
     r = read(); ok(r and r[1] == "", "a new screen", r)

@@ -147,6 +147,23 @@ jobs:
       - name: The phone's own screen
         timeout-minutes: 30
         run: PYTHONPATH=lab-src:check python3 -u check/touch.py w/s/new.apk w/s
+  sleepy:
+    needs: build
+    if: contains(needs.build.outputs.want, 'sleepy')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env: { ANDROID_AVD_HOME: /home/runner/avd }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: w }
+      - run: git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" lab-src
+      - run: cd lab-src && lab/device.sh phone
+      - name: Back to a sleeping phone
+        timeout-minutes: 30
+        run: PYTHONPATH=lab-src:check python3 -u check/sleepy.py w/s/new.apk w/s
   many:
     needs: build
     if: contains(needs.build.outputs.want, 'many')
