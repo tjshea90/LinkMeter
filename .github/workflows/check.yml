@@ -80,7 +80,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - if: matrix.which == 'old'
-        run: rm -rf app tools/uipreview; git checkout -q "v$OLD" -- app tools
+        run: rm -rf app tools/uipreview; git checkout -q "v$OLD" -- app tools; git checkout -q HEAD -- tools/uipreview/app/build.gradle # the old one does not compile here
       - if: matrix.which == 'before' # the reviewed code (29dc087) with the tests that were written for the review's findings: they must fail there
         run: rm -rf app; git checkout -q 29dc087 -- app
       - name: Draw and check
@@ -376,3 +376,77 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "pair-${{ matrix.part }}-${{ matrix.phone }}-${{ matrix.tablet }}", path: out, retention-days: 5 }
+  look:
+    needs: build
+    if: contains(needs.build.outputs.want, 'look')
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [tablet, phone]
+        machine: [1, 2, 3]
+    env: { ANDROID_AVD_HOME: /home/runner/avd }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: w }
+      - run: git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" lab-src
+      - name: The lab's simulated device
+        run: cd lab-src && lab/device.sh ${{ matrix.role }}
+      - name: Old against new
+        timeout-minutes: 60
+        run: PYTHONPATH=lab-src:check python3 -u check/look_speed.py ${{ matrix.role }} w/old.apk w/new.apk out
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "look-${{ matrix.role }}-${{ matrix.machine }}", path: out, retention-days: 5 }
+  lab:
+    needs: build
+    if: contains(needs.build.outputs.want, 'lab')
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [phone, tablet]
+        profile: [default, all-on, all-off]
+    env: { ANDROID_AVD_HOME: /home/runner/avd }
+    steps:
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - run: git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" .
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: w }
+      - run: lab/partner.sh && lab/device.sh ${{ matrix.role }}
+      - name: The test
+        timeout-minutes: 35
+        run: |
+          mkdir -p out
+          python3 -u -m lab.run --recipe recipes/linkmeter.json --role ${{ matrix.role }} --old "$OLD=w/old.apk" --new "candidate=w/new.apk" --profile ${{ matrix.profile }} --sabotage "" --out out --before w/before.json
+      - if: always()
+        run: cat out/result.json | head -c 30000
+  starts:
+    needs: build
+    if: contains(needs.build.outputs.want, 'starts')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [tablet, phone]
+        machine: [1, 2, 3, 4]
+    env: { ANDROID_AVD_HOME: /home/runner/avd }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: w }
+      - run: git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" lab-src
+      - name: The lab's simulated device
+        run: cd lab-src && lab/device.sh ${{ matrix.role }}
+      - name: Starts
+        timeout-minutes: 25
+        run: PYTHONPATH=lab-src:check python3 -u check/starts.py ${{ matrix.role }} w/old.apk w/new.apk out
