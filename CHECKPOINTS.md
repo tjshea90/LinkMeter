@@ -615,3 +615,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-29T23:03:30Z WORK IN PROGRESS (not finished, not built): round 75 handed over at the user's word: 46 items built, review done, R1-R7 and O1 not repaired yet; HANDOFF.md says how to go on
 - 2026-12-29T23:30:06Z WORK IN PROGRESS (not finished, not built): round 75: R1, O1 and R6 repaired (a folder under two spellings, Keep both beside other capitals, a dead link while naming), tests fail before and pass after; next R2-R5, R7
 - 2026-12-29T23:32:05Z WORK IN PROGRESS (not finished, not built): round 75: R2, R3, R4, R5, R7 and O2 repaired in the code (type-checks); their screen tests come next (tools/uipreview, Round75PreviewTest)
+- 2026-12-29T23:34:14Z WORK IN PROGRESS (not finished, not built): round 75: screen tests for R2-R5 and R7 written (Round75PreviewTest, compiles); they run on GitHub's check branch next
