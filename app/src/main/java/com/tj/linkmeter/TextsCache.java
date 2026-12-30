@@ -29,6 +29,21 @@ final class TextsCache {
     /** blob name -> when it was saved */
     private final Map<String, Long> index = new LinkedHashMap<>();
 
+    /**
+     * Goes up whenever saved copies were erased (round 76, F18). A save carries the number from before its texts were asked for, and is
+     * dropped when it is not the same any more: an answer still on its way wrote the copy again after it was erased or switched off.
+     */
+    private static final java.util.concurrent.atomic.AtomicInteger WIPES = new java.util.concurrent.atomic.AtomicInteger();
+
+    static int wipes() {
+        return WIPES.get();
+    }
+
+    /** Everything saved is being erased by another way than {@link #clear} (TextsVault.wipe): no save from before may follow. */
+    static void wiped() {
+        WIPES.incrementAndGet();
+    }
+
     /** A saved list or conversation, with when it was saved. */
     static final class Saved<T> {
         final T value;
@@ -76,7 +91,15 @@ final class TextsCache {
         store.write(INDEX, Json.write(new LinkedHashMap<String, Object>(index)).getBytes(StandardCharsets.UTF_8));
     }
 
-    synchronized void saveThreads(List<Sms.Thread> threads) {
+    void saveThreads(List<Sms.Thread> threads) {
+        saveThreads(threads, wipes());
+    }
+
+    /** wipes: {@link #wipes()} from before the list was asked for. */
+    synchronized void saveThreads(List<Sms.Thread> threads, int wipes) {
+        if (wipes != wipes()) {
+            return;
+        }
         List<Object> l = new ArrayList<>();
         for (Sms.Thread t : threads) {
             l.add(SmsJson.thread(t));
@@ -109,7 +132,15 @@ final class TextsCache {
     }
 
     /** Keeps the newest messages of one conversation (not its pictures, only that it has them). */
-    synchronized void saveConvo(String key, Sms.Convo c) {
+    void saveConvo(String key, Sms.Convo c) {
+        saveConvo(key, c, wipes());
+    }
+
+    /** wipes: {@link #wipes()} from before the messages were asked for. */
+    synchronized void saveConvo(String key, Sms.Convo c, int wipes) {
+        if (wipes != wipes()) {
+            return;
+        }
         List<Sms.Msg> msgs = c.msgs.size() > maxMsgs ? c.msgs.subList(c.msgs.size() - maxMsgs, c.msgs.size()) : c.msgs;
         List<Object> l = new ArrayList<>();
         for (Sms.Msg m : msgs) {
@@ -190,6 +221,7 @@ final class TextsCache {
 
     /** Forgets everything that was saved (every blob of this cache, even ones the index lost). */
     synchronized void clear() {
+        wiped();
         try {
             for (String n : store.names()) {
                 if (n.equals(THREADS) || n.equals(INDEX) || n.startsWith("c-")) {

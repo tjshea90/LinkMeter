@@ -49,6 +49,8 @@ final class SmsApi {
     static final int MAX_RECIPIENTS = 20;
     static final int MAX_FILES = 10;
     static final long MAX_TOTAL_FILES = 20L * 1024 * 1024;
+    static final String TOO_MANY_FILES = "That is too many pictures or files (the limit is " + MAX_FILES + ").";
+    static final String TOO_BIG_FILES = "The pictures and files together are too big (the limit is 20 MB).";
     static final long MAX_PART = 24L * 1024 * 1024;
 
     /** The Android-only parts. */
@@ -874,7 +876,7 @@ final class SmsApi {
         }
         long total = 0;
         if (ids.size() > MAX_FILES) {
-            return failed("That is too many pictures or files (the limit is " + MAX_FILES + ").");
+            return failed(TOO_MANY_FILES);
         }
         for (String id : ids) {
             Sms.Staged st = staging.get(id);
@@ -885,7 +887,7 @@ final class SmsApi {
             out.files.add(st);
         }
         if (total > MAX_TOTAL_FILES) {
-            return failed("The pictures and files together are too big (the limit is 20 MB).");
+            return failed(TOO_BIG_FILES);
         }
         if (text.trim().isEmpty() && out.files.isEmpty()) {
             return failed("There is nothing to send.");

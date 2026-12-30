@@ -4,7 +4,15 @@ Started from bc41614 (v0.2.369 + docs), work branch `claude/linkmeter-ai-review-
 ORDER: build all of it; skip only what is wrong, already done, or breaks/slows something; screen and settings looks stay exactly as they are; no question to the owner; release when build and tests pass.
 
 ## State
-(see HANDOFF.md, RESUME HERE)
+All 42 items are built (comments in the code say "round 76 (Fn)"). Every claim was checked in the code first; none was wrong. Where the code differs from the report's proposal:
+- F9: `ActivityCursorTest` expected the old answers exactly; it now expects them plus only rows the asker never had.
+- F18: the counter is also raised by `TextsVault.wipe`.
+- F21: what even a scan of all conversations did not find is not looked for again for ten minutes (a chat without a text conversation, a new number).
+- F28: the last airplane command of "Restore everything" answers for airplane mode only; mobile data is switched on as before.
+- F33: the first name in a folder costs no question more than before; later ones ask `stat` for the chosen name.
+- F37: the same newest message may be asked about twice at once (the notification can come after the message), then every 10 s, with one more try after the wait if the conversation is still open and unread. A plain 10 s pause would have left such a message unread on the phone.
+- F31: a transfer whose connections all failed ends at once; what was measured until then counts as before.
+Not covered by an offline test (Android code): F1, F3, F4, F7, F8, F10, F11, F13-F15, F19, F21-F23, F26-F28, F30, F31, F38, F41, F42.
 
 ## 4. The fix list
 

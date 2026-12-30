@@ -155,7 +155,27 @@ final class TextsLocal {
                 "names", names);
     }
 
+    /** Round 76 (F35): inside {@link #begin} and {@link #end} nothing is written; the last end writes once. */
+    private int together;
+    private boolean held;
+
+    /** Many changes follow: the file is written once, at the matching {@link #end} (which belongs in a finally). */
+    synchronized void begin() {
+        together++;
+    }
+
+    synchronized void end() {
+        if (together > 0 && --together == 0 && held) {
+            save();
+        }
+    }
+
     private void save() {
+        if (together > 0) {
+            held = true;
+            return;
+        }
+        held = false;
         try {
             store.write(BLOB, Json.write(toMap()).getBytes(StandardCharsets.UTF_8));
             dirty = false;
@@ -245,6 +265,43 @@ final class TextsLocal {
         drafts.remove(key);
         save();
         return old == null ? 0 : old;
+    }
+
+    /** What {@link #clear} takes away from one conversation. */
+    static final class Before {
+        private Long clearedAt;
+        private Long pin;
+        private Long archive;
+        private String draft;
+    }
+
+    /** Taken before {@link #clear}, given to {@link #restore} by the undo (round 76, F17: the pin, the archive mark and the draft stayed lost). */
+    synchronized Before snapshot(String key) {
+        Before b = new Before();
+        b.clearedAt = cleared.get(key);
+        b.pin = pinned.get(key);
+        b.archive = archived.get(key);
+        b.draft = drafts.get(key);
+        return b;
+    }
+
+    /** The undo of {@link #clear}. What was typed or pinned since stays. */
+    synchronized void restore(String key, Before b) {
+        if (b.clearedAt == null) {
+            cleared.remove(key);
+        } else {
+            cleared.put(key, b.clearedAt);
+        }
+        if (b.pin != null) {
+            pinned.putIfAbsent(key, b.pin);
+        }
+        if (b.archive != null) {
+            archived.putIfAbsent(key, b.archive);
+        }
+        if (b.draft != null) {
+            drafts.putIfAbsent(key, b.draft);
+        }
+        save();
     }
 
     /** Sets the deleted-up-to time directly (0 = not deleted): the undo of {@link #clear}. */
@@ -480,6 +537,7 @@ final class TextsLocal {
         seenAt.clear();
         seenCount.clear();
         dirty = false;
+        held = false;
         try {
             store.delete(BLOB);
         } catch (IOException ignored) {

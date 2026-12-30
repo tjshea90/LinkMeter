@@ -747,6 +747,9 @@ final class CallsTab extends Tab {
                 if (my != session) {
                     return;
                 }
+                if (older && (recents.isEmpty() ? 0 : recents.get(recents.size() - 1).time) != before) {
+                    return; // round 76 (F22): two quick taps on "Show older calls": these calls are in the list already
+                }
                 if (fg != null) {
                     if (!older) {
                         recents.clear();
@@ -757,11 +760,7 @@ final class CallsTab extends Tab {
                     recentsLoaded = true;
                     groups.clear();
                     groups.addAll(CallRules.group(recents));
-                    boolean anyNew = false;
-                    for (Calls.Entry e : fg) {
-                        anyNew |= e.isNew;
-                    }
-                    if (anyNew && segment == RECENTS && !older) {
+                    if (segment == RECENTS && !older) {
                         markSeen();
                     }
                 } else {
@@ -777,15 +776,29 @@ final class CallsTab extends Tab {
 
     /** The user looked at the list: the missed calls on it are no longer new (the number on the Calls button goes away). */
     private void markSeen() {
+        long newest = 0;
+        for (Calls.Entry e : recents) {
+            if (e.isNew) {
+                newest = Math.max(newest, e.time);
+            }
+        }
+        if (newest <= seenUpTo) {
+            return; // nothing new, or told already (round 76, F42: the entries here stay marked, and it was sent at every visit)
+        }
+        final long upTo = newest;
         net.execute(() -> {
             try {
                 remote().logSeen();
+                act.ui.post(() -> seenUpTo = Math.max(seenUpTo, upTo));
             } catch (IOException ignored) {
                 // it stays new until the next look
             }
             act.callWatch().wake();
         });
     }
+
+    /** The phone knows that the missed calls up to this one were looked at (its own time). */
+    private long seenUpTo;
 
     private TextView recentsStatus;
 
@@ -862,13 +875,7 @@ final class CallsTab extends Tab {
         if (ready() && !recentsLoaded) {
             loadRecents(session, false);
         } else if (recentsLoaded && !groups.isEmpty()) {
-            boolean anyNew = false;
-            for (Calls.Entry e : recents) {
-                anyNew |= e.isNew;
-            }
-            if (anyNew) {
-                markSeen();
-            }
+            markSeen();
         }
         return col;
     }
@@ -915,15 +922,16 @@ final class CallsTab extends Tab {
             final List<Sms.Person> fg = got;
             final String fb = bad;
             act.ui.post(() -> {
-                if (my != session) {
-                    return;
-                }
+                // round 76 (F22): kept also when Calls was left meanwhile. It was thrown away while contactsLoaded stayed true, and Contacts
+                // was empty until the app was restarted
                 if (fg != null) {
                     contacts.clear();
                     contacts.addAll(fg);
                     contactsProblem = "";
                 } else {
-                    contactsProblem = fb;
+                    if (my == session || contacts.isEmpty()) {
+                        contactsProblem = fb;
+                    }
                     contactsLoaded = false; // ask again next time
                 }
                 renderContacts();

@@ -103,7 +103,7 @@
         <!-- Phone: the black screen shown while an app runs on a display of its own (AppDark); closes at once unless LinkMeter asked for it. -->
         <activity
             android:name=".BlackoutActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
             android:excludeFromRecents="true"
             android:exported="true"
             android:launchMode="singleInstance"

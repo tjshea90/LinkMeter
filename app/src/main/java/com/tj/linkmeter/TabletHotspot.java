@@ -57,6 +57,11 @@ final class TabletHotspot {
     /** When the last start began (to notice an Android that never answers). */
     private volatile long startedAt;
 
+    /** Our own {@link #stop} came after the last start: what Android still answers must not leave a hotspot on (round 76, F26). */
+    private volatile boolean stopAsked;
+    /** Counts the starts, so that an answer about an earlier one is told from one about this one. */
+    private volatile int starts;
+
     private static final long GROUP_FORMING_MS = 8_000L;
     private static final long LINGER_MS = 15_000L;
     private static final long START_TIMEOUT_MS = 25_000L;
@@ -130,6 +135,8 @@ final class TabletHotspot {
             return;
         }
         external = false;
+        stopAsked = false;
+        starts++;
         needsLocation = false;
         if (app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             needsLocation = true;
@@ -158,6 +165,7 @@ final class TabletHotspot {
             info = "This hotspot was made by another app (NetShare?): stop it there.";
             return;
         }
+        stopAsked = true;
         try {
             if (loh != null) {
                 loh.close();
@@ -204,8 +212,11 @@ final class TabletHotspot {
         if (state == BootFlow.Hotspot.ON && !external && p2p != null && channel != null && "Wi-Fi Direct".equals(mode)
                 && SystemClock.elapsedRealtime() - onAt >= GROUP_FORMING_MS) {
             try {
+                final int mine = starts;
                 p2p.requestGroupInfo(channel, group -> {
-                    if (group == null && state == BootFlow.Hotspot.ON && !external) {
+                    if (group == null && state == BootFlow.Hotspot.ON && !external && mine == starts) {
+                        stoppedAt = SystemClock.elapsedRealtime(); // its interface can linger: it is not another app's hotspot
+                        ip = "";
                         state = BootFlow.Hotspot.OFF;
                         info = "Android removed the hotspot.";
                     }
@@ -254,27 +265,31 @@ final class TabletHotspot {
         }
         final String name = fixedName();
         final String password = fixedPassword();
+        final int mine = starts;
         // An old group (from an earlier run, or from another app) would make the new one answer "busy": remove it first.
         p2p.requestGroupInfo(channel, group -> {
             if (group != null) {
                 p2p.removeGroup(channel, new WifiP2pManager.ActionListener() {
                     @Override
                     public void onSuccess() {
-                        ui.postDelayed(() -> createGroup(name, password), 800);
+                        ui.postDelayed(() -> createGroup(name, password, mine), 800);
                     }
 
                     @Override
                     public void onFailure(int reason) {
-                        createGroup(name, password);
+                        createGroup(name, password, mine);
                     }
                 });
             } else {
-                createGroup(name, password);
+                createGroup(name, password, mine);
             }
         });
     }
 
-    private void createGroup(final String name, final String password) {
+    private void createGroup(final String name, final String password, final int mine) {
+        if (stopAsked || mine != starts) {
+            return; // stopped, or started again, while Android was still removing the old group
+        }
         try {
             WifiP2pConfig cfg = new WifiP2pConfig.Builder()
                     .setNetworkName(name)
@@ -284,7 +299,15 @@ final class TabletHotspot {
             p2p.createGroup(channel, cfg, new WifiP2pManager.ActionListener() {
                 @Override
                 public void onSuccess() {
+                    if (stopAsked) {
+                        removeLate();
+                        return;
+                    }
                     p2p.requestGroupInfo(channel, group -> {
+                        if (stopAsked) {
+                            removeLate();
+                            return;
+                        }
                         ssid = group != null && group.getNetworkName() != null ? group.getNetworkName() : name;
                         pass = group != null && group.getPassphrase() != null ? group.getPassphrase() : password;
                         String iface = group != null ? group.getInterface() : null;
@@ -297,11 +320,23 @@ final class TabletHotspot {
 
                 @Override
                 public void onFailure(int reason) {
-                    directFail("Wi-Fi Direct said no: " + p2pReason(reason));
+                    if (!stopAsked) {
+                        directFail("Wi-Fi Direct said no: " + p2pReason(reason));
+                    }
                 }
             });
         } catch (IllegalArgumentException | SecurityException e) {
             directFail("Android refused the name or password: " + e.getMessage());
+        }
+    }
+
+    /** The group that Android finished after it was no longer wanted goes again. (A late answer after a time-out is no stop: that one stays.) */
+    private void removeLate() {
+        stoppedAt = SystemClock.elapsedRealtime();
+        try {
+            p2p.removeGroup(channel, null);
+        } catch (RuntimeException ignored) {
+            // the connection to Wi-Fi Direct is gone, and the group with it
         }
     }
 
@@ -330,6 +365,11 @@ final class TabletHotspot {
         wm.startLocalOnlyHotspot(new WifiManager.LocalOnlyHotspotCallback() {
             @Override
             public void onStarted(WifiManager.LocalOnlyHotspotReservation reservation) {
+                if (stopAsked) {
+                    reservation.close();
+                    stoppedAt = SystemClock.elapsedRealtime();
+                    return;
+                }
                 loh = reservation;
                 WifiConfiguration cfg = reservation.getWifiConfiguration();
                 ssid = unquote(cfg == null ? null : cfg.SSID);
@@ -349,7 +389,9 @@ final class TabletHotspot {
 
             @Override
             public void onFailed(int reason) {
-                fail("The local-only hotspot said no: " + lohReason(reason));
+                if (!stopAsked) {
+                    fail("The local-only hotspot said no: " + lohReason(reason));
+                }
             }
         }, ui);
     }

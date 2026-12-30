@@ -670,6 +670,9 @@ final class ScreenTab extends Tab {
         if (still != null) {
             still.setFrame(null, 0, 0); // round 75 (F39): 2 to 4 MB for a picture nobody sees; the next quiet moment of the video fetches a new one
         }
+        if (pics != null) {
+            pics.setFrame(null, 0, 0); // round 76 (F38): the pictures mode's last one too
+        }
         stillSeq = -1;
         if (prefs != null) {
             endProfile(false);
@@ -736,6 +739,14 @@ final class ScreenTab extends Tab {
             c.close();
         }
         applyAwake(); // round 64: the hold-awake is the Run app window's business now
+        hideStill();
+        if (still != null) {
+            still.setFrame(null, 0, 0); // round 76 (F38): as when the tab is left: the Run app window covers it
+        }
+        stillSeq = -1;
+        if (pics != null) {
+            pics.setFrame(null, 0, 0);
+        }
     }
 
     private void resumeAfterApp(boolean done) {
@@ -1770,10 +1781,21 @@ final class ScreenTab extends Tab {
             }
             lastPowerText = json != null && json.has("how") ? what + ": " + json.optString("how")
                     : (ok ? what + ": done" : what + " failed: " + text);
-            if (!ok && attempt == 0 && json == null && !(sharingOff && wantOn)) { // round 61 (R2): Close app came after this Wake: not again
+            // round 61 (R2): not a Wake that Close app overtook; round 76 (F30): nor one whose tab was left meanwhile
+            if (!ok && attempt == 0 && json == null && !(wantOn && (sharingOff || !shown))) {
                 // no answer at all (a network hiccup): once more. An answer from the phone that says no is NOT repeated:
                 // pressing the power key again could undo a Sleep that was only slow.
-                act.ui.postDelayed(() -> sendPower(wantOn, 1), 500);
+                act.ui.postDelayed(() -> {
+                    if (wantOn && (sharingOff || !shown)) {
+                        power.failed(SystemClock.elapsedRealtime());
+                        if (sharingOff) {
+                            power.forceOff();
+                        }
+                        phoneOn = power.on();
+                        return;
+                    }
+                    sendPower(wantOn, 1);
+                }, 500);
                 return;
             }
             PhonePower.Change change = null;

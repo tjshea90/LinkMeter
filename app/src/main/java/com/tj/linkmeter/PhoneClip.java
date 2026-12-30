@@ -170,11 +170,13 @@ final class PhoneClip {
                 try {
                     LOCK.wait(left);
                 } catch (InterruptedException ie) {
+                    pendingGets = Math.max(0, pendingGets - 1);
                     Thread.currentThread().interrupt();
                     throw new IOException("interrupted");
                 }
             }
             if (getErrSeq != e0) {
+                pendingGets = Math.max(0, pendingGets - 1); // answered (round 76, F14): the next copy on the phone is news again
                 throw new IOException(getErr);
             }
             return latest == null ? new ClipRules.Clip(ClipRules.KIND_NONE, null) : latest;

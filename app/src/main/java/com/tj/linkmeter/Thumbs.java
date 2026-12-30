@@ -72,6 +72,28 @@ final class Thumbs {
         }
     }
 
+    /**
+     * Forgets the pictures whose key starts like this (round 76, F18: the small pictures of the phone's texts, once nothing of them may stay),
+     * also one that is being made now. Does not make the cache if no picture was ever shown.
+     */
+    static void dropPrefix(String prefix) {
+        Thumbs t;
+        synchronized (Thumbs.class) {
+            t = instance;
+        }
+        if (t == null) {
+            return;
+        }
+        t.drops.incrementAndGet();
+        for (String k : t.cache.snapshot().keySet()) {
+            if (k.startsWith(prefix)) {
+                t.cache.remove(k);
+            }
+        }
+    }
+
+    /** Counts {@link #dropPrefix}: a picture asked for before it is shown, but not kept. */
+    private final java.util.concurrent.atomic.AtomicInteger drops = new java.util.concurrent.atomic.AtomicInteger();
     private final LruCache<String, Bitmap> cache;
     private final Set<String> missing = new HashSet<>();
     /** Pre-release R3 (round 42): keys waiting in the stack or being made (not queued twice), and keys whose fetch failed lately. */
@@ -219,6 +241,7 @@ final class Thumbs {
             return null;
         }
         Bitmap made = null;
+        final int dropped = drops.get();
         try {
             made = loader.load(key, path, kind, px);
         } catch (TryLater tl) {
@@ -241,7 +264,9 @@ final class Thumbs {
             }
             return null;
         }
-        cache.put(key, made);
+        if (dropped == drops.get()) {
+            cache.put(key, made);
+        }
         return made;
     }
 

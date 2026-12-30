@@ -152,8 +152,11 @@ final class PhoneSound {
                         ob.position(info.offset);
                         ob.get(pcm, 0, info.size);
                         if (!playing || !SoundRules.drop(written, track.getPlaybackHeadPosition() & 0xffffffffL, RATE, MAX_QUEUED_MS)) {
-                            track.write(pcm, 0, info.size);
-                            written += info.size / 4;
+                            int w = track.write(pcm, 0, info.size);
+                            if (w < 0) {
+                                throw new IOException("the sound output stopped (" + w + ")"); // round 76 (F13): it counted as played, in silence
+                            }
+                            written += w / 4;
                         } // else: late, dropped
                         if (!playing && written * 1000 / RATE >= PREBUFFER_MS) {
                             track.play();

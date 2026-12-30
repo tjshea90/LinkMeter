@@ -12,4 +12,14 @@ print("screen routes handled: %d, passed on by Api: %d" % (len(handled), len(pas
 if bad:
     print("FAIL: handled by Screen.java but not passed on by Api.handle: %s" % bad)
     sys.exit(1)
+# round 76 (F2): the PIN that the tablet sends again once per run says so (sync=1), and the phone then keeps its count of wrong tries for the
+# same PIN; a PIN the user saved (no sync) always starts the count again
+sync = open(base + "PinSync.java").read()
+save = screen[screen.index('case "/screen/pinsave"'):]
+save = save[:save.index("break;")]
+ensure = sync[sync.index("static void ensure("):]
+if '/screen/pinsave?sync=1' not in sync or "push(c, pin, true," not in ensure or "push(c, pin, false, done)" not in sync \
+        or not re.search(r'if \(!"1"\.equals\(r\.q\("sync"\)\) \|\| !p\.equals\(PhonePin\.get\(c\)\)\) \{\s*PhonePin\.set\(c, p\);', save):
+    print("FAIL: the same PIN sent again must not reset the phone's count of wrong tries")
+    sys.exit(1)
 print("ok")

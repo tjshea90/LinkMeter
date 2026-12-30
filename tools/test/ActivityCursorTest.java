@@ -14,8 +14,9 @@ import javax.crypto.SecretKey;
 
 /**
  * Round 60 (F7, F8, F9): the Activity Log is read from where the last read left off, not from the first row every time.
- * What matters: every answer is EXACTLY what the old read-everything code gave (a differential check against a brute-force
- * reading of the whole log, over random appends, out-of-order times, trims, wipes, a second asker and the 500-row page cap),
+ * What matters: every answer holds everything the old read-everything code gave, in the same order, and beyond that only rows
+ * this asker never had (round 76, F9: a row of the same millisecond as the last one, or from before a clock change, was lost
+ * for good), and no row twice (a differential check against a brute-force reading of the whole log, over random appends, out-of-order times, trims, wipes, a second asker and the 500-row page cap),
  * a quiet catch-up opens each row about once instead of once per page, a held ask that ends with nothing new does not read
  * the log a second time, and the viewer's own incremental read (ActivityRecordFile.readFrom / endsWith) sees a trim or a
  * wipe. Run by tools/test.sh.
@@ -121,6 +122,22 @@ public final class ActivityCursorTest {
         return true;
     }
 
+    /** Round 76 (F9): all of the old answer in its order, more only as rows not newer than since, nothing this asker had before. */
+    static boolean covers(List<long[]> old, List<long[]> got, long since, java.util.Set<Long> had) {
+        int k = 0;
+        for (long[] g : got) {
+            if (k < old.size() && old.get(k)[0] == g[0] && old.get(k)[1] == g[1]) {
+                k++;
+            } else if (g[0] > since) {
+                return false;
+            }
+            if (!had.add(g[1])) {
+                return false;
+            }
+        }
+        return k == old.size() || got.size() >= ActivityApi.MAX_ROWS;
+    }
+
     static long next(long since, List<long[]> rows) {
         for (long[] r : rows) {
             since = Math.max(since, r[0]);
@@ -204,12 +221,15 @@ public final class ActivityCursorTest {
             long t = 1000;
             int asks = 0;
             int mismatches = 0;
+            int port = 0; // each row's own number
+            java.util.Set<Long> hadA = new java.util.HashSet<>();
+            java.util.Set<Long> hadB = new java.util.HashSet<>();
             String pad = new String(new char[60]).replace('\0', 'x');
             for (int step = 0; step < 1500; step++) {
                 int n = rnd.nextInt(10);
                 for (int i = 0; i < n; i++) {
                     t += rnd.nextInt(5) - 1; // sometimes the same time, sometimes back in time
-                    log.append(new ActivityEntry(t, rnd.nextInt(65536), "app", pad + step));
+                    log.append(new ActivityEntry(t, ++port, "app", pad + step));
                 }
                 if (step == 1000) {
                     log.wipe();
@@ -218,7 +238,7 @@ public final class ActivityCursorTest {
                     List<long[]> want = brute(log, sinceA);
                     List<long[]> got = ask(api, sinceA, 0);
                     asks++;
-                    if (!same(want, got)) {
+                    if (!covers(want, got, sinceA, hadA)) {
                         mismatches++;
                     }
                     sinceA = next(sinceA, got);
@@ -227,20 +247,22 @@ public final class ActivityCursorTest {
                     List<long[]> want = brute(log, sinceB);
                     List<long[]> got = ask(api, sinceB, 0);
                     asks++;
-                    if (!same(want, got)) {
+                    if (!covers(want, got, sinceB, hadB)) {
                         mismatches++;
                     }
                     sinceB = next(sinceB, got);
                 }
                 if (rnd.nextInt(200) == 0) {
                     sinceA = 0; // a restarted viewer asks from the start again
+                    hadA.clear();
                 }
                 if (step == 1000 || rnd.nextInt(300) == 0) {
                     sinceB = Math.max(0, sinceB - 50); // an asker that lost an answer asks from an earlier point
+                    hadB.clear();
                 }
             }
             check(asks > 300, "the differential asked often (" + asks + ")");
-            check(mismatches == 0, "every answer equals the old read-everything answer (" + mismatches + " differ)");
+            check(mismatches == 0, "every answer holds the old read-everything answer, and more only as rows never given before (" + mismatches + " differ)");
         }
 
         // ---- a trim really happens and the next ask still matches (the epoch moved)

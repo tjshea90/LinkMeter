@@ -65,6 +65,34 @@ public final class HevcNalsTest {
         byte[] aud = cat(nal(35), nal(32), nal(19));
         yes(!HevcNals.startsWithParameterSet(aud, aud.length) && HevcNals.hasParameterSets(aud, aud.length), "AUD first: has, but does not start with");
 
+        // round 76 (F36): one look gives what the two searches gave, for every picture an encoder makes: parameter sets, AUD or SEI in any
+        // number, then the slices of one picture (all of one kind)
+        java.util.Random rnd = new java.util.Random(76);
+        int[] front = {32, 33, 34, 35, 39};
+        for (int round = 0; round < 3000; round++) {
+            byte[] pic = new byte[0];
+            for (int i = rnd.nextInt(5); i > 0; i--) {
+                pic = cat(pic, nal(front[rnd.nextInt(front.length)]));
+            }
+            int type = rnd.nextInt(32);
+            for (int i = 1 + rnd.nextInt(3); i > 0; i--) {
+                pic = cat(pic, nal(type), new byte[rnd.nextInt(40)]);
+            }
+            boolean key2 = false;
+            boolean params = false;
+            for (int u : HevcNals.types(pic, pic.length)) {
+                key2 |= u >= 16 && u <= 21;
+                params |= u >= 32 && u <= 34;
+            }
+            int f = HevcNals.flags(pic, pic.length);
+            if (((f & HevcNals.KEY) != 0) != key2 || ((f & HevcNals.PARAMS) != 0) != params) {
+                yes(false, "flags differ in round " + round);
+                break;
+            }
+        }
+        yes(HevcNals.flags(new byte[] {1, 2, 3}, 3) == 0 && HevcNals.flags(new byte[0], 0) == 0, "nothing in it, no flags");
+        yes(HevcNals.flags(cat(nal(32), nal(33), nal(34)), 24) == HevcNals.PARAMS, "a header without a picture");
+
         System.out.println("HevcNals: " + checks + " checks, " + fails + " failed");
         if (fails > 0) {
             System.exit(1);

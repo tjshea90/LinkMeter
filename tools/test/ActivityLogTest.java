@@ -39,6 +39,27 @@ public final class ActivityLogTest {
         yes(rows.size() == 3, "three appended rows come back as three");
         yes(rows.get(0).host.equals("one.example") && rows.get(2).host.equals("three.example"), "in the order they were appended, correctly decoded");
 
+        // round 76 (F9): two rows of one millisecond, the page ends between them: the second comes with the next page, and nothing twice
+        {
+            ActivityLog twins = new ActivityLog(new ActivityRecordFile(new File(dir, "twins.bin")), new AesGcmSealer(key));
+            twins.append(new ActivityEntry(5000, 443, "app", "first.example"));
+            twins.append(new ActivityEntry(5000, 443, "app", "second.example"));
+            ActivityLog.Page p1 = twins.readFrom(null, 0, 1);
+            ActivityLog.Page p2 = twins.readFrom(p1.mark, 5000, 1);
+            ActivityLog.Page p3 = twins.readFrom(p2.mark, 5000, 1);
+            yes(p1.rows.size() == 1 && p1.rows.get(0).host.equals("first.example"), "the first page");
+            yes(p2.rows.size() == 1 && p2.rows.get(0).host.equals("second.example"), "the row of the same millisecond is on the next page");
+            yes(p3.rows.isEmpty(), "and then there is nothing more");
+            yes(twins.readFrom(null, 5000, 10).rows.isEmpty(), "without a place to go on from, only what is newer");
+            // the engine's end: a thread that is late writes nothing any more, and the next engine's own object writes on
+            twins.close();
+            twins.append(new ActivityEntry(6000, 443, "app", "late.example"));
+            ActivityLog next = new ActivityLog(new ActivityRecordFile(new File(dir, "twins.bin")), new AesGcmSealer(key));
+            next.append(new ActivityEntry(7000, 443, "app", "next.example"));
+            List<ActivityEntry> all = next.readAll();
+            yes(all.size() == 3 && all.get(2).host.equals("next.example"), "a closed log takes no row: " + all.size());
+        }
+
         // a row sealed under a DIFFERENT key (appended straight to the underlying file, bypassing ActivityLog's own sealer)
         // must be skipped on read, not treated as damage that loses the real rows around it
         ActivityRecordFile raw = new ActivityRecordFile(new File(dir, "log.bin"));

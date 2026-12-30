@@ -76,6 +76,8 @@ public final class FsProtocolTest {
         /** An app too old for the newer routes. */
         volatile boolean legacy;
         volatile int served;
+        /** How often /fs/info was asked for. */
+        final AtomicInteger infos = new AtomicInteger();
         /** Connections accepted and not yet finished: counted from the moment of accept() until the handler thread has ended. */
         final AtomicInteger active = new AtomicInteger();
 
@@ -113,6 +115,9 @@ public final class FsProtocolTest {
                 Http.Req r = Http.read(s);
                 OutputStream out = s.getOutputStream();
                 served++;
+                if (r.path.equals("/fs/info")) {
+                    infos.incrementAndGet();
+                }
                 if (!TOKEN.equals(r.token)) {
                     Http.err(out, 401, "not paired");
                 } else if (legacy && !Arrays.asList("/fs/ls", "/fs/get", "/fs/put", "/fs/mkdir", "/fs/rm").contains(r.path)) {
@@ -381,6 +386,65 @@ public final class FsProtocolTest {
             }
             check(bad.state.equals("err") && bad.err.contains("not found") && !new File(root, "Nowhere").exists(), "a job whose source is gone ends with the reason: " + bad.state + " " + bad.err);
             check(!jobs.cancel("nope") && jobs.get("nope") == null, "an unknown job");
+        }
+
+        // round 76 (F5): what stands at the target is not the job's to remove; a cancel after the last byte still removes the copy; and the
+        // end is only said when the clearing up is done
+        {
+            put(root, "Keep/mine.txt", "mine");
+            put(root, "KeepSrc/other.txt", "other");
+            FsJobs jobs = new FsJobs();
+            FsJobs.Job ex = jobs.start(srv.store, "/KeepSrc", "/Keep", null);
+            for (int i = 0; i < 200 && ex.state.equals("run"); i++) {
+                Thread.sleep(25);
+            }
+            check(ex.state.equals("err") && ex.err.contains("already exists") && slurp(new File(root, "Keep/mine.txt")).equals("mine"),
+                    "a target that exists survives: " + ex.state + " " + ex.err);
+            for (int round = 0; round < 40; round++) {
+                put(root, "Empties/e" + round + ".txt", "");
+            }
+            for (int round = 0; round < 20; round++) {
+                FsJobs.Job q = jobs.start(srv.store, "/Empties", "/EmptiesCopy", null);
+                jobs.cancel(q.id); // a folder of empty files: no byte ever asks
+                while (q.state.equals("run")) {
+                    Thread.sleep(1);
+                }
+                boolean there = new File(root, "EmptiesCopy").exists();
+                check(q.state.equals("cancelled") ? !there : there, "cancelled means nothing is left the moment it is said: " + q.state);
+                if (there) {
+                    srv.store.delete("/EmptiesCopy");
+                }
+            }
+        }
+
+        // round 76 (F32): files sent one after the other ask once what the phone is
+        {
+            RemoteStore once = remote(TOKEN);
+            int before = srv.infos.get();
+            once.mkdirs("/Sent");
+            for (int i = 0; i < 10; i++) {
+                once.write("/Sent/s" + i + ".txt", stream("s" + i), 2, 1_700_000_000L, null);
+            }
+            check(srv.infos.get() - before == 1, "ten files, one /fs/info: " + (srv.infos.get() - before));
+            check(new File(root, "Sent/s9.txt").length() == 2, "and they are there");
+            check(once.stat("/Sent").dir && once.stat("/Sent").count == -1, "a question about one folder does not count what is in it");
+        }
+
+        // round 76 (F25): a folder that is listed only in part has "at least" this size
+        {
+            TransferEngineTest.Flaky cut = new TransferEngineTest.Flaky(srv.store) {
+                @Override
+                public List<FsEntry> list(String dir, boolean counts) {
+                    List<FsEntry> l = new ArrayList<>();
+                    for (int i = 0; i < DiskStore.MAX_LIST; i++) {
+                        l.add(new FsEntry("f" + i, false, 2, 1));
+                    }
+                    return l;
+                }
+            };
+            long[] some = FsApi.du(cut, "/Huge", 3000);
+            check(some[0] == 2L * DiskStore.MAX_LIST && some[1] == DiskStore.MAX_LIST && some[3] == 1, "12,000 entries: marked as not all: " + Arrays.toString(some));
+            check(FsApi.du(srv.store, "/Src", 0)[3] == 0, "a small folder is whole");
         }
 
         // a ranged reply says what it is on the wire: 206 and the Content-Range

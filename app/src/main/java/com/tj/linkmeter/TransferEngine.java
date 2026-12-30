@@ -392,7 +392,10 @@ final class TransferEngine {
          * destination has just said is taken.
          */
         String uniqueIn(String dir, String name, boolean isDir) throws IOException {
-            if (!dir.equals(takenDir)) {
+            boolean ask = !name.chars().allMatch(c -> c < 128); // it may also take two ways of writing one accented letter for the same
+            if (dir.equals(takenDir)) {
+                ask = true; // the folder was listed a while ago
+            } else {
                 Set<String> there = new TreeSet<>(String.CASE_INSENSITIVE_ORDER); // shared storage takes "IMG_1.JPG" and "img_1.jpg" for one name
                 FsEntry d = dst.stat(dir);
                 if (d != null && d.dir) {
@@ -403,10 +406,10 @@ final class TransferEngine {
                 taken = there;
                 takenDir = dir;
             }
+            ask |= taken.size() >= DiskStore.MAX_LIST; // the listing is cut: a name it does not show may still be taken
             taken.add(name);
-            // the free name is asked for itself: the folder was listed a while ago, a listing can be cut (DiskStore.MAX_LIST), and the storage
-            // may take two ways of writing one accented letter for the same
-            String free = FsPath.freeName(name, isDir, n -> taken.contains(n) || dst.stat(FsPath.join(dir, n)) != null);
+            final boolean askIt = ask;
+            String free = FsPath.freeName(name, isDir, n -> taken.contains(n) || askIt && dst.stat(FsPath.join(dir, n)) != null);
             taken.add(free);
             return free;
         }

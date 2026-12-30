@@ -173,6 +173,57 @@ public final class FilesCoreTest {
         return new FsEntry(n, dir, size, time);
     }
 
+    /** The comparison as it was before round 76. */
+    static int oldNaturalCompare(String a, String b) {
+        int i = 0;
+        int j = 0;
+        while (i < a.length() && j < b.length()) {
+            char x = a.charAt(i);
+            char y = b.charAt(j);
+            if (Character.isDigit(x) && Character.isDigit(y)) {
+                int si = i;
+                int sj = j;
+                while (i < a.length() && Character.isDigit(a.charAt(i))) {
+                    i++;
+                }
+                while (j < b.length() && Character.isDigit(b.charAt(j))) {
+                    j++;
+                }
+                String na = stripZeros(a.substring(si, i));
+                String nb = stripZeros(b.substring(sj, j));
+                if (na.length() != nb.length()) {
+                    return na.length() < nb.length() ? -1 : 1;
+                }
+                int c = na.compareTo(nb);
+                if (c != 0) {
+                    return c;
+                }
+            } else {
+                int c = Character.compare(Character.toLowerCase(x), Character.toLowerCase(y));
+                if (c != 0) {
+                    return c;
+                }
+                i++;
+                j++;
+            }
+        }
+        if (i < a.length()) {
+            return 1;
+        }
+        if (j < b.length()) {
+            return -1;
+        }
+        return a.compareTo(b);
+    }
+
+    private static String stripZeros(String digits) {
+        int k = 0;
+        while (k < digits.length() - 1 && digits.charAt(k) == '0') {
+            k++;
+        }
+        return digits.substring(k);
+    }
+
     static void sorting() {
         check(FileSort.naturalCompare("img2", "img10") < 0, "img2 before img10");
         check(FileSort.naturalCompare("IMG2", "img10") < 0, "case does not matter");
@@ -182,6 +233,24 @@ public final class FilesCoreTest {
         check(FileSort.naturalCompare("a", "ab") < 0 && FileSort.naturalCompare("ab", "a") > 0, "prefix first");
         check(FileSort.naturalCompare("file 9.txt", "file 10.txt") < 0, "numbers inside names");
         check(FileSort.naturalCompare("99999999999999999999999", "100000000000000000000000") < 0, "huge numbers do not overflow");
+
+        // round 76 (F40): compared in place, the order is exactly the old one
+        java.util.Random r40 = new java.util.Random(40);
+        String abc = "0012 9aAbB._-";
+        for (int i = 0; i < 200_000; i++) {
+            StringBuilder x = new StringBuilder();
+            StringBuilder y = new StringBuilder();
+            for (int k = r40.nextInt(9); k > 0; k--) {
+                x.append(abc.charAt(r40.nextInt(abc.length())));
+            }
+            for (int k = r40.nextInt(9); k > 0; k--) {
+                y.append(abc.charAt(r40.nextInt(abc.length())));
+            }
+            if (Integer.signum(FileSort.naturalCompare(x.toString(), y.toString())) != Integer.signum(oldNaturalCompare(x.toString(), y.toString()))) {
+                check(false, "the old order: \"" + x + "\" and \"" + y + "\"");
+                break;
+            }
+        }
 
         List<FsEntry> l = new ArrayList<>(Arrays.asList(e("b.txt", false, 5, 30), e("Zed", true, 0, 10), e("a.txt", false, 50, 20), e("alpha", true, 0, 40)));
         FileSort.sort(l, FileSort.Order.NAME, true);

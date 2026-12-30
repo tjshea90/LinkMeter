@@ -165,12 +165,19 @@ public final class ActivityApiTest {
             a = ra.rows(3000, 0);
             check(!a.locked && a.rows.isEmpty(), "since=3000 (the newest already seen): no rows, not locked");
 
+            // ---- round 76 (F9): the title and the address of a page go along, and a row without them is as before
+            log.append(new ActivityEntry(3500, 443, "com.android.chrome", "page.example", "A page, \"quoted\"", "https://page.example/a?b=c"));
+            a = ra.rows(3000, 0);
+            check(a.rows.size() == 1 && a.rows.get(0).title.equals("A page, \"quoted\"") && a.rows.get(0).path.equals("https://page.example/a?b=c"),
+                    "title and address arrive");
+            check(ActivityJson.entry(new ActivityEntry(1, 443, "a", "h")).size() == 4, "a row without them carries nothing more");
+
             // ---- MAX_ROWS caps one answer, but nothing is lost: the next poll (since = the last whenMs returned) picks
             // up exactly where the first left off
             for (int i = 0; i < ActivityApi.MAX_ROWS + 50; i++) {
                 log.append(new ActivityEntry(10_000 + i, 443, "app", "many" + i + ".example"));
             }
-            a = ra.rows(3000, 0);
+            a = ra.rows(3500, 0);
             check(a.rows.size() == ActivityApi.MAX_ROWS, "capped at MAX_ROWS: got " + a.rows.size());
             check(a.rows.get(0).host.equals("many0.example"), "the cap keeps the OLDEST of what is new, not the newest");
             long lastSeen = a.rows.get(a.rows.size() - 1).whenMs;

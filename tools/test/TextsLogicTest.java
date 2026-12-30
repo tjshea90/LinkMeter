@@ -76,7 +76,7 @@ public final class TextsLogicTest {
     }
 
     /** Blobs in memory. */
-    static final class Mem implements BlobStore {
+    static class Mem implements BlobStore {
         final Map<String, byte[]> m = new TreeMap<>();
         boolean failWrites;
 
@@ -430,6 +430,106 @@ public final class TextsLogicTest {
         again.saveThreads(ts);
         again.saveConvo("z", cv);
         yes(again.loadThreads() == null, "a failed write is no crash and saves nothing");
+    }
+
+    // ------------------------------------------------------------------ round 76
+
+    static void round76() throws IOException {
+        // F17: the undo of a delete brings the pin, the archive mark and the draft back too
+        final int[] writes = {0};
+        Mem mem = new Mem() {
+            @Override
+            public void write(String name, byte[] data) throws IOException {
+                writes[0]++;
+                super.write(name, data);
+            }
+        };
+        TextsLocal l = new TextsLocal(mem);
+        l.setPinned("k", true, 7);
+        l.setDraft("k", "half a sentence");
+        l.archive("a", 90);
+        TextsLocal.Before bk = l.snapshot("k");
+        TextsLocal.Before ba = l.snapshot("a");
+        l.clear("k", 500);
+        l.clear("a", 500);
+        yes(!l.isPinned("k") && l.draft("k").isEmpty() && !l.isArchived("a", 90) && l.isCleared("k", 400), "deleted: all of it is gone");
+        l.restore("k", bk);
+        l.restore("a", ba);
+        yes(l.isPinned("k") && l.draft("k").equals("half a sentence") && !l.isCleared("k", 400), "undone: pinned, with its draft, and there");
+        yes(l.isArchived("a", 90) && !l.isArchived("a", 91) && !l.isCleared("a", 400), "undone: archived as before");
+        TextsLocal kept = new TextsLocal(mem);
+        yes(kept.isPinned("k") && kept.draft("k").equals("half a sentence") && kept.isArchived("a", 90), "and it is on the disk");
+        bk = l.snapshot("k");
+        l.clear("k", 600);
+        l.setDraft("k", "newer words");
+        l.restore("k", bk);
+        eq("newer words", l.draft("k"), "words typed since are not overwritten");
+        l.clear("c", 100);
+        TextsLocal.Before bc = l.snapshot("c");
+        l.clear("c", 300);
+        l.restore("c", bc);
+        yes(l.isCleared("c", 100) && !l.isCleared("c", 200), "deleted twice, one undo: back to the first time");
+
+        // F35: many conversations, one write
+        writes[0] = 0;
+        l.begin();
+        for (int i = 0; i < 20; i++) {
+            l.markSeen("n" + i, 100 + i, 3);
+        }
+        eq(0, writes[0], "nothing is written on the way");
+        l.end();
+        eq(1, writes[0], "20 conversations marked read, one write");
+        yes(new TextsLocal(mem).seenAt("n19") == 119, "and it holds the last of them");
+        l.begin();
+        l.begin();
+        l.setMuted("n1", true);
+        l.end();
+        eq(1, writes[0], "one inside the other: still not");
+        l.end();
+        eq(2, writes[0], "the outer end writes");
+        l.begin();
+        l.end();
+        eq(2, writes[0], "nothing changed, nothing written");
+        l.setMuted("n2", true);
+        eq(3, writes[0], "afterwards every change is written at once again");
+        l.setDraft("n3", "typing");
+        l.begin();
+        l.end();
+        eq(3, writes[0], "a draft still waits for flush");
+
+        // F18: what was asked for before the saved copy was erased is not written after it
+        Mem disk = new Mem();
+        TextsCache c = new TextsCache(disk, () -> 5L, 3, 5);
+        List<Sms.Thread> ts = new ArrayList<>();
+        ts.add(thread("5551", "Alex", "hello", 10, true, 4));
+        Sms.Convo cv = new Sms.Convo();
+        cv.msgs.add(msg("s1", true, "m", 100));
+        int asked = TextsCache.wipes();
+        c.clear();
+        c.saveThreads(ts, asked);
+        c.saveConvo("5551", cv, asked);
+        yes(disk.names().isEmpty(), "an answer from before the erasing saves nothing: " + disk.names());
+        asked = TextsCache.wipes();
+        TextsCache.wiped();
+        c.saveThreads(ts, asked);
+        yes(disk.names().isEmpty(), "nor after everything was erased by the vault");
+        c.saveThreads(ts, TextsCache.wipes());
+        c.saveConvo("5551", cv, TextsCache.wipes());
+        yes(c.loadThreads() != null && c.loadConvo("5551") != null, "the next answer is saved as usual");
+
+        // F37: the phone is asked to mark a conversation read, but not at every reload
+        ReadAsks r = new ReadAsks();
+        eq(0L, r.ask("k", 100, 0), "a new message: at once");
+        eq(0L, r.ask("k", 100, 300), "once more at once: the notification may come after the message");
+        eq(9_700L, r.ask("k", 100, 600), "then not for ten seconds");
+        eq(0L, r.ask("other", 100, 700), "another conversation is not held up");
+        eq(0L, r.ask("k", 101, 800), "a newer message asks at once");
+        r.ask("k", 101, 900);
+        yes(r.ask("k", 101, 5_000) > 0, "held again");
+        eq(0L, r.ask("k", 101, 10_900), "after ten seconds it asks");
+        yes(r.ask("k", 101, 11_000) > 0, "once");
+        r.failed("k");
+        eq(0L, r.ask("k", 101, 11_100), "a question that did not get through does not count");
     }
 
     // ------------------------------------------------------------------ the conversation list
@@ -1311,6 +1411,7 @@ public final class TextsLogicTest {
         smart();
         local();
         cache();
+        round76();
         listRules();
         rows();
         System.out.println(checks + " checks, " + fails + " failed");

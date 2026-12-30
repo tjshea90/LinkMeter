@@ -666,6 +666,9 @@ final class SignalTab extends Tab {
 
     /** One reading, then the next one a second later; ends when stopped, when the tab is left or when a newer start has taken over. */
     private void huntStep(final int me) {
+        if (!hunting || me != huntRun || !shown) {
+            return; // stopped during the pause between two readings: no question nobody waits for (round 76, F42)
+        }
         Call.run(act, "GET", "/sig", 3500, (ok, text, json) -> {
             if (!hunting || me != huntRun || !shown) {
                 return;

@@ -500,6 +500,7 @@ final class TextThread {
         final long gen = ++reloadGen;
         final long covers = due.begin();
         final int size = pageSize();
+        final int wipes = TextsCache.wipes();
         if (firstLoad && msgs.isEmpty() && temps.isEmpty()) {
             showStatus("Loading messages…", Ui.DIM); // a slow phone: say that something is happening
         }
@@ -512,7 +513,7 @@ final class TextThread {
                     boolean live = my == tab.session() && !paused;
                     if (live && gen > appliedGen) {
                         appliedGen = gen;
-                        apply(c, cache, gen);
+                        apply(c, cache, gen, wipes);
                     }
                     afterFetch(covers, live, my); // an older answer while a newer one is shown: the newer one covers more anyway
                 });
@@ -580,7 +581,7 @@ final class TextThread {
         }
     }
 
-    private void apply(Sms.Convo c, TextsCache cache, long gen) {
+    private void apply(Sms.Convo c, TextsCache cache, long gen, final int wipes) {
         showStatus(null);
         if (!c.head.name.isEmpty()) {
             setDisplayName(tab.shownName(key, c.head.name)); // this tablet's own name for the person, if it has one
@@ -609,7 +610,7 @@ final class TextThread {
             save.more = more;
             final TextsCache fc = cache;
             final Sms.Convo fs = save;
-            tab.out().execute(() -> fc.saveConvo(key, fs));
+            tab.out().execute(() -> fc.saveConvo(key, fs, wipes));
         }
         render(firstLoad || scrollNext);
         firstLoad = false;
@@ -622,8 +623,17 @@ final class TextThread {
         int count = Math.max(msgs.size(), tab.threadCount(key));
         tab.markSeen(key, ThreadListRules.seenUpTo(newest, tab.threadTime(key)), count);
         if (tab.threadUnread(key)) {
-            tab.tellPhoneRead(key);
+            tellRead();
         }
+    }
+
+    /** The phone is asked to mark this conversation read, up to the newest message shown here. */
+    void tellRead() {
+        long newest = 0;
+        for (Sms.Msg m : msgs) {
+            newest = Math.max(newest, m.time);
+        }
+        tab.tellPhoneRead(key, newest);
     }
 
     private void loadEarlier() {
@@ -1056,6 +1066,16 @@ final class TextThread {
 
     /** Sends this text with what is attached, as it is (a translation, if any, has been checked already). */
     private void sendNow(String text) {
+        // round 76 (F19): what the phone would refuse after everything was sent to it is refused here, with its words, and all of it stays
+        long total = 0;
+        for (Attach.Item it : pending) {
+            total += Math.max(0, it.size); // a size nobody knows counts as nothing: the phone looks again
+        }
+        String no = pending.size() > SmsApi.MAX_FILES ? SmsApi.TOO_MANY_FILES : total > SmsApi.MAX_TOTAL_FILES ? SmsApi.TOO_BIG_FILES : null;
+        if (no != null) {
+            Toast.makeText(act, no, Toast.LENGTH_LONG).show();
+            return;
+        }
         flow.sent();
         final List<Attach.Item> items = new ArrayList<>(pending);
         input.setText("");

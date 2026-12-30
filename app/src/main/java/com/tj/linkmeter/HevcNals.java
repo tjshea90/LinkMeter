@@ -24,6 +24,31 @@ final class HevcNals {
         return java.util.Arrays.copyOf(out, count);
     }
 
+    static final int KEY = 1;
+    static final int PARAMS = 2;
+
+    /**
+     * Both answers for one whole picture in one look: {@link #KEY} and {@link #PARAMS}. It ends at the first picture unit (type below 32): the
+     * parameter sets always stand before it, and all units of one picture are of the same kind (round 76, F36: every picture was searched
+     * twice from start to end).
+     */
+    static int flags(byte[] b, int n) {
+        int f = 0;
+        for (int i = 0; i + 3 < n; i++) {
+            if (b[i] == 0 && b[i + 1] == 0 && b[i + 2] == 1) {
+                int t = (b[i + 3] >> 1) & 0x3f;
+                if (t < 32) {
+                    return t >= 16 && t <= 21 ? f | KEY : f;
+                }
+                if (t <= 34) {
+                    f |= PARAMS;
+                }
+                i += 3;
+            }
+        }
+        return f;
+    }
+
     /** True when the picture is a random-access one (a decoder can start there). */
     static boolean isKey(byte[] b, int n) {
         for (int t : types(b, n)) {

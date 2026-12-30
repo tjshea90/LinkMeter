@@ -234,6 +234,9 @@ final class Eco {
             if (!SaverPlan.done(a)) {
                 if (a.changed.isEmpty()) {
                     clearStored(app); // nothing was changed: there is nothing to put back
+                } else {
+                    arm(app, elapsed() + SaverPlan.IDLE_MS); // round 76 (F28): what was changed goes back by itself, as after a full start
+                    watchScreen(app);
                 }
                 throw new Actions.NotDone(said);
             }

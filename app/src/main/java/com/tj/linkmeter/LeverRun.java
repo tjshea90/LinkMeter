@@ -449,8 +449,32 @@ final class LeverRun {
         finishing = false;
         link.awake(true); // the tablet must not fall asleep half-way
         ui.progress("Reading how the phone is set…");
+        askHow(0);
+    }
+
+    /** How often the phone is asked again how it is set, before the run gives up with nothing switched, and the wait before each. */
+    private static final int ASK_AGAIN = 3;
+
+    /**
+     * Whether 5G is off now, which is what the end puts back. Round 76 (F29): a question that got no answer counted as "5G is on", and the
+     * end then switched on what the user had switched off.
+     */
+    private void askHow(final int attempt) {
+        if (cancelled) {
+            end();
+            return;
+        }
         link.fiveGOff((ok, text, off) -> {
-            origFiveGOff = ok && Boolean.TRUE.equals(off);
+            if (!ok) {
+                if (attempt < ASK_AGAIN && !cancelled) {
+                    link.later(3000, () -> askHow(attempt + 1));
+                } else {
+                    cancelled = true;
+                    end();
+                }
+                return;
+            }
+            origFiveGOff = Boolean.TRUE.equals(off);
             curFiveGOff = origFiveGOff;
             plan();
             next();

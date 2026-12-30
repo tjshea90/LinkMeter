@@ -41,7 +41,7 @@ final class FastDirect {
     static volatile boolean up;
     /** What the last try said, for the status and the phone's screen. */
     static volatile String last = "";
-    private static int againTries;
+    private static volatile int againTries;
     /** The service has stopped (see {@link #pause}): nothing makes the group again until it starts (resume) or the mode is switched on. */
     private static volatile boolean paused;
     /**
@@ -168,6 +168,7 @@ final class FastDirect {
         }
         paused = false;
         final int g = GEN.incrementAndGet();
+        againTries = 0;
         new Thread(() -> {
             synchronized (OPS) {
                 if (g != GEN.get() || !Cfg.fastDirect(c)) {
@@ -181,9 +182,12 @@ final class FastDirect {
                         remove(5000L); // the service stopped (or the mode went off) while the group was being made
                     } else if (err == null) {
                         watch(c, g);
+                    } else {
+                        again(c, g);
                     }
                 } catch (RuntimeException e) {
                     last = String.valueOf(e.getMessage());
+                    again(c, g);
                 }
             }
         }, "fast-direct-resume").start();
@@ -361,6 +365,57 @@ final class FastDirect {
 
     // ------------------------------------------------------------------------------------------- keeping it up
 
+    private static final int AGAIN_TRIES = 5;
+
+    /**
+     * The group is gone, or did not come up when the service started: it is made again after 3, 6, 9, 12 and 15 seconds, until one try works
+     * (round 76, F27: one try was all there was). planned: the generation this belongs to; off, stop and a newer start end the tries.
+     */
+    private static void again(Context c, final int planned) {
+        final Context app = c.getApplicationContext();
+        long wait;
+        synchronized (FastDirect.class) {
+            if (againTries >= AGAIN_TRIES || planned != GEN.get()) {
+                return;
+            }
+            wait = 3000L * ++againTries;
+        }
+        // a thread of its own that sleeps: the handler's thread does not exist yet when the first start was refused
+        new Thread(() -> {
+            try {
+                Thread.sleep(wait);
+            } catch (InterruptedException e) {
+                return;
+            }
+            boolean failed = false;
+            synchronized (OPS) {
+                // not when the mode went off, the service stopped or the user started it again since this was planned
+                if (planned != GEN.get() || !Cfg.fastDirect(app) || paused) {
+                    return;
+                }
+                try {
+                    if (!up) { // Android's late answer to the last try can have brought it up meanwhile
+                        allow(app); // Shizuku may be ready by now
+                        String err = start(app, 20_000L);
+                        failed = err != null;
+                        last = err == null ? "" : "Wi-Fi Direct stopped and could not be started again: " + err;
+                    }
+                } catch (RuntimeException e) {
+                    failed = true;
+                    last = String.valueOf(e.getMessage());
+                }
+                if (!failed && (paused || planned != GEN.get())) {
+                    remove(5000L);
+                } else if (!failed) {
+                    watch(app, planned);
+                }
+            }
+            if (failed) {
+                again(app, planned);
+            }
+        }, "fast-direct-again").start();
+    }
+
     /**
      * While the mode is on: when Android ends the group (Wi-Fi switched off, Wi-Fi Direct reset), it is made again a few times. g: the
      * generation the caller made the group for; a newer one (end, pause) came meanwhile and its unwatch ran or runs: no receiver is left.
@@ -379,20 +434,9 @@ final class FastDirect {
                     againTries = 0;
                     return;
                 }
-                if (up && Cfg.fastDirect(c) && againTries < 5) {
+                if (up && Cfg.fastDirect(c)) {
                     up = false;
-                    againTries++;
-                    final Context app = c.getApplicationContext();
-                    final int planned = GEN.get();
-                    h.postDelayed(() -> new Thread(() -> {
-                        synchronized (OPS) {
-                            // not when the mode went off, the service stopped or the user started it again since this was planned
-                            if (planned == GEN.get() && Cfg.fastDirect(app) && !paused) {
-                                String err = start(app, 20_000L);
-                                last = err == null ? "" : "Wi-Fi Direct stopped and could not be started again: " + err;
-                            }
-                        }
-                    }, "fast-direct-again").start(), 3000L * againTries);
+                    again(c, GEN.get());
                 }
             }
         };

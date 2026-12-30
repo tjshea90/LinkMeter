@@ -27,6 +27,10 @@ check("uiMode" in handled, "Battery saver or the dark theme does not rebuild the
 turned = {"orientation", "screenSize", "screenLayout", "smallestScreenSize", "keyboard", "keyboardHidden", "navigation"}
 check(turned <= handled, "turning the tablet or connecting a keyboard does not rebuild it either: " + (", ".join(sorted(turned - handled)) or "nothing missing"))
 
+black = next(a for a in app.findall("activity") if a.get(A + "name") == ".BlackoutActivity")
+check("uiMode" in (black.get(A + "configChanges") or "").split("|"),
+      "nor the phone's black screen (round 76, F16: rebuilt, it closed itself, because LinkMeter's leave to show it lasts 20 seconds)")
+
 theme = (main.get(A + "theme") or app.get(A + "theme") or "")
 styles = {s.get("name"): s for f in glob.glob(MAIN + "res/values/*.xml") for s in ET.parse(f).getroot().findall("style")}
 for _ in range(5):  # the app's own theme only gives colours to the Android theme it is made from (round 73): that one counts

@@ -412,7 +412,8 @@ final class VideoStream {
                     waitingBytes = waiting(s, din); // pre-release R1: read here, on the thread that owns the stream, never from the screen's thread
                     // Where the stream went quiet is the phone's word; where the pictures really end is in the bytes.
                     if (hevc) {
-                        feeder.unit(data, len, HevcNals.isKey(data, len), HevcNals.hasParameterSets(data, len), SystemClock.elapsedRealtime());
+                        int kind = HevcNals.flags(data, len);
+                        feeder.unit(data, len, (kind & HevcNals.KEY) != 0, (kind & HevcNals.PARAMS) != 0, SystemClock.elapsedRealtime());
                     } else {
                         framer.push(data, 0, len);
                         framer.endOfPacket();

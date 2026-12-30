@@ -212,6 +212,11 @@ public class SenderService extends Service {
                 }
             }
         }
+        try {
+            ss.close(); // round 76 (F15): a stop while the port was being opened did not know this socket yet, and the port stayed taken
+        } catch (IOException ignored) {
+            // closed already
+        }
     }
 
     /** Callers refused because they came from outside every local network (PeerRules), since the app started; shown in the status. */

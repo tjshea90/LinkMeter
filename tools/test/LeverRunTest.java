@@ -643,6 +643,34 @@ public final class LeverRunTest {
         check(r.summary().contains("\"4G only (5G off)\" is the same as a setting above"), "and the summary says so: " + r.summary());
         check(s.fiveGOff, "5G is switched off again at the end");
 
+        // round 76 (F29): the phone does not answer at the start. 5G is off, and it stays off: asked again, else ended before anything is switched
+        s = new Sim();
+        s.fiveGOff = true;
+        s.nr = false;
+        s.rnd = new Random(5);
+        s.unreachable = new long[][] {{0, 5_000}};
+        rec = new Rec();
+        r = go(s, rec, two(), 3, -1);
+        ended(s, rec, r, true, " [no answer to the first question]");
+        check(rec.last.startsWith("Done.") && s.fiveGSwitches > 0, "a short silence at the start only delays the run: " + rec.last);
+        s = new Sim();
+        s.fiveGOff = true;
+        s.nr = false;
+        s.unreachable = new long[][] {{0, 60_000}};
+        rec = new Rec();
+        r = go(s, rec, two(), 3, -1);
+        ended(s, rec, r, true, " [no answer at all]");
+        check(rec.last.startsWith("Stopped.") && s.fiveGSwitches == 0 && s.uploadsStarted == 0 && s.now < 15_000, "it ends soon, with nothing switched: "
+                + rec.last + " " + s.now);
+        s = new Sim();
+        s.fiveGOff = true;
+        s.nr = false;
+        s.unreachable = new long[][] {{0, 60_000}};
+        rec = new Rec();
+        r = go(s, rec, two(), 3, 1000);
+        ended(s, rec, r, true, " [cancelled while the phone does not answer]");
+        check(s.fiveGSwitches == 0 && s.now < 5_000, "Cancel ends the asking: " + s.now);
+
         // only one setting asked for: nothing to compare with, nothing recommended, nothing changed
         s = new Sim();
         s.rnd = new Random(4);

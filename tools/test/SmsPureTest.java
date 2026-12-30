@@ -38,8 +38,26 @@ public final class SmsPureTest {
         wholeMessages();
         fitting();
         times();
+        results();
         System.out.println(checks + " checks, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
+    }
+
+    // ---------------------------------------------------------------- what became of a sent text (round 76, F20)
+
+    static void results() {
+        check(SmsResults.report(0x00) == SmsResults.DELIVERED && SmsResults.report(0x1f) == SmsResults.DELIVERED, "0x00 to 0x1f: delivered");
+        check(SmsResults.report(0x20) == SmsResults.TRYING && SmsResults.report(0x3f) == SmsResults.TRYING, "0x20 to 0x3f: still trying, not delivered");
+        check(SmsResults.report(0x40) == SmsResults.FAILED && SmsResults.report(0x7f) == SmsResults.FAILED, "0x40 and up: gave up");
+        for (int i = 0; i < SmsResults.MAX; i++) {
+            SmsResults.bump("m" + i, 0);
+        }
+        eq(SmsResults.bump("m0", 0), 2, "200 messages are counted at once");
+        eq(SmsResults.bump("m0", 1), 1, "sent and delivered are counted apart");
+        SmsResults.bump("one more", 0);
+        eq(SmsResults.bump("m1", 0), 2, "the 201st forgets the one that was sent first, not one still going out");
+        eq(SmsResults.bump("m" + (SmsResults.MAX - 1), 0), 2, "the newest stays");
+        eq(SmsResults.bump("m0", 0), 1, "and only that one was forgotten");
     }
 
     // ---------------------------------------------------------------- numbers

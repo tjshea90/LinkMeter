@@ -7,8 +7,6 @@ import android.content.Intent;
 import android.telephony.SmsMessage;
 import java.io.File;
 import java.io.IOException;
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * Phone only: the phone tells us how a text went (sent, not sent and why, delivered) and the tablet's record of the message is updated.
@@ -18,21 +16,6 @@ public final class SmsResultReceiver extends BroadcastReceiver {
     static final String SENT = "com.tj.linkmeter.SMS_SENT";
     static final String DELIVERED = "com.tj.linkmeter.SMS_DELIVERED";
     static final String MMS_SENT = "com.tj.linkmeter.MMS_SENT";
-
-    /** message id -> {parts sent, parts delivered} (lost if the app is restarted in between: then the first result counts) */
-    private static final Map<String, int[]> SEEN = new HashMap<>();
-
-    private static synchronized int bump(String id, int which) {
-        int[] c = SEEN.get(id);
-        if (c == null) {
-            c = new int[2];
-            SEEN.put(id, c);
-            if (SEEN.size() > 200) {
-                SEEN.remove(SEEN.keySet().iterator().next());
-            }
-        }
-        return ++c[which];
-    }
 
     @Override
     public void onReceive(Context c, Intent i) {
@@ -52,7 +35,7 @@ public final class SmsResultReceiver extends BroadcastReceiver {
         switch (action) {
             case SENT:
                 if (code == Activity.RESULT_OK) {
-                    if (bump(id, 0) >= count) {
+                    if (SmsResults.bump(id, 0) >= count) {
                         outbox.advance(id, Sms.STATE_SENT, "");
                     }
                 } else {
@@ -60,10 +43,14 @@ public final class SmsResultReceiver extends BroadcastReceiver {
                 }
                 break;
             case DELIVERED:
-                if (deliveredOk(i) && bump(id, 1) >= count) {
-                    outbox.advance(id, Sms.STATE_DELIVERED, "");
-                } else if (!deliveredOk(i)) {
+                int report = report(i);
+                if (report == SmsResults.TRYING) {
+                    break; // round 76 (F20): not there yet, and the final report still comes; it counted as delivered and hid a failure
+                }
+                if (report == SmsResults.FAILED) {
                     outbox.advance(id, Sms.STATE_FAILED, "it was not delivered");
+                } else if (SmsResults.bump(id, 1) >= count) {
+                    outbox.advance(id, Sms.STATE_DELIVERED, "");
                 }
                 break;
             case MMS_SENT:
@@ -79,17 +66,17 @@ public final class SmsResultReceiver extends BroadcastReceiver {
         }
     }
 
-    /** Was the delivery report a good one? (No report at all counts as good: some carriers send none.) */
-    private static boolean deliveredOk(Intent i) {
+    /** What the delivery report says ({@link SmsResults}). No report at all counts as delivered: some carriers send none. */
+    private static int report(Intent i) {
         byte[] pdu = i.getByteArrayExtra("pdu");
         if (pdu == null) {
-            return true;
+            return SmsResults.DELIVERED;
         }
         try {
             SmsMessage m = SmsMessage.createFromPdu(pdu, i.getStringExtra("format"));
-            return m == null || m.getStatus() < 0x40; // 0x00 delivered, 0x20 to 0x3f still trying, 0x40 and up gave up
+            return m == null ? SmsResults.DELIVERED : SmsResults.report(m.getStatus());
         } catch (RuntimeException e) {
-            return true;
+            return SmsResults.DELIVERED;
         }
     }
 

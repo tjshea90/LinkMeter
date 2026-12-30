@@ -46,10 +46,13 @@ final class ImageScale implements MmsFit.Shrinker {
             if (turned != raw) {
                 raw.recycle();
             }
-            Bitmap flat = Bitmap.createBitmap(turned.getWidth(), turned.getHeight(), Bitmap.Config.ARGB_8888);
-            flat.eraseColor(Color.WHITE);
-            new Canvas(flat).drawBitmap(turned, 0, 0, null);
-            turned.recycle();
+            Bitmap flat = turned;
+            if (turned.hasAlpha()) { // only then: a photo has none, and the white copy was a second full picture in memory (round 76, F41)
+                flat = Bitmap.createBitmap(turned.getWidth(), turned.getHeight(), Bitmap.Config.ARGB_8888);
+                flat.eraseColor(Color.WHITE);
+                new Canvas(flat).drawBitmap(turned, 0, 0, null);
+                turned.recycle();
+            }
             ByteArrayOutputStream bo = new ByteArrayOutputStream(64 * 1024);
             flat.compress(Bitmap.CompressFormat.JPEG, quality, bo);
             flat.recycle();

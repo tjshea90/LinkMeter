@@ -961,9 +961,11 @@ final class AppStream {
                     + (prefs.appAutoKeyboard() ? "&kb=1" : ""); // round 38: the phone tells the tablet when the app wants a keyboard (RemoteKeyboard)
         }
         gotFrame = false;
+        final boolean resync = again;
+        again = false;
         final int g = ++gen;
         expectKept = phoneHolds && !real && stoppedAt > 0 && !HoldRules.expired(stoppedAt, android.os.SystemClock.elapsedRealtime());
-        say(failures > 0 ? (retry.worked() ? "Reconnecting…" : "Trying again…") : expectKept ? "Going back to " + label + "…"
+        say(failures > 0 || resync ? (retry.worked() ? "Reconnecting…" : "Trying again…") : expectKept ? "Going back to " + label + "…"
                 : "Starting " + label + (real ? " on the phone's own screen…" : " on the phone…"));
         VideoWifi.use(act);
         final int[] refusal = new int[1]; // audit 2026-12-13 (3): this start's own refusal; one shared field let an old stream's late 4xx stop a newer start
@@ -1051,13 +1053,16 @@ final class AppStream {
                                     keepScreenOn(false); // round 64: nothing retries by itself, so the tablet may time out
                                     msg.setOnClickListener(v -> {
                                         msg.setOnClickListener(null);
+                                        somebodyIsHere();
                                         damagedCount = 0;
                                         startVideo();
                                     });
                                     return;
                                 }
+                                resyncGen = g; // round 76 (F12): the end of this video that follows is no drop: the start below is planned
                                 act.ui.postDelayed(() -> {
                                     if (g == gen && open && !paused) {
+                                        again = true;
                                         startVideo();
                                     }
                                 }, 100);
@@ -1083,6 +1088,11 @@ final class AppStream {
         act.ui.postDelayed(beat, BEAT_MS);
     }
 
+    /** The start whose picture arrived damaged and for which a new start is planned (round 76, F12); -1: none. */
+    private int resyncGen = -1;
+    /** The start that follows is that one: it says "Reconnecting…", as after a drop. */
+    private boolean again;
+
     private void ended(int g, String why, int code) {
         if (g != gen || !open || paused) {
             return;
@@ -1090,6 +1100,9 @@ final class AppStream {
         video = null;
         if (gotFrame) {
             stoppedAt = android.os.SystemClock.elapsedRealtime(); // round 74: the phone keeps the app from about now
+        }
+        if (g == resyncGen) {
+            return; // a damaged picture (onDamaged): the sound goes on, no wait grows, and the new start comes in a moment
         }
         // Round 43 (Mica D2, Gemini C1): an app that has shown pictures is reconnected with a growing wait (0.6 s up to 5 s), also when a
         // reconnect ended before its first picture, and it no longer stops at "Tap here" after three drops; one whose reconnects keep
@@ -1109,6 +1122,7 @@ final class AppStream {
             keepScreenOn(false);
             msg.setOnClickListener(v -> {
                 msg.setOnClickListener(null);
+                somebodyIsHere();
                 failures = 0;
                 retry.reset();
                 startVideo();

@@ -128,6 +128,9 @@ final class InCallView extends LinearLayout {
         }
     }
 
+    /** Which of the big buttons are there: those of a ringing call (true), "End call" (false), none yet (null). */
+    private Boolean ringShown;
+
     /** Looks at the phone's latest picture. */
     void update() {
         Calls.Call c = watch.lead();
@@ -153,12 +156,15 @@ final class InCallView extends LinearLayout {
                 Calls.ROUTE_SPEAKER.equals(n.route) ? Ui.ON_ACCENT : 0xFFFFFFFF,
                 Calls.ROUTE_SPEAKER.equals(n.route) ? Ui.ACCENT : Ui.CARD_HI);
         audioLabel.setText(HeadsetRules.routeButton(n.route, hs));
-        ring.removeAllViews();
-        if (ringing) {
-            ring.addView(endButton("Decline", Icons.Kind.HANGUP, CallsViews.END_RED, true), big());
-            ring.addView(endButton("Answer", Icons.Kind.HANDSET, CallsViews.CALL_GREEN, false), big());
-        } else {
-            ring.addView(endButton("End call", Icons.Kind.HANGUP, CallsViews.END_RED, true), big());
+        if (ringShown == null || ringShown != ringing) { // round 76 (F23): not rebuilt under a finger by every news of the call
+            ringShown = ringing;
+            ring.removeAllViews();
+            if (ringing) {
+                ring.addView(endButton("Decline", Icons.Kind.HANGUP, CallsViews.END_RED, true), big());
+                ring.addView(endButton("Answer", Icons.Kind.HANDSET, CallsViews.CALL_GREEN, false), big());
+            } else {
+                ring.addView(endButton("End call", Icons.Kind.HANGUP, CallsViews.END_RED, true), big());
+            }
         }
         ui.removeCallbacks(tick);
         ui.postDelayed(tick, 1000);

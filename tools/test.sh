@@ -273,7 +273,7 @@ javac -proc:none -cp "$out" -d "$out" $FM/Json.java $FM/Http.java $FM/Client.jav
 java -cp "$out" com.tj.linkmeter.JsonTest || fail=1
 java -cp "$out" com.tj.linkmeter.FsProtocolTest || fail=1
 echo "== Texts, pure parts (phone-number keys, merging the phone's messages with the tablet's log, the MMS encoder read back by an independent decoder)"
-javac -proc:none -encoding UTF-8 -cp "$out" -d "$out" $FM/PhoneNumbers.java $FM/Sms.java $FM/SmsPreview.java $FM/SmsMerge.java $FM/MmsPdu.java $FM/MmsFit.java $FM/TextTime.java tools/test/SmsPureTest.java || fail=1
+javac -proc:none -encoding UTF-8 -cp "$out" -d "$out" $FM/PhoneNumbers.java $FM/Sms.java $FM/SmsPreview.java $FM/SmsMerge.java $FM/MmsPdu.java $FM/MmsFit.java $FM/TextTime.java $FM/SmsResults.java tools/test/SmsPureTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.SmsPureTest || fail=1
 echo "== Texts protocol (the real server code and the real client over a real socket against a fake phone: privacy, permissions, lists, threads, sending, files, the outbox log)"
 javac -proc:none -encoding UTF-8 -cp "$out" -d "$out" $FM/ChangeGate.java $FM/SmsJson.java $FM/SmsOutbox.java $FM/SmsStaging.java $FM/SmsApi.java $FM/SmsHttp.java $FM/RemoteSms.java $FM/ChatLog.java $FM/ChatMerge.java \
@@ -319,7 +319,7 @@ echo "== Fast Wi-Fi's known servers (KnownServers: a server is known only after 
 javac -proc:none -encoding UTF-8 -d "$out" $FM/KnownServers.java tools/test/KnownServersTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.KnownServersTest || fail=1
 echo "== Texts, the tablet's side (text-message counter, tapback texts, quick replies, pins/archive/delete/drafts, the saved copy, the conversation list, the rows of a conversation)"
-javac -proc:none -encoding UTF-8 -cp "$out" -d "$out" $FM/BlobStore.java $FM/FileBlobStore.java $FM/TextsLocal.java $FM/TextsCache.java $FM/SmsLength.java $FM/SmsReactions.java \
+javac -proc:none -encoding UTF-8 -cp "$out" -d "$out" $FM/BlobStore.java $FM/FileBlobStore.java $FM/TextsLocal.java $FM/TextsCache.java $FM/ReadAsks.java $FM/SmsLength.java $FM/SmsReactions.java \
   $FM/SmartReply.java $FM/SmsPreview.java $FM/ThreadListRules.java $FM/ThreadRows.java $FM/ThreadMerge.java $FM/Sealer.java $FM/AesGcmSealer.java $FM/SealedBlobStore.java $FM/TextsLock.java $FM/OtpCodes.java $FM/ContactBook.java $FM/LinkLog.java $FM/TimedLink.java $FM/EmojiText.java \
   tools/test/TextsLogicTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.TextsLogicTest || fail=1
@@ -371,7 +371,7 @@ echo "== Activity Log sync routes (ActivityApi: a device with no key resident an
 javac -proc:none -encoding UTF-8 -cp "$out" -d "$out" $FM/ChangeGate.java $FM/Sealer.java $FM/AesGcmSealer.java $FM/ActivityCrypto.java $FM/ActivityEntry.java $FM/ActivityRecordFile.java \
   $FM/ActivityLog.java $FM/ActivityJson.java $FM/ActivityApi.java $FM/RemoteActivity.java tools/test/ActivityApiTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.ActivityApiTest || fail=1
-echo "== Activity Log read from where the last read ended (round 60 F7/F8/F9: every answer equals the old read-everything answer over random appends, out-of-order times, trims, wipes and two askers; a catch-up opens each row about once; a held ask with nothing new reads nothing twice; the viewer's own read sees a rewrite or a wipe)"
+echo "== Activity Log read from where the last read ended (round 60 F7/F8/F9: every answer holds the old read-everything answer, and more only as rows never given before, over random appends, out-of-order times, trims, wipes and two askers; a catch-up opens each row about once; a held ask with nothing new reads nothing twice; the viewer's own read sees a rewrite or a wipe)"
 javac -proc:none -encoding UTF-8 -cp "$out" -d "$out" $FM/ActivityLocalRead.java tools/test/ActivityCursorTest.java || fail=1
 java -cp "$out" com.tj.linkmeter.ActivityCursorTest || fail=1
 echo "== Pocket return for the Launcher app (PocketRules: the phone's six steps in a fixed order, a phone that cannot be reached ends the run at once, one failing step never stops the next, the tablet's Wi-Fi is released only for an accepted sleep order and before any waiting, 'done' only when the status showed hotspot off + airplane on + screen off, the wait is bounded; LauncherIdentity: only com.tj.launcher with its pinned certificate may ask; every combination against simulated phones)"

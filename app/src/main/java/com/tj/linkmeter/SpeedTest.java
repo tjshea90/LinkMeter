@@ -51,7 +51,8 @@ final class SpeedTest {
     private static final long WARMUP_MS = 1500;
 
     private static final Object LOCK = new Object();
-    private static final AtomicLong BYTES = new AtomicLong();
+    /** The transfer running now: pumps of an earlier one see that they are over. */
+    private static volatile int run;
     private static final ArrayList<Float> VALS = new ArrayList<>();
     private static final ArrayList<Integer> PHASES = new ArrayList<>();
 
@@ -332,7 +333,8 @@ final class SpeedTest {
 
     private static double transfer(final Network net, final boolean down) throws IOException {
         phase = down ? DOWN : UP;
-        BYTES.set(0);
+        final int mine = ++run;
+        final AtomicLong bytes = new AtomicLong(); // this transfer's own: a pump that outlives it does not count in the next one (round 76, F31)
         final int n = down ? 3 : 2;
         final long t0 = SystemClock.elapsedRealtime();
         final long end = t0 + PHASE_MS;
@@ -342,9 +344,9 @@ final class SpeedTest {
             ts[i] = new Thread(() -> {
                 try {
                     if (down) {
-                        pumpDown(net, end);
+                        pumpDown(net, end, mine, bytes);
                     } else {
-                        pumpUp(net, end);
+                        pumpUp(net, end, mine, bytes);
                     }
                 } catch (IOException | RuntimeException e) { // round 58 (P5): RuntimeException too, as a failed transfer
                     synchronized (fail) {
@@ -370,7 +372,7 @@ final class SpeedTest {
                 break;
             }
             long now = SystemClock.elapsedRealtime();
-            long b = BYTES.get();
+            long b = bytes.get();
             double inst = (b - lastB) * 8.0 / ((now - lastT) / 1000.0) / 1e6;
             ema = ema == 0 ? inst : ema * 0.6 + inst * 0.4;
             lastT = now;
@@ -384,6 +386,13 @@ final class SpeedTest {
                 warmT = now;
                 warmB = b;
             }
+            boolean alive = false;
+            for (Thread t : ts) {
+                alive |= t.isAlive();
+            }
+            if (!alive) {
+                break; // every connection has failed: nothing more can come
+            }
         }
         for (Thread t : ts) {
             try {
@@ -393,7 +402,7 @@ final class SpeedTest {
             }
         }
         long endT = SystemClock.elapsedRealtime();
-        long endB = BYTES.get();
+        long endB = bytes.get();
         usedBytes += endB;
         if (endB == 0 && fail[0] != null) {
             throw new IOException(fail[0]);
@@ -404,13 +413,13 @@ final class SpeedTest {
         return endB * 8.0 / (Math.max(1, endT - t0) / 1000.0) / 1e6;
     }
 
-    private static boolean over(long end) {
-        return cancel || SystemClock.elapsedRealtime() >= end;
+    private static boolean over(long end, int mine) {
+        return cancel || mine != run || SystemClock.elapsedRealtime() >= end;
     }
 
-    private static void pumpDown(Network net, long end) throws IOException {
+    private static void pumpDown(Network net, long end, int mine, AtomicLong bytes) throws IOException {
         byte[] buf = new byte[64 * 1024];
-        while (!over(end)) {
+        while (!over(end, mine)) {
             HttpURLConnection h = open(net, DOWN_URLS[server], false);
             try {
                 int code = h.getResponseCode();
@@ -420,8 +429,8 @@ final class SpeedTest {
                 InputStream in = h.getInputStream();
                 int r;
                 while ((r = in.read(buf)) >= 0) {
-                    BYTES.addAndGet(r);
-                    if (over(end)) {
+                    bytes.addAndGet(r);
+                    if (over(end, mine)) {
                         break;
                     }
                 }
@@ -431,11 +440,11 @@ final class SpeedTest {
         }
     }
 
-    private static void pumpUp(Network net, long end) throws IOException {
+    private static void pumpUp(Network net, long end, int mine, AtomicLong bytes) throws IOException {
         byte[] buf = new byte[64 * 1024];
         new Random().nextBytes(buf);
         final int total = 32 * 1024 * 1024;
-        while (!over(end)) {
+        while (!over(end, mine)) {
             HttpURLConnection h = open(net, BASE + "__up", true);
             try {
                 h.setDoOutput(true);
@@ -447,8 +456,8 @@ final class SpeedTest {
                     int c = Math.min(buf.length, total - sent);
                     os.write(buf, 0, c);
                     sent += c;
-                    BYTES.addAndGet(c);
-                    if (over(end)) {
+                    bytes.addAndGet(c);
+                    if (over(end, mine)) {
                         break;
                     }
                 }
@@ -457,7 +466,7 @@ final class SpeedTest {
                     h.getResponseCode();
                 }
             } catch (IOException e) {
-                if (over(end)) {
+                if (over(end, mine)) {
                     return; // the deadline cut the request short: that is expected
                 }
                 throw e;

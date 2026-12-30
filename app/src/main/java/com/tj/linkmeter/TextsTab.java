@@ -275,9 +275,27 @@ final class TextsTab extends Tab {
         }
     }
 
+    private final ReadAsks readAsks = new ReadAsks();
+    private final Runnable readAgain = new Runnable() {
+        @Override
+        public void run() {
+            TextThread t = open;
+            if (shown && t != null && threadUnread(openKey)) {
+                t.tellRead();
+            }
+        }
+    };
+
     /** Opened a conversation that the phone calls unread: ask it to say read (it may refuse; then it is not asked again). */
-    void tellPhoneRead(final String key) {
+    void tellPhoneRead(final String key, final long newest) {
         if (!v2 || readRefused) {
+            return;
+        }
+        long wait = readAsks.ask(key, newest, SystemClock.elapsedRealtime());
+        if (wait > 0) {
+            // round 76 (F37): asked a moment ago about these same messages. Once more later, if the phone still calls them unread by then
+            act.ui.removeCallbacks(readAgain);
+            act.ui.postDelayed(readAgain, wait);
             return;
         }
         out.execute(() -> {
@@ -290,7 +308,7 @@ final class TextsTab extends Tab {
                     readRefused = true;
                 }
             } catch (IOException ignored) {
-                // not now
+                readAsks.failed(key); // not now: the next look at the conversation asks again
             }
         });
     }
@@ -641,11 +659,12 @@ final class TextsTab extends Tab {
                 }
                 boolean changed = !now.equals(since);
                 if (changed) {
+                    final int wipes = TextsCache.wipes();
                     final List<Sms.Thread> l = r.threads(100, quietPhone);
                     since = now; // counted: only now is the next change waited for (a failed fetch is asked again)
                     post(() -> {
                         if (gen == watchGen) {
-                            badgeFromWatch(l);
+                            badgeFromWatch(l, wipes);
                         }
                     });
                 }
@@ -691,7 +710,7 @@ final class TextsTab extends Tab {
     }
 
     /** The watch fetched the list: the number on the button, and the saved copy (so that the tab opens with it). */
-    private void badgeFromWatch(final List<Sms.Thread> l) {
+    private void badgeFromWatch(final List<Sms.Thread> l, final int wipes) {
         if (prefs == null) {
             prefs = new TextsPrefs(act);
         }
@@ -699,7 +718,7 @@ final class TextsTab extends Tab {
         act.setBadge(TEXTS, ThreadListRules.badge(l, local));
         final TextsCache c = cache();
         if (c != null) {
-            out.execute(() -> c.saveThreads(l));
+            out.execute(() -> c.saveThreads(l, wipes));
         }
     }
 
@@ -808,6 +827,7 @@ final class TextsTab extends Tab {
         if (local != null) {
             local.forgetAll();
         }
+        TextsVault.wipeOpened(act);
         listPane = null;
     }
 
@@ -853,6 +873,7 @@ final class TextsTab extends Tab {
         final long my = session;
         final long gen = ++listGen;
         final long covers = listDue.begin();
+        final int wipes = TextsCache.wipes();
         net.execute(() -> {
             List<Sms.Thread> l = null;
             IOException err = null;
@@ -860,7 +881,7 @@ final class TextsTab extends Tab {
                 l = remote().threads(100);
                 TextsCache c = cache();
                 if (c != null) {
-                    c.saveThreads(l);
+                    c.saveThreads(l, wipes);
                 }
             } catch (IOException e) {
                 err = e;
@@ -1847,17 +1868,27 @@ final class TextsTab extends Tab {
             allPinned &= local.isPinned(t.key);
         }
         long now = System.currentTimeMillis();
-        for (Sms.Thread t : selectedThreads()) {
-            local.setPinned(t.key, !allPinned, now);
+        local.begin();
+        try {
+            for (Sms.Thread t : selectedThreads()) {
+                local.setPinned(t.key, !allPinned, now);
+            }
+        } finally {
+            local.end();
         }
         endSelecting();
     }
 
     private void readSelected() {
         List<String> keys = new ArrayList<>();
-        for (Sms.Thread t : selectedThreads()) {
-            local.markSeen(t.key, t.time, t.count);
-            keys.add(t.key);
+        local.begin();
+        try {
+            for (Sms.Thread t : selectedThreads()) {
+                local.markSeen(t.key, t.time, t.count);
+                keys.add(t.key);
+            }
+        } finally {
+            local.end();
         }
         askPhoneRead(keys);
         endSelecting();
@@ -1882,13 +1913,23 @@ final class TextsTab extends Tab {
 
     private void archiveSelected() {
         final List<Sms.Thread> list = selectedThreads();
-        for (Sms.Thread t : list) {
-            local.archive(t.key, t.time);
+        local.begin();
+        try {
+            for (Sms.Thread t : list) {
+                local.archive(t.key, t.time);
+            }
+        } finally {
+            local.end();
         }
         endSelecting();
         showUndo(list.size() == 1 ? "Conversation archived" : list.size() + " conversations archived", () -> {
-            for (Sms.Thread t : list) {
-                local.unarchive(t.key);
+            local.begin();
+            try {
+                for (Sms.Thread t : list) {
+                    local.unarchive(t.key);
+                }
+            } finally {
+                local.end();
             }
             renderList();
         });
@@ -1910,10 +1951,16 @@ final class TextsTab extends Tab {
     /** Hides the conversations here at once, then asks the phone to delete them and says what it did. */
     void deleteConversations(final List<Sms.Thread> list) {
         final List<String> keys = new ArrayList<>();
-        final List<Long> before = new ArrayList<>();
-        for (Sms.Thread t : list) {
-            keys.add(t.key);
-            before.add(local.clear(t.key, t.time));
+        final List<TextsLocal.Before> before = new ArrayList<>();
+        local.begin(); // round 76 (F35): the file is written once, not once for every conversation
+        try {
+            for (Sms.Thread t : list) {
+                keys.add(t.key);
+                before.add(local.snapshot(t.key));
+                local.clear(t.key, t.time);
+            }
+        } finally {
+            local.end();
         }
         if (open != null && keys.contains(openKey)) {
             closeDetail();
@@ -1947,9 +1994,14 @@ final class TextsTab extends Tab {
         });
     }
 
-    private void undoClear(List<Sms.Thread> list, List<Long> before) {
-        for (int i = 0; i < list.size(); i++) {
-            local.setCleared(list.get(i).key, before.get(i));
+    private void undoClear(List<Sms.Thread> list, List<TextsLocal.Before> before) {
+        local.begin();
+        try {
+            for (int i = 0; i < list.size(); i++) {
+                local.restore(list.get(i).key, before.get(i));
+            }
+        } finally {
+            local.end();
         }
         renderList();
     }
@@ -2067,11 +2119,16 @@ final class TextsTab extends Tab {
 
     private void readAll() {
         List<String> keys = new ArrayList<>();
-        for (ThreadListRules.Item i : items) {
-            if (i.unread) {
-                local.markSeen(i.t.key, i.t.time, i.t.count);
-                keys.add(i.t.key);
+        local.begin();
+        try {
+            for (ThreadListRules.Item i : items) {
+                if (i.unread) {
+                    local.markSeen(i.t.key, i.t.time, i.t.count);
+                    keys.add(i.t.key);
+                }
             }
+        } finally {
+            local.end();
         }
         askPhoneRead(keys);
         renderList();
@@ -2183,13 +2240,18 @@ final class TextsTab extends Tab {
             return;
         }
         long now = System.currentTimeMillis();
-        for (Sms.Thread t : l) {
-            if (t.key.indexOf(',') >= 0) {
-                continue; // a group has no contact name
+        local.begin();
+        try {
+            for (Sms.Thread t : l) {
+                if (t.key.indexOf(',') >= 0) {
+                    continue; // a group has no contact name
+                }
+                phoneNames.put(t.key, t.name);
+                local.settle(t.key, t.name);
+                t.name = local.display(t.key, t.name, now);
             }
-            phoneNames.put(t.key, t.name);
-            local.settle(t.key, t.name);
-            t.name = local.display(t.key, t.name, now);
+        } finally {
+            local.end();
         }
     }
 

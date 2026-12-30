@@ -341,9 +341,13 @@ final class Actions {
             case "menu_usual":
                 return Menus.usual(c);
             case "airplane_off":
+            {
+                // round 76 (F28): the safety timers go only once it is really off; before, a command that failed left nobody to try again
+                String said = report(Priv.run("cmd connectivity airplane-mode disable", 15), "Airplane mode is off.");
                 Saved.clearAirplaneUntil(c);
                 Saved.clearBlip(c);
-                return report(Priv.run("cmd connectivity airplane-mode disable", 15), "Airplane mode is off.");
+                return said;
+            }
             case "screen_off":
                 return said(screenOff(c)); // checked: the old way pressed a key and said "off" whatever happened
             case "setup":
@@ -812,7 +816,7 @@ final class Actions {
         if (Saved.blip(c) > 0 || Saved.airplaneUntil(c) > 0) {
             // a radio-off or an airplane mode that LinkMeter started is still in place: end it
             try {
-                Priv.run("cmd connectivity airplane-mode disable", 15);
+                report(Priv.run("cmd connectivity airplane-mode disable", 15), "");
                 Saved.clearBlip(c);
                 Saved.clearAirplaneUntil(c);
                 sb.append("Airplane mode and radio: switched back on.\n");
@@ -937,7 +941,9 @@ final class Actions {
             sb.append("LinkMeter's saver: ").append(e.getMessage()).append('\n');
         }
         try {
-            Priv.run("cmd connectivity airplane-mode disable; svc data enable", 20);
+            report(Priv.run("cmd connectivity airplane-mode disable; a=$?; svc data enable; exit $a", 20), "");
+            Saved.clearAirplaneUntil(c);
+            Saved.clearBlip(c);
             sb.append("Airplane mode is off and mobile data is on.\n");
         } catch (IOException e) {
             sb.append("Airplane mode and mobile data: ").append(e.getMessage()).append('\n');

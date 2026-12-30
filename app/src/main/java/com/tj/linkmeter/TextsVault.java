@@ -101,8 +101,9 @@ final class TextsVault {
      * everything saved". Never throws.
      */
     static synchronized void wipe(Context c) {
+        TextsCache.wiped(); // before the files go: a save still waiting is then dropped (round 76, F18)
         deleteAll(dir(c));
-        deleteAll(new File(c.getCacheDir(), "texts-open"));
+        wipeOpened(c);
         deleteAll(new File(c.getCacheDir(), "attach"));
         try {
             KeyStore ks = KeyStore.getInstance(PROVIDER);
@@ -114,6 +115,12 @@ final class TextsVault {
             // the files are gone; a key left behind opens nothing
         }
         EPOCH.incrementAndGet();
+    }
+
+    /** The pictures and files of the phone's texts that were opened on this tablet, and the small pictures of them still in memory (round 76, F18). */
+    static void wipeOpened(Context c) {
+        deleteAll(new File(c.getCacheDir(), "texts-open"));
+        Thumbs.dropPrefix("sms|");
     }
 
     private static void deleteAll(File dir) {

@@ -554,6 +554,7 @@ final class SmsStore {
                 return copies(cache, max);
             }
             long seenDirty = dirty.get(); // a change during the scan makes the result stale at once
+            boolean whole = true; // every conversation was seen (round 76, F21)
             boolean reloaded = canon.isEmpty();
             if (reloaded) {
                 loadCanonical();
@@ -563,6 +564,7 @@ final class SmsStore {
             try (Cursor c = query(THREADS, THREAD_COLS, null, null, "date DESC", max)) {
                 int n = 0;
                 while (c != null && c.moveToNext() && n++ < max) {
+                    whole = n < max;
                     long id = lng(c, "_id", 0);
                     List<String> addrs = new ArrayList<>();
                     for (String rid : str(c, "recipient_ids").trim().split("\\s+")) {
@@ -636,6 +638,7 @@ final class SmsStore {
             });
             cache = out;
             cacheMax = max;
+            cacheWhole = whole || max >= ALL;
             cacheDirty = seenDirty;
             cacheAt = now;
             return copies(out, max);
@@ -873,12 +876,52 @@ final class SmsStore {
         return out;
     }
 
+    /** More conversations than a phone has: the scan for one that is not among the newest 300. */
+    private static final int ALL = 5000;
+    /** The last scan saw every conversation there is. */
+    private boolean cacheWhole;
+    /** What even a scan of all did not find ("a chat only", a number never written to), and when: not looked for again for ten minutes. */
+    private final Map<String, Long> absent = new HashMap<>();
+
+    /**
+     * Round 76 (F21): something is not among the conversations scanned so far. True: all of them were read now, look once more. A
+     * conversation that comes to life later is among the newest, so what was not found is left alone for a while. Call with scanLock held.
+     */
+    private boolean lookedAtAll(String what) {
+        long now = SystemClock.elapsedRealtime();
+        Long at = absent.get(what);
+        if (at != null && now - at < 600_000L) {
+            return false;
+        }
+        if (cacheWhole && cache != null && cacheDirty == dirty.get()) {
+            return false;
+        }
+        rawThreads(ALL, false);
+        if (absent.size() > 500) {
+            absent.clear();
+        }
+        absent.put(what, now); // the caller takes it out again when it is there now
+        return true;
+    }
+
     Sms.Thread header(String key) {
         for (int max : new int[] {100, 300}) { // the newest conversations first: they are almost always the ones asked for
             for (Sms.Thread t : rawThreads(max, false)) {
                 if (t.key.equals(key)) {
                     t.name = namesOf(t.addresses);
                     return t;
+                }
+            }
+        }
+        synchronized (scanLock) {
+            boolean all = cacheWhole && cacheMax >= ALL && cache != null && cacheDirty == dirty.get(); // they are all here already
+            if (all || lookedAtAll("h" + key)) {
+                for (Sms.Thread t : rawThreads(ALL, false)) {
+                    if (t.key.equals(key)) {
+                        absent.remove("h" + key);
+                        t.name = namesOf(t.addresses);
+                        return t;
+                    }
                 }
             }
         }
@@ -942,6 +985,12 @@ final class SmsStore {
             if (ids == null) {
                 rawThreads(300, false);
                 ids = idsByKey.get(key);
+            }
+            if (ids == null && lookedAtAll("k" + key)) {
+                ids = idsByKey.get(key);
+                if (ids != null) {
+                    absent.remove("k" + key);
+                }
             }
             return ids == null ? new ArrayList<Long>() : new ArrayList<>(ids);
         }
@@ -1132,13 +1181,27 @@ final class SmsStore {
 
     private String keyOfThread(long threadId, String address) {
         synchronized (scanLock) {
-            for (Map.Entry<String, List<Long>> e : idsByKey.entrySet()) {
-                if (e.getValue().contains(threadId)) {
-                    return e.getKey();
+            String key = knownKeyOf(threadId);
+            if (key == null && lookedAtAll("t" + threadId)) {
+                key = knownKeyOf(threadId);
+                if (key != null) {
+                    absent.remove("t" + threadId);
                 }
+            }
+            if (key != null) {
+                return key;
             }
         }
         return PhoneNumbers.key(address);
+    }
+
+    private String knownKeyOf(long threadId) {
+        for (Map.Entry<String, List<Long>> e : idsByKey.entrySet()) {
+            if (e.getValue().contains(threadId)) {
+                return e.getKey();
+            }
+        }
+        return null;
     }
 
     /** Texts and picture messages whose text contains the query (letters of any case), newest first. */

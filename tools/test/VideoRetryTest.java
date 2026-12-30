@@ -85,6 +85,15 @@ public class VideoRetryTest {
         check(q.nextReturn() == 20000, "after 30 s of video the returns start again");
         n.reset();
         check(n.mayReturn(), "reset: starts over");
+        // round 76 (F12): a damaged picture starts the video again without counting its end (AppStream.ended returns before it asks for a
+        // wait): the next picture and the next real drop see nothing of it
+        VideoRetry d = new VideoRetry();
+        d.picture(0);
+        for (int i = 1; i <= 6; i++) {
+            d.picture(i * 1000); // the start after a damaged picture
+        }
+        check(d.tries() == 0 && d.worked(), "six damaged pictures are no drops");
+        check(d.ended(true, 7000, 0) == 600, "and the first real drop waits as the first one");
         System.out.println(checks + " checks, " + fails + " failed");
         if (fails > 0) {
             System.exit(1);

@@ -386,6 +386,7 @@ public final class TransferEngineTest {
         progressAndMisc();
         nothingLost();
         otherSpellings();
+        insideOneAnother();
         deadLinkWhileNaming();
         randomSpellings();
         randomStories();
@@ -960,6 +961,67 @@ public final class TransferEngineTest {
         NoCapitals g = new NoCapitals(new DiskStore(rg, "B"));
         run(new DiskStore(rf, "A"), g, list("/a.txt"), "/", false, TransferEngine.Policy.BOTH, null, null, null);
         check(new File(rg, "a (2).txt").exists() && g.stats == 3, "questions for one Keep both: " + g.stats);
+
+        // round 76 (F33): 30 clashes in one folder list it once, and the names are the same ones
+        File rh = tmp();
+        File ri = tmp();
+        List<String> many = new ArrayList<>();
+        for (int i = 0; i < 30; i++) {
+            put(rh, "f" + i + ".txt", "new" + i);
+            put(ri, "in/f" + i + ".txt", "old" + i);
+            many.add("/f" + i + ".txt");
+        }
+        put(ri, "in/f7 (1).txt", "older");
+        final int[] lists = {0};
+        Flaky counted = new Flaky(new DiskStore(ri, "B")) {
+            @Override
+            public List<FsEntry> list(String dir, boolean counts) throws IOException {
+                lists[0]++;
+                if (lists[0] == 1) {
+                    List<FsEntry> l = super.list(dir, counts);
+                    put(ri, "in/f9 (1).txt", "came later"); // made by somebody else after the folder was listed
+                    return l;
+                }
+                return super.list(dir, counts);
+            }
+        };
+        run(new DiskStore(rh, "A"), counted, many, "/in", false, TransferEngine.Policy.BOTH, null, null, null);
+        Model hm = Model.scan(ri);
+        boolean right = "older".equals(hm.files.get("/in/f7 (1).txt")) && "new7".equals(hm.files.get("/in/f7 (2).txt"))
+                && "came later".equals(hm.files.get("/in/f9 (1).txt")) && "new9".equals(hm.files.get("/in/f9 (2).txt"));
+        for (int i = 0; i < 30; i++) {
+            right &= ("old" + i).equals(hm.files.get("/in/f" + i + ".txt")) && (i == 7 || i == 9 || ("new" + i).equals(hm.files.get("/in/f" + i + " (1).txt")));
+        }
+        check(right, "30 times Keep both: every file under its own name: " + hm.files.keySet());
+        check(lists[0] == 1, "and the folder is listed once: " + lists[0]);
+    }
+
+    /** Round 76: a folder selected together with something in it (F6), and Stop while the plan is made (F24). */
+    static void insideOneAnother() throws Exception {
+        for (int order = 0; order < 2; order++) {
+            File r = tmp();
+            put(r, "Trip/a.jpg", "1");
+            put(r, "Trip/more/b.jpg", "2");
+            put(r, "Tripod.txt", "3");
+            List<String> sel = order == 0 ? list("/Trip", "/Trip/more/b.jpg", "/Tripod.txt") : list("/Trip/more/b.jpg", "/Tripod.txt", "/Trip");
+            check(TransferEngine.topMost(sel).equals(order == 0 ? list("/Trip", "/Tripod.txt") : list("/Tripod.txt", "/Trip")), "only the topmost, in their order");
+            TransferEngine.Result d = TransferEngine.deleteAll(new DiskStore(r, "A"), sel, null, null);
+            check(d.copied == 3 && d.failed == 0 && d.errors.isEmpty() && r.list().length == 0, "a folder and a file in it: 3 deleted, none failed: " + d.copied + " " + d.failed);
+        }
+        File r = tmp();
+        for (int i = 0; i < 20; i++) {
+            put(r, "Big/d" + i + "/x.txt", "x");
+        }
+        final int[] asked = {0};
+        boolean stopped = false;
+        try {
+            TransferEngine.plan(new DiskStore(r, "A"), list("/Big"), () -> ++asked[0] > 5);
+        } catch (Store.Cancelled c) {
+            stopped = true;
+        }
+        check(stopped && asked[0] == 6, "Stop during the plan ends it at once: asked " + asked[0]);
+        check(TransferEngine.plan(new DiskStore(r, "A"), list("/Big"), () -> false).items.size() == TransferEngine.plan(new DiskStore(r, "A"), list("/Big")).items.size(),
+                "without a stop the plan is the same");
     }
 
     /** Round 75 (R6): the link dies between the listing of a huge folder and the first question about a free name. */
