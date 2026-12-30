@@ -1,6 +1,6 @@
 # Review before the release after v0.2.369 (round 76, the audit fix list F1-F42)
 
-(The number is the pipeline's run number and is only known when it has run; this file guards the first release made from round 76.)
+This is the review of v0.2.373.
 
 One separate reader that did not write the code read the FULL diff since v0.2.369 (`git diff bc41614 -- app tools`) with the code around it and
 `docs/AUDIT_R76.md`, without the writer's reasoning, and ran the offline tests (130 runs, 0 failed). Result: **no High, no Medium, four Low**;
