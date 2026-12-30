@@ -2,7 +2,8 @@
 
 Started from fc25157 (v0.2.367 + docs). Every item was checked in the code before it was built. "Not tested on a device" holds for all of it.
 State: [x] built, [ ] open.
-Reviewed 2026-12-29 (`docs/PRERELEASE_REVIEW_v0.2.369.md`, a verdict on each item): built, but not complete: F2 (R6), F4 (R2), F5 (R3, R4), F11 (R7), F15 (R5); F10 opens a way into an old data loss (R1). Not repaired yet.
+Reviewed 2026-12-29 (`docs/PRERELEASE_REVIEW_v0.2.369.md`, a verdict on each item): built, but not complete: F2 (R6), F4 (R2), F5 (R3, R4), F11 (R7), F15 (R5); F10 opened a way into an old data loss (R1). ALL REPAIRED since, the same day
+(top of the review file: "What was done about each finding"), each with a test that failed before.
 
 A: [x] F1 a move removes only empty folders of the original · [x] F2 folders of 12,000 or more are refused, not cut · [x] F3 a file that
 changed while it was moved keeps its original · [x] F4 Calls > Message with no list built · [x] F5 New message keeps the typed text, the

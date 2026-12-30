@@ -28,6 +28,7 @@ It ran the app's real classes itself (60,000 file stories, 40,000 with a dying l
 - **N1 (Medium) REPAIRED.** "Forward" opened the New message screen with an EMPTY box: choose somebody, Send: "Write the message first." The empty box is old (v0.2.367 has it too: since the New message screen became one screen, nothing put the words in);
   the only way round was Back and open the conversation, where the words then stood, and that is what R3's repair took away. Now the words stand in the New message box: choose who, Send, done; an unsent draft of that person comes back into the
   box. Sideways, a conversation tapped in the list beside it still gets the words, as they stand in the box. Tests: `aForwardGoesOut`, `aForwardGoesToAConversationTappedInTheList`; the reader's own programs run on the final code as well.
+- The final code against v0.2.367 on simulated devices (about 60 jobs, all judged one by one): `docs/plan/progress/r75-review/README.md`, "Results of the final code". Nothing slower, nothing heavier, no crash; `Round75PreviewTest` 10 of 10.
 
 # Review of round 75 (v0.2.367 6fab995 .. 95e404d), separate fresh-context reviewer
 
