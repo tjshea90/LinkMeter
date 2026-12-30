@@ -321,13 +321,20 @@ jobs:
         timeout-minutes: 15
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          for v in 0.2.365 0.2.367; do gh release download "v$v" -R "$GITHUB_REPOSITORY" -p "LinkMeter-$v.apk" -O "$v.apk"; done
+          for v in 0.2.367 0.2.369; do gh release download "v$v" -R "$GITHUB_REPOSITORY" -p "LinkMeter-$v.apk" -O "$v.apk"; done
           bad=0
+          t="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)"
+          for v in 0.2.367 0.2.369; do
+            "$t/apksigner" verify --print-certs "$v.apk" | grep -E "SHA-256|Signer" > "$v.sig"; "$t/aapt2" dump badging "$v.apk" | grep -vE "^package:" > "$v.badge"; "$t/aapt2" dump permissions "$v.apk" | sort > "$v.perm"
+            "$t/aapt2" dump badging "$v.apk" | grep "^package:"; ls -l "$v.apk"; unzip -l "$v.apk" | awk 'NF==4 {print $4, $1}' | sort > "$v.files"; sha256sum "$v.apk"
+          done
+          for k in sig badge perm; do echo "--- $k: $(wc -l < 0.2.367.$k) lines"; diff 0.2.367.$k 0.2.369.$k && echo same || bad=1; done; cat 0.2.369.sig; diff 0.2.367.files 0.2.369.files || true
+          "$t/aapt2" dump xmltree --file AndroidManifest.xml 0.2.367.apk > m1; "$t/aapt2" dump xmltree --file AndroidManifest.xml 0.2.369.apk > m2; echo "--- manifest"; diff m1 m2 || true
           for d in emulator-5554 emulator-5556; do
             a="adb -s $d"; echo "=== $d Android $($a shell getprop ro.build.version.release)"
             $a uninstall com.tj.linkmeter >/dev/null 2>&1 || true
-            $a install -r 0.2.365.apk; $a shell am start -W -n com.tj.linkmeter/.MainActivity | grep -E "Status|TotalTime"; sleep 6
-            $a install -r 0.2.367.apk || bad=1; $a shell dumpsys package com.tj.linkmeter | grep -E "versionName|firstInstall|lastUpdate"
+            $a install -r 0.2.367.apk; $a shell am start -W -n com.tj.linkmeter/.MainActivity | grep -E "Status|TotalTime"; sleep 6
+            $a install -r 0.2.369.apk || bad=1; $a shell dumpsys package com.tj.linkmeter | grep -E "versionName|firstInstall|lastUpdate"
             $a logcat -b crash -c; for i in 1 2 3; do $a shell am force-stop com.tj.linkmeter; sleep 2; $a shell am start -W -n com.tj.linkmeter/.MainActivity | grep -E "Status|TotalTime"; sleep 4; done
             $a shell pidof com.tj.linkmeter || bad=1; c="$($a logcat -b crash -d | grep -c linkmeter || true)"; echo "crashes: $c"; [ "$c" = 0 ] || bad=1
           done
