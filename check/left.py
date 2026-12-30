@@ -24,7 +24,7 @@ for which, apk in (("old", sys.argv[1]), ("new", sys.argv[2])):
     p.sh("am force-stop com.tj.linkmeter")
     T = p.setup(apk, ["%s/lab-%s.apk" % (sys.argv[3], n) for n in ("one", "two")] if which == "old" else [])
     left(which + ", at the start")
-    for panel, line in ((0, 0), (0, 1), (1, 0), (1, 1)):
+    for panel, line in ((1, 1),):
         for i in range(2):
             v = Video(T, "lab.one", "&w=592&h=1024&dpi=170&br=3000000&fps=60&smart=1&fs=100&panel=%d&mo=2&kb=1&keep=600" % panel)
             c = Ctl(T) if line else None
@@ -36,11 +36,10 @@ for which, apk in (("old", sys.argv[1]), ("new", sys.argv[2])):
                 c.stop()
             T.ask("POST", "/screen/appclose?app=lab.one&end=1"); time.sleep(4)
         l = left("%s, panel %d, touch line %d, twice opened and closed" % (which, panel, line))
-    time.sleep(90)
-    l = left(which + ", 90 s later")
-    for pid in l[:2]:
-        print(p.sh("su 0 debuggerd -b %s 2>&1 | grep -E 'sysTid|#0[0-9]|^\"' | head -60; ls -l /proc/%s/fd 2>&1 | head -12" % (pid, pid)))
-        p.sh("su 0 kill -3 %s" % pid); time.sleep(2)
-        print(p.sh("logcat -d | grep -A40 -E '\"main\" prio' | tail -60"))
-    p.sh("am force-stop com.tj.linkmeter"); time.sleep(5); left(which + ", LinkMeter ended")
+    time.sleep(5)
+    l = left(which + ", 5 s later")
+    p.sh("am force-stop com.tj.linkmeter"); time.sleep(20)
+    for pid in left(which + ", LinkMeter ended 20 s ago"):
+        print(re.sub(r" \(BuildId: \w+\)", "", p.sh("su 0 debuggerd -b %s 2>&1" % pid))[:60000])
+        print("SIGTERM, as Shizuku's destroy() sends it:", p.sh("su 2000 kill -15 %s; sleep 2; ps -p %s -o PID,ARGS" % (pid, pid)))
 print("crashes:", p.crashes())
