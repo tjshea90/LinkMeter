@@ -629,3 +629,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-30T10:21:34Z WORK IN PROGRESS (not finished, not built): round 76: tests for F21, screens compared with v0.2.369; next: the release
 - 2026-12-30T10:21:40Z round 76: the audit fix list F1-F42 (texts, calls, files, screen, Fast Wi-Fi, speed test, activity log repairs), reviewed and tested
 - 2026-12-30T10:26:41Z docs: HANDOFF says that round 76 is released as v0.2.373 and closed
+- 2026-12-30T23:04:33Z docs: the tablet's measured specs (TABLET_SPEC.md), named first in CLAUDE.md, AGENTS.md and HANDOFF.md; old specs replaced

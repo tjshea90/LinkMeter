@@ -1,5 +1,7 @@
 # LinkMeter: handoff (read this first)
 
+**Before any audit, code change or build: read [`TABLET_SPEC.md`](TABLET_SPEC.md), the measured hardware and Android limits of the tablet.** It covers the tablet side of LinkMeter. The phone side runs on another device with a newer Android: do not apply these limits to it.
+
 A new session should be able to resume from this file alone. A session can be cut off at any time, so after every
 meaningful step run `tools/checkpoint.sh "what changed"` (commit + push, retries the push, warns when this file is stale)
 and keep the **RESUME HERE** block below true. Write the explanation here BEFORE the big commit, not after: the last
@@ -97,8 +99,7 @@ The user's phone is the hotspot; the tablet joins it and controls the phone.
 - **Phone**: Samsung Galaxy A15 5G, Android 17 (the user, 2026-12-22), not rooted, Total Wireless (Verizon). Runs a
   small always-on foreground service (starts at boot) that answers the tablet over the hotspot.
   Privileged things go through **Shizuku** (the user already runs it for his BandLock app).
-- **Tablet**: MediaTek MT8168 Go, Android 10 (API 29), ARMv7, 128 MB heap, 600x973 @170 dpi,
-  font scale 1.2, no Play services. Tabs: Home, Speed, Bands, Control, Files, Settings.
+- **Tablet**: specs in `TABLET_SPEC.md` (Android 10 Go, 32-bit, 2 GB). Tabs: Home, Speed, Bands, Control, Files, Settings.
   Only the tab on screen does work, and only while the app is in front.
 
 Repo: github.com/tjshea90/LinkMeter. Every push is built and tested; good builds become numbered releases (`v0.2.N`, file
