@@ -27,8 +27,8 @@ import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowAlertDialog;
 
 /**
- * Round 75: what its pre-release review found (docs/PRERELEASE_REVIEW_v0.2.369.md, R2 to R5 and R7), on the real screens. Every test here failed on the code
- * that was reviewed, except {@link #aNewMessageWaitsWhileThePhoneIsAsked}, which guards what was right already.
+ * Round 75: what its pre-release review and the look at the repairs found (docs/PRERELEASE_REVIEW_v0.2.369.md, R2 to R5, R7 and N1), on the real screens. Every
+ * test here failed on the code that was reviewed, except {@link #aNewMessageWaitsWhileThePhoneIsAsked}, which guards what was right already.
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 29, qualifiers = "w565dp-h916dp-port-170dpi")
@@ -214,28 +214,9 @@ public class Round75PreviewTest {
         check(box(a).getText().length() == 0, "Mom's box is still empty: " + box(a).getText());
     }
 
+    /** N1: Forward, choose who, Send. The New message screen used to come up with an empty box and said "Write the message first." */
     @Test
-    public void aForwardStillArrives() throws Exception {
-        TextsPreviewTest.phone();
-        MainActivity a = tablet();
-        a.openTab(Tab.TEXTS);
-        settle();
-        TextsTab t = a.tabOf(TextsTab.class);
-        open(t, "5552223333", "Sam Patel", "+15552223333");
-        t.forward("words to pass on");
-        settle();
-        PreviewTest.lastTablet.pause(); // the tablet put down for a moment in between is not giving up
-        PreviewTest.lastTablet.resume();
-        settle();
-        ((EditText) get(t, "toInput")).setText("+15551234567");
-        call(t, "commitTyped", new Class<?>[] {boolean.class}, false);
-        call(t, "startNew", NONE);
-        settle();
-        check("words to pass on".contentEquals(box(a).getText()), "the forwarded words are in the box of the person chosen: " + box(a).getText());
-    }
-
-    @Test
-    public void twoTextsInOneGoKeepTheDraft() throws Exception {
+    public void aForwardGoesOut() throws Exception {
         PretendSms ph = TextsPreviewTest.phone();
         MainActivity a = tablet();
         a.openTab(Tab.TEXTS);
@@ -245,16 +226,75 @@ public class Round75PreviewTest {
         box(a).setText("my unsent draft");
         close(t);
         open(t, "5552223333", "Sam Patel", "+15552223333");
-        t.forward("the forwarded words");
+        t.forward("words to pass on");
         settle();
+        check("words to pass on".contentEquals(box(a).getText()), "the words are in the box of the New message screen: " + box(a).getText());
+        PreviewTest.lastTablet.pause(); // the tablet put down for a moment in between is not giving up
+        PreviewTest.lastTablet.resume();
+        settle();
+        PreviewTest.save(decor(a), "round75-forward");
         ((EditText) get(t, "toInput")).setText("+15551234567");
-        ((EditText) get(t, "newInput")).setText("typed on the New message screen");
-        call(t, "sendNew", NONE);
+        TextsPreviewTest.click(a, "Send");
         settle();
         later(500);
-        check(ph.outbox.size() == 1 && TextsPreviewTest.lastSent(ph).equals("typed on the New message screen"), "what was typed is what was sent");
+        check(ph.outbox.size() == 1 && TextsPreviewTest.lastSent(ph).equals("words to pass on"), "one text went out, with those words: " + TextsPreviewTest.lastSent(ph));
+        check("my unsent draft".contentEquals(box(a).getText()), "and the draft that waited there is back in the box: " + box(a).getText());
+        close(t);
+        check(t.local().draft(ALEX).equals("my unsent draft"), "and still kept after closing: " + t.local().draft(ALEX));
+        t.forward("words to pass on");
+        settle();
+        box(a).setText("other words instead");
+        ((EditText) get(t, "toInput")).setText("+15552223333");
+        TextsPreviewTest.click(a, "Send");
+        settle();
+        later(500);
+        check(ph.outbox.size() == 2 && TextsPreviewTest.lastSent(ph).equals("other words instead") && box(a).getText().length() == 0,
+                "what stands in the box is what goes, once: " + TextsPreviewTest.lastSent(ph) + " / " + box(a).getText());
+    }
+
+    /** Sideways the list stays beside the New message screen: a conversation tapped there gets the words, its own draft waits behind them. */
+    @Test
+    @Config(sdk = 29, qualifiers = "w916dp-h565dp-land-170dpi")
+    public void aForwardGoesToAConversationTappedInTheList() throws Exception {
+        PretendSms ph = TextsPreviewTest.phone();
+        MainActivity a = tablet();
+        a.openTab(Tab.TEXTS);
+        settle();
+        TextsTab t = a.tabOf(TextsTab.class);
+        check(t.isWide(), "the list and a conversation stand side by side");
+        open(t, ALEX, "Alex Rivera", "+15551234567");
+        box(a).setText("my unsent draft");
+        open(t, "5552223333", "Sam Patel", "+15552223333");
+        t.forward("words to pass on");
+        settle();
+        box(a).setText("words to pass on, and more");
+        open(t, ALEX, "Alex Rivera", "+15551234567");
+        check("words to pass on, and more".contentEquals(box(a).getText()), "the words as they stood in the box: " + box(a).getText());
+        TextsPreviewTest.click(a, "Send");
+        settle();
+        later(500);
+        check(TextsPreviewTest.lastSent(ph).equals("words to pass on, and more") && "my unsent draft".contentEquals(box(a).getText()), "sent, and the draft is back: " + box(a).getText());
+        open(t, "5552223333", "Sam Patel", "+15552223333");
+        check(box(a).getText().length() == 0, "the next conversation gets nothing: " + box(a).getText());
+    }
+
+    @Test
+    public void twoTextsInOneGoKeepTheDraft() throws Exception {
+        TextsPreviewTest.phone();
+        MainActivity a = tablet();
+        a.openTab(Tab.TEXTS);
+        settle();
+        TextsTab t = a.tabOf(TextsTab.class);
+        open(t, ALEX, "Alex Rivera", "+15551234567");
+        box(a).setText("my unsent draft");
+        t.current().putNew("first text");
+        t.current().putNew("second text");
+        check("second text".contentEquals(box(a).getText()), "the newest text is in the box");
+        t.current().submit();
+        settle();
+        later(500);
         String left = box(a).getText().toString();
-        check(left.contains("the forwarded words") && left.contains("my unsent draft"), "the forwarded words and the draft are both in the box: " + left);
+        check(left.contains("first text") && left.contains("my unsent draft"), "the first text and the draft are both back in the box: " + left);
         close(t);
         check(t.local().draft(ALEX).contains("my unsent draft"), "and the draft is still kept after closing: " + t.local().draft(ALEX));
     }

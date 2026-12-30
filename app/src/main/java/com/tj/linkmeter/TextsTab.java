@@ -153,7 +153,8 @@ final class TextsTab extends Tab {
     private volatile TextThread open;
     private String openKey = "";
     private boolean composing;
-    private String forwardText;
+    /** The New message screen holds a text that is to be passed on: a conversation opened from there, in place of its Send, gets it too. */
+    private boolean forwarding;
 
     // the new-message screen
     private final List<Sms.Person> picked = new ArrayList<>();
@@ -329,7 +330,7 @@ final class TextsTab extends Tab {
     private void resetScreen() {
         session++;
         endPoll(); // review R8: a poll resting after a failure ends now, not after its wait
-        forwardText = null;
+        forwarding = false;
         open = null;
         openKey = "";
         composing = false;
@@ -1595,10 +1596,12 @@ final class TextsTab extends Tab {
         return wide;
     }
 
-    /** Starts a new message with this text in the box (a forwarded message). */
+    /** Starts a new message with this text in the box (a forwarded message): it only needs somebody to go to. */
     void forward(String text) {
         showNew();
-        forwardText = text;
+        newInput.setText(text);
+        newInput.setSelection(newInput.length());
+        forwarding = true;
     }
 
     private void onRowClick(int i) {
@@ -2684,9 +2687,12 @@ final class TextsTab extends Tab {
         openKey = key;
         detail.removeAllViews();
         detail.addView(open.build(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        if (forwardText != null) {
-            open.putNew(forwardText);
-            forwardText = null;
+        if (forwarding) { // tapped in the list beside the New message screen
+            forwarding = false;
+            String text = newInput.getText().toString();
+            if (!text.trim().isEmpty()) {
+                open.putNew(text);
+            }
         }
         detailShown = true;
         arrange();
@@ -2712,7 +2718,7 @@ final class TextsTab extends Tab {
     /** Nothing is open any more: no conversation, no New message, no Contacts; and a text that was to be forwarded is not. */
     private void emptyDetail() {
         contactsView = null;
-        forwardText = null;
+        forwarding = false;
         open = null;
         openKey = "";
         composing = false;
@@ -2734,7 +2740,7 @@ final class TextsTab extends Tab {
         if (open != null) {
             open.pause();
         }
-        forwardText = null;
+        forwarding = false;
         open = null;
         openKey = "";
         picked.clear();
@@ -3097,6 +3103,9 @@ final class TextsTab extends Tab {
             addresses.add(PhoneNumbers.forSending(n));
         }
         hideKeyboard();
+        if (text != null) {
+            forwarding = false; // it is this text
+        }
         boolean found = false;
         for (Sms.Thread t : threads) {
             if (t.key.equals(key)) { // they already have a conversation: open it

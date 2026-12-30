@@ -13,7 +13,21 @@ Each one was read in the code first, then shown by a test that fails on 29dc087'
 - **R6 REPAIRED** (`TransferEngine.uniqueIn`). Real: before, 10,002 questions after the link died; now 1 per file, and the job ends with the reason. Test: `deadLinkWhileNaming`.
 - **O2 REPAIRED with R6**: the search for a free name is one function now for both (`FsPath.freeName`: no answer ends it), used by the engine and by sending a file to the other device (`Attach.run`),
   where the same fault could make "Sending..." hang when the hotspot dropped at the wrong moment.
-- R2, R3, R4, R5, R7: open.
+- **R2 REPAIRED** (`TextsTab.showMessage`, `emptyDetail`). Real, all three ways. A conversation that a message takes the place of is closed: what was typed is kept as its draft (not when texts were switched off, then
+  nothing of them stays), and "Try again" / "Check again" bring the list. Built narrower than the suggestion: a New message or Contacts screen is not a conversation, it still comes back with what was typed. Tests:
+  `Round75PreviewTest.theListComesBackAfterThePhoneWasAway`, `theListComesAfterTextsWereSwitchedOn`, `theListComesAfterTextsWereOffAndOnAgain`, `aNewMessageWaitsWhileThePhoneIsAsked`.
+- **R3 REPAIRED** together with **N1** (below) (`TextsTab.forward`, `openThread`, `startNewWith`, `emptyDetail`, `resetScreen`, `showNew`). Real: before, Alex's box held Sam's words. A forward that is given up (Back, another tab, a new
+  message instead) is forgotten. Test: `aForwardThatWasGivenUpIsForgotten`.
+- **R4 REPAIRED** (`TextThread.putNew`). Real. Test: `twoTextsInOneGoKeepTheDraft`. (Since N1 no screen puts two texts in one after the other any more; the function is right by itself.)
+- **R5 REPAIRED** (`AppStream.startSound`). Real: before, the sound was asked for 4 more times under "Tap here to try again". Test: `noSoundIsAskedForAfterThePictureGaveUp`.
+- **R7 REPAIRED** (`ActivityLogCard.passwordQuestion`: both questions are a `TypeDialog`). Real. Test: `thePasswordQuestionsTakeTheirKeyboardAlong` (also: Back, Save, a wrong and the right password).
+- O3: left as it is, with the reviewer's own reason: no harm, the text is refused with a sentence that says why, and v0.2.367 does the same.
+
+## The look at the repairs (a second fresh reader, only the diff 29dc087..f-repairs; report: `docs/plan/progress/r75-review/REPAIRS_REVIEW.md`)
+It ran the app's real classes itself (60,000 file stories, 40,000 with a dying link, 530 random stories on the real texts screen): all nine faults are gone, and it found ONE new fault:
+- **N1 (Medium) REPAIRED.** "Forward" opened the New message screen with an EMPTY box: choose somebody, Send: "Write the message first." The empty box is old (v0.2.367 has it too: since the New message screen became one screen, nothing put the words in);
+  the only way round was Back and open the conversation, where the words then stood, and that is what R3's repair took away. Now the words stand in the New message box: choose who, Send, done; an unsent draft of that person comes back into the
+  box. Sideways, a conversation tapped in the list beside it still gets the words, as they stand in the box. Tests: `aForwardGoesOut`, `aForwardGoesToAConversationTappedInTheList`; the reader's own programs run on the final code as well.
 
 # Review of round 75 (v0.2.367 6fab995 .. 95e404d), separate fresh-context reviewer
 
