@@ -36,6 +36,8 @@ import org.robolectric.annotation.Config;
 public class SmsStoreListTest {
     /** The pretend database, shared by the three providers below (one per address, as on the phone). */
     static SQLiteDatabase db;
+    /** How often the list of conversations was read (the big question, not the small look for a change). */
+    static int scans;
 
     /** Answers like the phone's messaging providers: the table is chosen by address and path, the query goes to SQLite as it is. */
     public static final class FakeMessagingProvider extends ContentProvider {
@@ -70,6 +72,9 @@ public class SmsStoreListTest {
             String t = table(uri);
             if (t == null) {
                 return new MatrixCursor(new String[] {"_id"}); // e.g. the addresses of one picture message: none
+            }
+            if (t.equals("threads") && java.util.Arrays.asList(projection).contains("recipient_ids")) {
+                scans++;
             }
             return db.query(t, projection, selection, args, null, null, sortOrder);
         }
@@ -345,6 +350,47 @@ public class SmsStoreListTest {
         assertEquals(2, all.size());
         assertEquals("plain snippet", all.get(70L).snippet);
         assertEquals("", all.get(71L).snippet);
+    }
+
+    // ---------------------------------------------------------------- round 76 (F21): a conversation behind the newest 300
+
+    private static void manyConversations(int n) {
+        for (int i = 1; i <= n; i++) {
+            thread(i, T0 - i * 60_000L, 1, "words " + i, false, false);
+            text(i, T0 - i * 60_000L, "words " + i, false);
+        }
+    }
+
+    @Test
+    public void anOldConversationOpensWithItsMessages() {
+        manyConversations(450);
+        SmsStore s = new SmsStore(RuntimeEnvironment.getApplication());
+        String far = PhoneNumbers.threadKey(java.util.Collections.singletonList("+15550000440"));
+        scans = 0;
+        Sms.Thread t = s.header(far);
+        assertNotNull(t);
+        assertEquals("words 440", t.snippet);
+        assertEquals("the newest 100, the newest 300, all", 3, scans);
+        List<Sms.Msg> m = s.messages(far, 20);
+        assertEquals(1, m.size());
+        assertEquals("words 440", m.get(0).body);
+        assertNotNull(s.header(far));
+        assertNotNull(s.header(PhoneNumbers.threadKey(java.util.Collections.singletonList("+15550000003"))));
+        assertEquals("nothing changed: nothing is read again", 3, scans);
+    }
+
+    @Test
+    public void whatIsNotThereIsNotLookedForAgainAndAgain() {
+        manyConversations(320);
+        SmsStore s = new SmsStore(RuntimeEnvironment.getApplication());
+        String nobody = PhoneNumbers.threadKey(java.util.Collections.singletonList("+15559999999"));
+        assertEquals(0, s.messages(nobody, 20).size());
+        int after = scans;
+        for (int i = 0; i < 5; i++) {
+            assertEquals(0, s.messages(nobody, 20).size());
+            assertEquals(null, s.header(nobody));
+        }
+        assertEquals(after, scans);
     }
 
     // ---------------------------------------------------------------- what the tablet gets

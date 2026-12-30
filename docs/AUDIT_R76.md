@@ -12,7 +12,7 @@ All 42 items are built (comments in the code say "round 76 (Fn)"). Every claim w
 - F33: the first name in a folder costs no question more than before; later ones ask `stat` for the chosen name.
 - F37: the same newest message may be asked about twice at once (the notification can come after the message), then every 10 s, with one more try after the wait if the conversation is still open and unread. A plain 10 s pause would have left such a message unread on the phone.
 - F31: a transfer whose connections all failed ends at once; what was measured until then counts as before.
-Not covered by an offline test (Android code): F1, F3, F4, F7, F8, F10, F11, F13-F15, F19, F21-F23, F26-F28, F30, F31, F38, F41, F42.
+F21 is tested in `tools/uipreview` (`SmsStoreListTest`). Not covered by an offline test (Android code): F1, F3, F4, F7, F8, F10, F11, F13-F15, F19, F22, F23, F26-F28, F30, F31, F38, F41, F42.
 
 ## 4. The fix list
 

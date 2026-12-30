@@ -11,6 +11,7 @@ F1-F20 and F22-F42 in order, F21 incomplete in one case (L1). Each finding was r
 - **L2 REPAIRED** (`SmsStore.header`). Real: with a conversation open that is not among the newest 300, every change of the phone's messages cost
   three scans (100, 300, all). Such a conversation is remembered while it stays that far down, and one scan of all answers all three looks. What is
   left (one longer scan per change, only while such an old conversation is open, only on a phone with more than 300) is the price of it opening at all.
+  Tests: `SmsStoreListTest.anOldConversationOpensWithItsMessages`, `whatIsNotThereIsNotLookedForAgainAndAgain`.
 - **L3 LEFT, with the reason** (`LeverLink.fiveGOff`, F29). An answer that says neither "5G is off" nor "5G is allowed" ends the comparison after four
   tries, where the audit's text says "treat it as today". Today means "take 5G as on and switch it on at the end", which is the fault F29 is about; and
   a phone whose network types cannot be read cannot be switched by `Actions.setNr` either, so there was nothing to compare.
