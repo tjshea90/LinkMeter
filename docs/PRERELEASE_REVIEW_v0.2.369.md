@@ -1,5 +1,5 @@
-> **STATE OF THIS REVIEW (kept current by the third session, from 2026-12-29 23:25Z).** 369 is the number the next build-apk run would give the release; rename this file if the
-> release gets another. "What was done about each finding" comes first; everything below the line "# Review of round 75" is the reviewer's report, word for word. Its paths under
+> **STATE OF THIS REVIEW: CLOSED, every finding is dealt with, the round is released as v0.2.369 (2026-12-30).**
+> "What was done about each finding" comes first; everything below the line "# Review of round 75" is the reviewer's report, word for word. Its paths under
 > /home/claude/ were on a sandbox disk that is gone; what was kept of them is in `docs/plan/progress/r75-review/`.
 
 # What was done about each finding
