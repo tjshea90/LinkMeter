@@ -627,3 +627,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-30T09:47:02Z WORK IN PROGRESS (not finished, not built): round 76: all 42 items of the audit built with tests; release build, offline tests and Fast Wi-Fi e2e pass; next: the separate review
 - 2026-12-30T09:57:36Z WORK IN PROGRESS (not finished, not built): round 76: review done (no High or Medium), two Low repaired in SmsStore; next: screens compared, then the release
 - 2026-12-30T10:21:34Z WORK IN PROGRESS (not finished, not built): round 76: tests for F21, screens compared with v0.2.369; next: the release
+- 2026-12-30T10:21:40Z round 76: the audit fix list F1-F42 (texts, calls, files, screen, Fast Wi-Fi, speed test, activity log repairs), reviewed and tested
