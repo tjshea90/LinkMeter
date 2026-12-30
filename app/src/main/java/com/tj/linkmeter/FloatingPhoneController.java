@@ -184,8 +184,12 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
         this.stopHost = stopHost;
     }
 
+    /** {@link #stop} was called: nothing is shown or listened to any more. UI thread only (but read by the helpers' "go on?"). */
+    private volatile boolean stopped;
+
     /** Starts listening to the phone's calls. Pair with {@link #stop}. */
     void start() {
+        stopped = false;
         active = this;
         wm = ctx.getSystemService(WindowManager.class);
         trash = new FloatTrash(ctx, wm, windowType);
@@ -235,6 +239,7 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
     }
 
     void stop() {
+        stopped = true;
         if (active == this) {
             active = null;
         }
@@ -278,6 +283,9 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
 
     /** Looks at everything the floating phone draws: the phone card and the small texting card. */
     private void update() {
+        if (stopped) {
+            return; // round 76 (F11): a late answer must not start the listening or a card again
+        }
         syncHold();
         updatePhone();
         syncText();
@@ -558,6 +566,9 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
     // ------------------------------------------------------------------ the Host: what the user presses
 
     private void say(String text, boolean bad, long forMs) {
+        if (stopped) {
+            return;
+        }
         message = text == null ? "" : text;
         messageBad = bad;
         ui.removeCallbacks(clearSay);
@@ -634,7 +645,7 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
         }
         // connecting it to the phone first lets go of this tablet (one connection at a time)
         phoneBusy = true;
-        HeadsetHandOver.toPhone(ctx, watch, "", () -> true, text -> say(text, false, 0), (ok, text, bad) -> {
+        HeadsetHandOver.toPhone(ctx, watch, "", () -> !stopped, text -> say(text, false, 0), (ok, text, bad) -> {
             phoneBusy = false;
             say(text, bad, text.isEmpty() ? 0 : SAY_MS * 2);
         });
@@ -654,7 +665,7 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
         if (!f.bluetoothOn) {
             tabletBusy = true;
             say("Switching the tablet's Bluetooth on…", false, 0);
-            tablet.switchOn(ctx, () -> true, way -> {
+            tablet.switchOn(ctx, () -> !stopped, way -> {
                 tabletBusy = false;
                 say(way == TabletHeadsetRules.Way.DONE ? "Bluetooth is on. Press again to connect the headset."
                         : way == TabletHeadsetRules.Way.ASKED ? "Android's Bluetooth list is open: switch Bluetooth on there."
@@ -673,14 +684,14 @@ final class FloatingPhoneController implements MiniPhoneView.Host {
         tabletBusy = true;
         if (d.connected) {
             say(HandOverRules.working(HandOverRules.Step.DISCONNECT_TABLET, d.name), false, 0);
-            tablet.disconnect(ctx, d.addr, () -> true, way -> {
+            tablet.disconnect(ctx, d.addr, () -> !stopped, way -> {
                 tabletBusy = false;
                 say(TabletHeadsetRules.afterDisconnect(way, d.name), way == TabletHeadsetRules.Way.FAILED, SAY_MS * 2);
             });
             return;
         }
         // connecting it to this tablet first lets the phone go (one connection at a time)
-        HeadsetHandOver.toTablet(ctx, watch, () -> true, text -> say(text, false, 0), (ok, text, bad) -> {
+        HeadsetHandOver.toTablet(ctx, watch, () -> !stopped, text -> say(text, false, 0), (ok, text, bad) -> {
             tabletBusy = false;
             say(text, bad, text.isEmpty() ? 0 : SAY_MS * 2);
         });

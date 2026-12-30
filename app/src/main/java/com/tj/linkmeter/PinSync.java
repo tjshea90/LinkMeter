@@ -23,6 +23,11 @@ final class PinSync {
 
     /** Sends pin (empty = forget it) to the phone now, on a background thread. */
     static void push(final Context c, final String pin, final Done done) {
+        push(c, pin, false, done);
+    }
+
+    /** again: the PIN of before is only sent once more ({@link #ensure}), so the phone keeps its count of wrong tries if it has this very PIN (round 76, F2). */
+    private static void push(final Context c, final String pin, final boolean again, final Done done) {
         final Context app = c.getApplicationContext();
         new Thread(() -> {
             boolean ok = false;
@@ -34,7 +39,7 @@ final class PinSync {
                     throw new IOException("the tablet is not on the phone's hotspot");
                 }
                 try (ByteArrayInputStream in = new ByteArrayInputStream(bytes)) {
-                    Client.Resp r = Client.put(host, "/screen/pinsave", Cfg.token(app), in, bytes.length, null);
+                    Client.Resp r = Client.put(host, again ? "/screen/pinsave?sync=1" : "/screen/pinsave", Cfg.token(app), in, bytes.length, null);
                     ok = r.code == 200;
                     msg = ok ? (pin.isEmpty() ? "The phone forgot the PIN." : "The phone has the PIN.") : r.body;
                 }
@@ -62,7 +67,7 @@ final class PinSync {
             }
             return;
         }
-        push(c, pin, (ok, text) -> {
+        push(c, pin, true, (ok, text) -> {
             if (then != null) {
                 then.run();
             }

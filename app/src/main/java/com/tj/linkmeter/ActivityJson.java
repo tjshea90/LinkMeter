@@ -20,10 +20,18 @@ final class ActivityJson {
     }
 
     static Map<String, Object> entry(ActivityEntry e) {
-        return Json.obj("t", e.whenMs, "port", e.port, "app", e.app, "host", e.host);
+        Map<String, Object> m = Json.obj("t", e.whenMs, "port", e.port, "app", e.app, "host", e.host);
+        if (!e.title.isEmpty()) { // round 76 (F9): a browser row's title and full address, as docs/ACTIVITY_LOG.md promises; most rows have none
+            m.put("title", e.title);
+        }
+        if (!e.path.isEmpty()) {
+            m.put("path", e.path);
+        }
+        return m;
     }
 
     static ActivityEntry entryFrom(Map<String, Object> m) {
-        return new ActivityEntry(Json.num(m, "t", 0), (int) Json.num(m, "port", 0), Json.str(m, "app", ""), Json.str(m, "host", ""));
+        return new ActivityEntry(Json.num(m, "t", 0), (int) Json.num(m, "port", 0), Json.str(m, "app", ""), Json.str(m, "host", ""),
+                Json.str(m, "title", ""), Json.str(m, "path", ""));
     }
 }

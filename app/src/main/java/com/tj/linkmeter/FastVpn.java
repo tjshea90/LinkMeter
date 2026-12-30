@@ -190,7 +190,10 @@ public class FastVpn extends VpnService {
             return; // it was only just started: it will say what it is doing
         }
         String pause = pauseNow(c);
-        if (pause != null && state == State.OFF) {
+        if (pause != null && state != State.OFF) {
+            return; // round 76 (F10): it waits for Android's OK, and nothing can be set up now: asking would take the VPN slot for nothing
+        }
+        if (pause != null) {
             // locked or in the custom launcher: start the service (it pauses itself and watches for the way back). No consent() here: asking Android for the OK takes the
             // VPN slot away from any other VPN app, and nothing is going to be set up now.
             record(c, "Fast Wi-Fi was on but its service was gone (the app had been stopped): started again, paused (" + pause + ").");
@@ -223,23 +226,34 @@ public class FastVpn extends VpnService {
         h = new Handler(worker.getLooper());
     }
 
+    /** The newest start command: only the service that has not been started again since may end itself (round 76, F10). */
+    private volatile int lastStart;
+
+    /** The user switched it off: the VPN and everything that watches goes, and the service with them unless a newer start came (service thread). */
+    private void offNow(int startId) {
+        wanted = false;
+        paused = false;
+        h.removeCallbacks(retry);
+        down(State.OFF, "");
+        unwatch();
+        unwatchGate();
+        if (stopSelfResult(startId)) {
+            stopForeground(true);
+        }
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        lastStart = startId;
         String a = intent == null ? START : intent.getAction(); // null: Android started it again after it had stopped it
         if (STOP.equals(a)) {
-            Cfg.setFastWanted(this, false);
             String by = intent.getStringExtra(BY); // only the notification's "Turn off" says who: Home and the tile wrote it already
-            if (by != null) {
+            if (by != null) { // round 76 (F10): and only then is the choice cleared here: theirs may have been switched on again since
+                Cfg.setFastWanted(this, false);
                 record(this, "Switched off by you (" + by + ").");
             }
             h.post(() -> {
-                wanted = false;
-                paused = false;
-                down(State.OFF, "");
-                unwatch();
-                unwatchGate();
-                stopForeground(true);
-                stopSelf();
+                offNow(startId);
             });
             return START_NOT_STICKY;
         }
@@ -270,13 +284,7 @@ public class FastVpn extends VpnService {
         // user's OK again, or another VPN app keeps taking over, the card says so (FastRules.afterRevoke).
         h.post(() -> {
             if (!Cfg.fastWanted(this)) {
-                wanted = false; // the user switched it off in the meantime
-                paused = false;
-                down(State.OFF, "");
-                unwatch();
-                unwatchGate();
-                stopForeground(true);
-                stopSelf();
+                offNow(lastStart); // the user switched it off in the meantime
                 return;
             }
             String pause = pauseNow(this);
@@ -337,6 +345,11 @@ public class FastVpn extends VpnService {
         if (!wanted) {
             return;
         }
+        final int id = lastStart;
+        if (!Cfg.fastWanted(this)) {
+            offNow(id); // round 76 (F10): switched off before this first attempt said anything ({@link #stop} sends nothing in state OFF)
+            return;
+        }
         String pause = pauseNow(this);
         if (pause != null) {
             pauseFor(pause); // also takes a VPN that is up down: the gate is read before anything else
@@ -369,6 +382,10 @@ public class FastVpn extends VpnService {
         String trouble = probe(n, r);
         if (!wanted) {
             return; // the service was destroyed during the probe (up to 6 s): no VPN for a service that is gone
+        }
+        if (!Cfg.fastWanted(this)) {
+            offNow(id); // switched off during the probe
+            return;
         }
         String late = pauseNow(this);
         if (late != null) {

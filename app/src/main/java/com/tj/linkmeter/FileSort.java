@@ -30,14 +30,22 @@ final class FileSort {
                 while (j < b.length() && Character.isDigit(b.charAt(j))) {
                     j++;
                 }
-                String na = stripZeros(a.substring(si, i));
-                String nb = stripZeros(b.substring(sj, j));
-                if (na.length() != nb.length()) {
-                    return na.length() < nb.length() ? -1 : 1;
+                // compared in place (round 76, F40: four new strings per pair before): without the zeros in front (the last digit always
+                // counts), the longer number is the larger one, else the first digit that differs decides
+                while (si < i - 1 && a.charAt(si) == '0') {
+                    si++;
                 }
-                int c = na.compareTo(nb);
-                if (c != 0) {
-                    return c;
+                while (sj < j - 1 && b.charAt(sj) == '0') {
+                    sj++;
+                }
+                if (i - si != j - sj) {
+                    return i - si < j - sj ? -1 : 1;
+                }
+                for (; si < i; si++, sj++) {
+                    int c = a.charAt(si) - b.charAt(sj);
+                    if (c != 0) {
+                        return c;
+                    }
                 }
             } else {
                 int c = Character.compare(Character.toLowerCase(x), Character.toLowerCase(y));
@@ -55,14 +63,6 @@ final class FileSort {
             return -1;
         }
         return a.compareTo(b);
-    }
-
-    private static String stripZeros(String digits) {
-        int k = 0;
-        while (k < digits.length() - 1 && digits.charAt(k) == '0') {
-            k++;
-        }
-        return digits.substring(k);
     }
 
     /**

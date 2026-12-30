@@ -482,7 +482,7 @@ final class ActivityLogCard {
             new Thread(() -> {
                 SecretKey key = tryPassword(typed);
                 act.ui.post(() -> {
-                    if (cancelled[0]) {
+                    if (cancelled[0] || act.isFinishing() || act.isDestroyed()) { // (round 76, F3: no dialog on a screen that is gone)
                         return;
                     }
                     if (key != null) {
@@ -566,7 +566,7 @@ final class ActivityLogCard {
                 }
                 String wrapped = made;
                 act.ui.post(() -> {
-                    if (cancelled[0]) {
+                    if (cancelled[0] || act.isFinishing() || act.isDestroyed()) { // (round 76, F3: no dialog on a screen that is gone)
                         return;
                     }
                     boolean finalOk = wrapped != null;

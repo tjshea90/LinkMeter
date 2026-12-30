@@ -4,6 +4,7 @@ import android.os.SystemClock;
 import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Runs one copy, move or delete at a time on its own thread and reports to the screen (always on the UI thread). The work itself is
@@ -87,16 +88,26 @@ final class Transfers {
                 result = TransferEngine.deleteAll(job.dst, job.paths, listener, stop);
             } else {
                 act.ui.post(() -> ui.onProgress("Getting ready…", 0));
-                TransferEngine.Plan plan = TransferEngine.plan(job.src, job.paths);
+                TransferEngine.Plan plan = TransferEngine.plan(job.src, job.move ? TransferEngine.topMost(job.paths) : job.paths, stop);
                 result = TransferEngine.run(plan, job.src, job.dst, job.dstDir, job.move, job.policy, (dest, existing, incoming) -> {
                     final CountDownLatch latch = new CountDownLatch(1);
                     final TransferEngine.Decision[] out = {TransferEngine.Decision.stop()};
-                    act.ui.post(() -> ui.ask(dest, existing, incoming, d -> {
-                        out[0] = d;
-                        latch.countDown();
-                    }));
+                    act.ui.post(() -> {
+                        if (act.isFinishing() || act.isDestroyed()) {
+                            latch.countDown(); // round 76 (F3): the screen is gone (Back from Home): a question on it would end the app. The answer is Stop
+                            return;
+                        }
+                        ui.ask(dest, existing, incoming, d -> {
+                            out[0] = d;
+                            latch.countDown();
+                        });
+                    });
                     try {
-                        latch.await();
+                        while (!latch.await(1, TimeUnit.SECONDS)) {
+                            if (act.isDestroyed()) { // the question went with its screen: nobody can answer it any more
+                                return TransferEngine.Decision.stop();
+                            }
+                        }
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                         return TransferEngine.Decision.stop();
@@ -104,6 +115,9 @@ final class Transfers {
                     return out[0];
                 }, listener, stop);
             }
+        } catch (Store.Cancelled e) { // Stop while the folders were still being listed: nothing was changed
+            result = new TransferEngine.Result();
+            result.cancelled = true;
         } catch (IOException e) {
             result = new TransferEngine.Result();
             result.failed = 1;

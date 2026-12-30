@@ -392,7 +392,7 @@ final class AttachPreview {
     private static void openElsewhere(final Activity act, final Attach.Item it) {
         new Thread(() -> {
             try {
-                File f = it.path.isEmpty() ? Attach.copyToCache(act, it) : file(it);
+                File f = it.path.isEmpty() ? Attach.copyToCache(act, it, null) : file(it);
                 final android.net.Uri uri = ShareProvider.uriFor(act, f);
                 act.runOnUiThread(() -> {
                     Intent i = new Intent(Intent.ACTION_VIEW);

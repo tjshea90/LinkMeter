@@ -186,8 +186,8 @@ final class Attach {
                         size = fe.size;
                         mtime = fe.time;
                         in = local.read(it.path, 0);
-                    } else if (size < 0) {
-                        tmp = copyToCache(act, it);
+                    } else if (size <= 0) { // 0 too (round 76, F4): some apps say 0 for "I don't know", and an empty file arrived
+                        tmp = copyToCache(act, it, () -> job.cancel);
                         size = tmp.length();
                         in = new FileInputStream(tmp);
                     } else {
@@ -220,6 +220,8 @@ final class Attach {
                     break;
                 } catch (IOException e) {
                     r.errors.add(name + ": " + e.getMessage());
+                } catch (RuntimeException e) { // the leave to read a picked file has ended, or the app it comes from failed (round 76, F4: this ended LinkMeter)
+                    r.errors.add(name + ": couldn't read it");
                 } finally {
                     if (tmp != null) {
                         tmp.delete();
@@ -232,8 +234,8 @@ final class Attach {
         act.ui.post(() -> l.done(r));
     }
 
-    /** For a picked file whose size the picker did not say: copy it aside to learn it. */
-    static File copyToCache(Context c, Item it) throws IOException {
+    /** For a picked file whose size the picker did not say: copy it aside to learn it. stop: asked at every piece ({@link Store.Cancelled}); may be null. */
+    static File copyToCache(Context c, Item it, TransferEngine.Cancel stop) throws IOException {
         File dir = new File(c.getCacheDir(), "attach");
         dir.mkdirs();
         File f = File.createTempFile("pick", ".tmp", dir);
@@ -244,9 +246,12 @@ final class Attach {
             byte[] buf = new byte[32 * 1024];
             int n;
             while ((n = in.read(buf)) > 0) {
+                if (stop != null && stop.cancelled()) {
+                    throw new Store.Cancelled();
+                }
                 out.write(buf, 0, n);
             }
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             f.delete();
             throw e;
         }

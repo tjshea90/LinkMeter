@@ -244,6 +244,10 @@ final class CallsTab extends Tab {
         matchView = null;
         if (panel != null) {
             segRow.setVisibility(View.GONE);
+            android.view.ViewParent old = panel.getParent(); // round 76 (F1): the tab was built anew: the panel still sat in the body of before
+            if (old instanceof ViewGroup) {
+                ((ViewGroup) old).removeView(panel);
+            }
             body.addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             return;
         }

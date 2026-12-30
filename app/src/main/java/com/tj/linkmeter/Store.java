@@ -86,15 +86,23 @@ interface Store {
      * {@link DiskStore#MAX_LIST}: a copy would silently miss the rest.
      */
     default List<Found> walk(String root) throws IOException {
+        return walk(root, null);
+    }
+
+    /** The same; stop (may be null) is asked once per folder and ends it with {@link Cancelled} (round 76, F24). */
+    default List<Found> walk(String root, TransferEngine.Cancel stop) throws IOException {
         List<Found> out = new ArrayList<>();
-        walkInto(root, "", out, true);
+        walkInto(root, "", out, stop);
         return out;
     }
 
-    /** Helper for {@link #walk}. whole: refuse a folder that is too big to be listed whole (false: take what is listed, for a count). */
-    default void walkInto(String dir, String relDir, List<Found> out, boolean whole) throws IOException {
+    /** Helper for {@link #walk}. */
+    default void walkInto(String dir, String relDir, List<Found> out, TransferEngine.Cancel stop) throws IOException {
+        if (stop != null && stop.cancelled()) {
+            throw new Cancelled();
+        }
         List<FsEntry> kids = list(dir, false);
-        if (whole && kids.size() >= DiskStore.MAX_LIST) {
+        if (kids.size() >= DiskStore.MAX_LIST) {
             throw new IOException(DiskStore.TOO_MANY);
         }
         FileSort.sort(kids, FileSort.Order.NAME, true);
@@ -105,7 +113,7 @@ interface Store {
             String rel = relDir.isEmpty() ? e.name : relDir + "/" + e.name;
             out.add(new Found(rel, e.dir, e.size, e.time));
             if (e.dir) {
-                walkInto(FsPath.join(dir, e.name), rel, out, whole);
+                walkInto(FsPath.join(dir, e.name), rel, out, stop);
             }
         }
     }

@@ -1017,8 +1017,8 @@ final class TextThread {
             }
             size = fe.size;
             in = local.read(it.path, 0);
-        } else if (size < 0) {
-            tmp = Attach.copyToCache(act, it);
+        } else if (size <= 0) { // 0 too (round 76, F4): some apps say 0 for "I don't know", and an empty file arrived
+            tmp = Attach.copyToCache(act, it, null);
             size = tmp.length();
             in = new FileInputStream(tmp);
         } else {
@@ -1206,6 +1206,9 @@ final class TextThread {
                 }
             } catch (IOException e) {
                 error = Client.say(e);
+            } catch (RuntimeException e) {
+                // round 76 (F4): the leave to read a picked file has ended, or the app it comes from failed: the bubble stayed on "Sending…"
+                error = items.isEmpty() ? "LinkMeter could not send that (" + e + ")" : "couldn't read what is attached";
             }
             final String fe = error;
             final boolean rec = recorded;

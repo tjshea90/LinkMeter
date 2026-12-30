@@ -89,7 +89,8 @@ final class PanelPower {
         if (!first.startsWith("OK")) {
             return first;
         }
-        Runtime.getRuntime().addShutdownHook(new Thread(PanelPower::on));
+        final Thread hook = new Thread(PanelPower::on); // for a helper that is ended from outside
+        Runtime.getRuntime().addShutdownHook(hook);
         try {
             java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(System.in));
             String line;
@@ -105,7 +106,15 @@ final class PanelPower {
         } catch (java.io.IOException ignored) {
             // the input is gone: same as the end of it
         }
-        return on().replaceFirst("^OK", "OK restored:");
+        String last = on().replaceFirst("^OK", "OK restored:");
+        try {
+            // round 76 (F7): the panel is on. System.exit holds the lock that the hook needs to load the library again: the helper hung there, and
+            // whoever had it switch the panel on waited up to 6 s for its end
+            Runtime.getRuntime().removeShutdownHook(hook);
+        } catch (IllegalStateException ignored) {
+            // it is being ended already: the hook runs
+        }
+        return last;
     }
 
     private static String describe(Throwable t) {

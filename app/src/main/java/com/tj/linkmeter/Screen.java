@@ -261,7 +261,11 @@ final class Screen {
                     if (!p.isEmpty() && !PhonePin.valid(p)) {
                         Http.err(out, 400, "A PIN is 4 to 16 digits.");
                     } else {
-                        PhonePin.set(c, p);
+                        // sync=1 (round 76, F2): the tablet only sends the PIN it has again, once per run. The same PIN is no news: the count of
+                        // wrong tries stays, else a PIN that is no longer right was typed again after every restart of the tablet's app
+                        if (!"1".equals(r.q("sync")) || !p.equals(PhonePin.get(c))) {
+                            PhonePin.set(c, p);
+                        }
                         ok(out, p.isEmpty() ? "The phone no longer keeps a PIN." : "The phone keeps the PIN and types it after a Wake.");
                     }
                     break;
@@ -721,8 +725,10 @@ final class Screen {
             Priv.destroy(injector);
             injector = null;
         }
+        Process made = null;
         try {
             final Process p = Priv.spawn(Cells.mainCommandExec(c, "inject") + " 2>&1");
+            made = p;
             final String[] first = new String[1];
             Thread t = new Thread(() -> {
                 StringBuilder noise = new StringBuilder();
@@ -770,8 +776,12 @@ final class Screen {
             }
             injectorErr = first[0] == null ? "no answer in " + INJECTOR_WAIT_MS / 1000 + " seconds" : first[0];
             Priv.destroy(p);
-        } catch (IOException | InterruptedException e) {
+        } catch (IOException e) {
             injectorErr = String.valueOf(e.getMessage());
+        } catch (InterruptedException e) {
+            injectorErr = String.valueOf(e.getMessage());
+            Priv.destroy(made); // round 76 (F8): nobody waits for this helper any more, and nobody else knows of it
+            Thread.currentThread().interrupt();
         }
         return false;
     }
@@ -1668,8 +1678,11 @@ final class Screen {
                                     q.put(Arrays.copyOf(rb, n));
                                 }
                             }
-                        } catch (IOException | InterruptedException ignored) {
+                        } catch (IOException ignored) {
                             // the process ended or was destroyed
+                        } catch (InterruptedException e) {
+                            q.offer(PacketCutter.END); // round 76 (F8): this run is over, nobody empties the queue: never wait for room in it
+                            return;
                         }
                         try {
                             q.put(PacketCutter.END); // waits for room: the sender may still be draining a full queue

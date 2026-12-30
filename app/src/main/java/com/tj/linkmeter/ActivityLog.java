@@ -81,7 +81,7 @@ final class ActivityLog {
             byte[] sealed = c.records.get(i);
             try {
                 ActivityEntry e = ActivityEntry.decode(sealer.open(sealed, AAD));
-                if (e.whenMs > since) {
+                if (on || e.whenMs > since) { // read on from the very place: all of it is new, also a row of the same millisecond (round 76, F9)
                     p.rows.add(e);
                     if (p.rows.size() >= max) {
                         p.mark = new Mark(c.endOf(i), sealed.length, java.util.Arrays.copyOf(sealed, Math.min(ActivityRecordFile.HEAD, sealed.length)));
@@ -112,10 +112,18 @@ final class ActivityLog {
         file.wipe();
     }
 
+    /**
+     * The engine this object belongs to is gone: a row still on its way is dropped (round 76, F9). The next engine writes to the same file
+     * through its own object, which keeps the file's end in mind: a row written past it would be overwritten, or overwrite one.
+     */
+    synchronized void close() {
+        closed = true;
+    }
+
     /** "Turn off and erase": the file goes, and a row that was already on its way is dropped instead of making it again. For good: the
      * next engine makes its own object. */
     synchronized void closeAndWipe() {
-        closed = true;
+        close();
         file.wipe();
     }
 

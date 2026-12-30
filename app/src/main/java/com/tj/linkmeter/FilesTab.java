@@ -1271,27 +1271,9 @@ final class FilesTab extends Tab implements Transfers.Listener {
             Thread t = new Thread(() -> {
                 String size;
                 try {
-                    if (b.side == FileBrowser.THIS) {
-                        DiskStore d = b.disk();
-                        long total = 0;
-                        int files = 0;
-                        int dirs = 0;
-                        List<Store.Found> all = new ArrayList<>();
-                        d.walkInto(path, "", all, false);
-                        for (Store.Found f : all) {
-                            if (f.dir) {
-                                dirs++;
-                            } else {
-                                files++;
-                                total += f.size;
-                            }
-                        }
-                        size = FsFormat.size(total) + " in " + FsFormat.files(files) + " and " + dirs + (dirs == 1 ? " folder" : " folders");
-                    } else {
-                        long[] du = b.remoteStore(act).du(path);
-                        size = FsFormat.size(du[0]) + " in " + FsFormat.files((int) du[1]) + " and " + du[2] + (du[2] == 1 ? " folder" : " folders")
-                                + (du[3] == 1 ? " (so far: it is very large)" : "");
-                    }
+                    long[] du = b.side == FileBrowser.THIS ? FsApi.du(b.disk(), path, 0) : b.remoteStore(act).du(path);
+                    size = FsFormat.size(du[0]) + " in " + FsFormat.files((int) du[1]) + " and " + du[2] + (du[2] == 1 ? " folder" : " folders")
+                            + (du[3] == 1 ? " (so far: it is very large)" : "");
                 } catch (IOException ex) {
                     size = "could not be counted (" + ex.getMessage() + ")";
                 }

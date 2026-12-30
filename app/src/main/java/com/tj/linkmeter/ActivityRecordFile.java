@@ -93,10 +93,13 @@ final class ActivityRecordFile {
                 }
                 c.ends[c.records.size()] = pos;
                 c.records.add(data);
-                c.lastLen = len;
-                c.lastHead = java.util.Arrays.copyOf(data, Math.min(HEAD, len));
             }
             c.end = pos;
+            if (!c.records.isEmpty()) {
+                byte[] last = c.records.get(c.records.size() - 1);
+                c.lastLen = last.length;
+                c.lastHead = java.util.Arrays.copyOf(last, Math.min(HEAD, last.length));
+            }
         }
         return c;
     }
@@ -157,6 +160,7 @@ final class ActivityRecordFile {
         try (InputStream in = new BufferedInputStream(new FileInputStream(file), 8192)) { // records are small: one read per 8 KB, not two per record
             long pos = 0;
             byte[] lenBuf = new byte[4];
+            byte[] scratch = new byte[4096]; // one for the whole scan (round 76, F39: one per row before)
             while (true) {
                 int got = readFully(in, lenBuf, 4);
                 if (got < 4) {
@@ -166,7 +170,7 @@ final class ActivityRecordFile {
                 if (len < 0 || len > 16 * 1024 * 1024) {
                     return pos;
                 }
-                long skipped = skipFully(in, len);
+                long skipped = skipFully(in, len, scratch);
                 if (skipped < len) {
                     return pos;
                 }
@@ -217,9 +221,8 @@ final class ActivityRecordFile {
         return off;
     }
 
-    private static long skipFully(InputStream in, long len) throws IOException {
+    private static long skipFully(InputStream in, long len, byte[] scratch) throws IOException {
         long skipped = 0;
-        byte[] scratch = new byte[4096];
         while (skipped < len) {
             int n = in.read(scratch, 0, (int) Math.min(scratch.length, len - skipped));
             if (n < 0) {

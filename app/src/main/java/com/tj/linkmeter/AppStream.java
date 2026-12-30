@@ -234,6 +234,7 @@ final class AppStream {
         onOpenHook = null;
         onCloseHook = null;
         closeOwed = false;
+        sleepIfWoken(gone); // round 76 (F3): a list still on its way (or on the screen that goes) shows no app any more: its steps end, a phone it woke sleeps
     }
 
     /** The screen whose Screen tab the hooks belong to (main thread only). */
@@ -350,6 +351,10 @@ final class AppStream {
         Call.runOverHotspot(act, "GET", "/screen/apps", 10000, (ok, text, json) -> {
             if (gen != PICK_GEN.get()) {
                 return; // a newer pick (the button pressed twice) replaced this one: its own list is the one to show, or to complain about
+            }
+            if (act.isFinishing() || act.isDestroyed()) {
+                sleepIfWoken(act); // round 76 (F3): the screen went away meanwhile: a list opened on it would end the app
+                return;
             }
             if (!ok || json == null || !json.has("apps")) {
                 pickEnded(act); // nothing will be shown: the phone this call woke goes back to sleep, the Screen tab goes on

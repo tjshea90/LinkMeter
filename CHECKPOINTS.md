@@ -623,3 +623,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-30T01:28:40Z docs: round 75 closed, the 46 fixes of the audit released as v0.2.369
 - 2026-12-30T01:29:02Z docs: HANDOFF says that round 75 is released as v0.2.369 and closed
 - 2026-12-30T09:26:22Z WORK IN PROGRESS (not finished, not built): round 76 started: the audit's fix list saved in docs/AUDIT_R76.md
+- 2026-12-30T09:33:23Z WORK IN PROGRESS (not finished, not built): round 76: F1-F11, F24, F25, F32-F34, F39, F40 written and compiled, offline tests not yet run; next: tests, then F12-F16

@@ -3,7 +3,11 @@ package com.tj.linkmeter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -127,10 +131,54 @@ final class TransferEngine {
 
     // ------------------------------------------------------------ planning
 
+    /**
+     * The paths without those that another selected path brings along (a folder and a file in it, found together by a search) and without
+     * the same path twice, in the order given (round 76, F6: the folder took the file with it, and the file then "failed"). Capitals make
+     * no difference, as in {@link FsPath#same}.
+     */
+    static List<String> topMost(List<String> paths) {
+        Set<String> all = new HashSet<>();
+        for (String p : paths) {
+            all.add(low(p));
+        }
+        List<String> out = new ArrayList<>();
+        Set<String> done = new HashSet<>();
+        for (String p : paths) {
+            if (above(low(p), all) == null && done.add(low(p))) {
+                out.add(p);
+            }
+        }
+        return out;
+    }
+
+    private static String low(String path) {
+        return FsPath.clean(path).toLowerCase(Locale.ROOT);
+    }
+
+    /** The topmost folder above this path (both as {@link #low} writes them) that is in the set, or null. */
+    private static String above(String path, Set<String> all) {
+        String top = null;
+        for (int i = path.lastIndexOf('/'); i > 0; i = path.lastIndexOf('/', i - 1)) {
+            String up = path.substring(0, i);
+            if (all.contains(up)) {
+                top = up;
+            }
+        }
+        return top;
+    }
+
     /** Lists everything that a copy of these paths would involve. Throws for the storage root. */
     static Plan plan(Store src, List<String> paths) throws IOException {
+        return plan(src, paths, null);
+    }
+
+    /** The same; cancel (may be null) is asked at every path and folder: {@link Store.Cancelled}. */
+    static Plan plan(Store src, List<String> paths, Cancel cancel) throws IOException {
         Plan p = new Plan();
         for (String raw : paths) {
+            if (cancel != null && cancel.cancelled()) {
+                throw new Store.Cancelled();
+            }
             String r = FsPath.clean(raw);
             if (r.equals("/")) {
                 throw new IOException("can't copy the whole storage");
@@ -145,7 +193,7 @@ final class TransferEngine {
             String name = FsPath.name(r);
             p.items.add(new Item(r, name, e.dir, e.size, e.time, ri));
             if (e.dir) {
-                for (Store.Found f : src.walk(r)) {
+                for (Store.Found f : src.walk(r, cancel)) {
                     p.items.add(new Item(FsPath.join(r, f.rel), name + "/" + f.rel, f.dir, f.size, f.time, ri));
                 }
             }
@@ -171,28 +219,47 @@ final class TransferEngine {
         return new Run(plan, src, dst, FsPath.clean(dstDir), move, policy, resolver, listener, cancel).go();
     }
 
-    /** Deletes paths one by one (a folder with everything in it). Counts deleted in Result.copied. */
+    /**
+     * Deletes paths one by one (a folder with everything in it). Counts deleted in Result.copied: also what was selected inside a folder that
+     * was selected too, which goes with the folder ({@link #topMost}). The listener hears at most about seven times a second, and the end.
+     */
     static Result deleteAll(Store s, List<String> paths, Listener listener, Cancel cancel) {
         Result res = new Result();
         Snapshot snap = new Snapshot();
         snap.filesTotal = paths.size();
-        for (String p : paths) {
+        List<String> tops = topMost(paths);
+        Map<String, Integer> items = new HashMap<>(); // how many of the selected ones each of them stands for
+        if (tops.size() < paths.size()) {
+            Set<String> all = new HashSet<>();
+            for (String p : paths) {
+                all.add(low(p));
+            }
+            for (String p : paths) {
+                String top = above(low(p), all);
+                items.merge(top == null ? low(p) : top, 1, Integer::sum);
+            }
+        }
+        long told = 0;
+        for (String p : tops) {
             if (cancel != null && cancel.cancelled()) {
                 res.cancelled = true;
                 break;
             }
             snap.current = FsPath.name(p);
-            if (listener != null) {
+            long now = System.nanoTime();
+            if (listener != null && (told == 0 || now - told > 150_000_000L)) {
+                told = now;
                 listener.progress(snap);
             }
+            int n = items.isEmpty() ? 1 : items.get(low(p));
             try {
                 s.delete(p);
-                res.copied++;
+                res.copied += n;
             } catch (IOException e) {
-                res.failed++;
+                res.failed += n;
                 res.errors.add(FsPath.name(p) + ": " + e.getMessage());
             }
-            snap.filesDone++;
+            snap.filesDone += n;
         }
         if (listener != null) {
             listener.progress(snap);
@@ -316,24 +383,32 @@ final class TransferEngine {
             return d.policy;
         }
 
+        /** Round 76 (F33): the names in the folder that {@link #uniqueIn} looked at last, so that "Keep both" for 100 files lists it once, not 100 times. */
+        private String takenDir;
+        private Set<String> taken;
+
         /**
          * A name not taken in dir (on the destination), also counting names this transfer already made. Only called for a name that the
          * destination has just said is taken.
          */
         String uniqueIn(String dir, String name, boolean isDir) throws IOException {
-            Set<String> taken = new TreeSet<>(String.CASE_INSENSITIVE_ORDER); // shared storage takes "IMG_1.JPG" and "img_1.jpg" for one name
-            taken.add(name);
-            boolean ask = !name.chars().allMatch(c -> c < 128); // it may also take two ways of writing one accented letter for the same
-            FsEntry d = dst.stat(dir);
-            if (d != null && d.dir) {
-                List<FsEntry> there = dst.list(dir, false);
-                for (FsEntry e : there) {
-                    taken.add(e.name);
+            if (!dir.equals(takenDir)) {
+                Set<String> there = new TreeSet<>(String.CASE_INSENSITIVE_ORDER); // shared storage takes "IMG_1.JPG" and "img_1.jpg" for one name
+                FsEntry d = dst.stat(dir);
+                if (d != null && d.dir) {
+                    for (FsEntry e : dst.list(dir, false)) {
+                        there.add(e.name);
+                    }
                 }
-                ask |= there.size() >= DiskStore.MAX_LIST; // the listing is cut: a name it does not show may still be taken
+                taken = there;
+                takenDir = dir;
             }
-            final boolean askIt = ask;
-            return FsPath.freeName(name, isDir, n -> taken.contains(n) || askIt && dst.stat(FsPath.join(dir, n)) != null);
+            taken.add(name);
+            // the free name is asked for itself: the folder was listed a while ago, a listing can be cut (DiskStore.MAX_LIST), and the storage
+            // may take two ways of writing one accented letter for the same
+            String free = FsPath.freeName(name, isDir, n -> taken.contains(n) || dst.stat(FsPath.join(dir, n)) != null);
+            taken.add(free);
+            return free;
         }
 
         void account(Item it, boolean copied) {

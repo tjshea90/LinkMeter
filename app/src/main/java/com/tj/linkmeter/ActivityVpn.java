@@ -139,10 +139,10 @@ public class ActivityVpn extends VpnService {
         }
     }
 
-    /** True once the switch is on (Cfg) but this service holds no key and so cannot actually be capturing — the
+    /** True once the switch is on (Cfg) but this service holds no key, or not Android's OK (round 76, F9), and so cannot actually be capturing — the
      * card's own cue to offer "resume with your password" rather than claim it is already on. */
     static boolean needsKeyAgain(Context c) {
-        return Cfg.activityLogOn(c) && state == State.OFF;
+        return Cfg.activityLogOn(c) && (state == State.OFF || state == State.PERMISSION);
     }
 
     @Override
@@ -165,6 +165,8 @@ public class ActivityVpn extends VpnService {
                 if (wanted && engine != null) {
                     tearDown();
                     attempt();
+                } else if (!wanted && stopSelfResult(startId)) {
+                    stopForeground(true); // switched off just before: that STOP left the ending to this newer command
                 }
             });
             return START_STICKY;
@@ -183,8 +185,9 @@ public class ActivityVpn extends VpnService {
                         file(this).delete();
                     }
                 }
-                stopForeground(true);
-                stopSelf();
+                if (stopSelfResult(startId)) { // round 76 (F10): not when it was switched on again meanwhile (that start comes next)
+                    stopForeground(true);
+                }
             });
             return START_NOT_STICKY;
         }
@@ -418,8 +421,12 @@ public class ActivityVpn extends VpnService {
                 // closed
             }
         }
+        ActivityLog l = log;
         log = null;
         runningLog = null;
+        if (l != null) {
+            l.close();
+        }
     }
 
     // ------------------------------------------------------------------------------------------- the real internet

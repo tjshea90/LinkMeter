@@ -37,6 +37,8 @@ final class RemoteStore implements Store {
     private final Link link;
     private final String id;
     private Info info;
+    /** The version /fs/info said last, 0 before that (round 76, F32: it does not change with the free space, so a write does not ask for it again). */
+    private volatile int version;
 
     RemoteStore(Link link, String id) {
         this.link = link;
@@ -104,6 +106,7 @@ final class RemoteStore implements Store {
             }
         }
         info = i;
+        version = i.version;
         return i;
     }
 
@@ -113,14 +116,15 @@ final class RemoteStore implements Store {
     }
 
     private boolean modern() throws IOException {
-        return info().version >= 2;
+        int v = version;
+        return (v != 0 ? v : info().version) >= 2;
     }
 
     // ------------------------------------------------------------ Store
 
     @Override
     public FsEntry stat(String path) throws IOException {
-        Client.Resp r = link.call("GET", "/fs/stat?p=" + enc(path), 20000);
+        Client.Resp r = link.call("GET", "/fs/stat?p=" + enc(path) + "&cnt=0", 20000);
         if (unknownRoute(r)) {
             return statByListing(path);
         }
@@ -301,10 +305,12 @@ final class RemoteStore implements Store {
             return false;
         }
         long reported = 0;
+        long wait = 25; // round 76 (F34): a small file is done at once; 25, 50, 100, 200, then every 300 ms as before
         try {
             while (true) {
                 try {
-                    Thread.sleep(300);
+                    Thread.sleep(wait);
+                    wait = Math.min(300, wait * 2);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     throw new IOException("interrupted");

@@ -17,7 +17,8 @@ final class FsJobs {
         final String id;
         volatile String state = "run"; // run, done, err, cancelled
         volatile long done;
-        volatile long total;
+        /** Kept for the answer's shape: 0 (it cost a walk through everything first, and nobody read it; round 76, F5). */
+        final long total = 0;
         volatile String err = "";
         volatile boolean cancel;
         final long started = System.nanoTime();
@@ -47,25 +48,27 @@ final class FsJobs {
 
     private void run(Job j, DiskStore store, String from, String to, Runnable after) {
         try {
-            j.total = store.sizeOf(from);
             store.copyTree(from, to, n -> {
                 j.done += n;
                 if (j.cancel) {
                     throw new Store.Cancelled();
                 }
             });
-            j.state = j.cancel ? "cancelled" : "done";
+            if (j.cancel) {
+                throw new Store.Cancelled(); // after the last byte, or a folder of empty files (nothing asked on the way)
+            }
+            j.state = "done";
         } catch (Store.Cancelled c) {
+            // the state is said last (round 76, F5): the tablet goes on at once, and it must not copy into a folder that is still being removed
+            removeQuietly(store, to);
             j.state = "cancelled";
-            removeQuietly(store, to);
-        } catch (IOException e) {
-            j.state = "err";
+        } catch (DiskStore.Exists e) {
             j.err = String.valueOf(e.getMessage());
+            j.state = "err"; // what stands there is not this job's: it stays
+        } catch (IOException | RuntimeException e) {
             removeQuietly(store, to);
-        } catch (RuntimeException e) {
+            j.err = String.valueOf(e instanceof IOException ? e.getMessage() : e);
             j.state = "err";
-            j.err = String.valueOf(e);
-            removeQuietly(store, to);
         } finally {
             j.finished = System.nanoTime();
             if (after != null) {

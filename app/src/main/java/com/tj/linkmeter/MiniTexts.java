@@ -177,6 +177,10 @@ final class MiniTexts {
 
     // ------------------------------------------------------------------ asking the phone
 
+    private static String why(Exception e) {
+        return e instanceof IOException ? TextsTab.explain((IOException) e) : "LinkMeter could not do that (" + e + ").";
+    }
+
     private void loadThreads() {
         if (closed) {
             return;
@@ -187,8 +191,8 @@ final class MiniTexts {
             String bad = "";
             try {
                 got = TextsTab.remoteFor(ctx).threads(MiniTextRules.THREADS);
-            } catch (IOException e) {
-                bad = TextsTab.explain(e);
+            } catch (IOException | RuntimeException e) {
+                bad = why(e);
             }
             final List<Sms.Thread> fg = got;
             final String fb = bad;
@@ -230,8 +234,8 @@ final class MiniTexts {
                         // it stays new until the next look
                     }
                 }
-            } catch (IOException e) {
-                bad = TextsTab.explain(e);
+            } catch (IOException | RuntimeException e) {
+                bad = why(e);
             }
             final Sms.Convo fc = c;
             final String fb = bad;
@@ -267,7 +271,7 @@ final class MiniTexts {
             List<Sms.Person> got = null;
             try {
                 got = TextsTab.remoteFor(ctx).contacts("", 1000);
-            } catch (IOException ignored) {
+            } catch (IOException | RuntimeException ignored) {
                 // a number can still be typed
             }
             final List<Sms.Person> fg = got;
@@ -324,8 +328,8 @@ final class MiniTexts {
                 if (!r.ok) {
                     error = r.error;
                 }
-            } catch (IOException e) {
-                error = TextsTab.explain(e);
+            } catch (IOException | RuntimeException e) {
+                error = why(e);
             }
             final String fe = error;
             final boolean rec = recorded;
@@ -476,7 +480,7 @@ final class MiniTexts {
                     });
                 }
                 Thread.sleep(v2 ? (news ? 0 : 150) : 15_000);
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) { // round 76 (F11): an unexpected one ended the whole app
                 failuresNow++;
                 held = false;
                 long wait = kick.waitAfterFailure(kicks, backoff); // review R4: after the Wi-Fi news, two short waits

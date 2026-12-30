@@ -79,8 +79,11 @@ final class MiniTextView extends LinearLayout {
     private final BaseAdapter picksAdapter;
 
     private int touchSlop;
-    private int shownCount = -1;
     private String shownKey = "";
+    private String shownLast = "";
+    /** Round 76 (F11): whose words are in the box, and what was typed and not sent in the other conversations while the card is open. */
+    private String boxKey = "";
+    private final java.util.Map<String, String> unsent = new java.util.HashMap<>();
     private MiniTexts.Mode shownMode;
 
     /** The look of a press on every button of the card (PressFeedback): this window is not the app's screen, so it lights its own. */
@@ -139,7 +142,9 @@ final class MiniTextView extends LinearLayout {
         header.addView(plus, new LayoutParams(Ui.dp(c, 30), Ui.dp(c, 30)));
         call = icon(c, Icons.Kind.HANDSET, "Call", v -> {
             if (!texts.to.isEmpty()) {
-                host.callNumber(texts.to.get(0));
+                String number = texts.to.get(0);
+                // an app chat has no number, only an inner name whose digits would land on the dial pad (round 76, F11): the pad opens empty then
+                host.callNumber(PhoneNumbers.forSending(number).isEmpty() ? "" : number);
             }
         });
         header.addView(call, new LayoutParams(Ui.dp(c, 30), Ui.dp(c, 30)));
@@ -378,6 +383,7 @@ final class MiniTextView extends LinearLayout {
             newStatus.setVisibility(newStatus.getText().length() == 0 ? GONE : VISIBLE);
             picksAdapter.notifyDataSetChanged();
         } else {
+            wordsOf(texts.key);
             title.setText(MiniTextRules.threadTitle(texts.name, texts.to));
             String number = texts.to.size() == 1 ? PhoneNumbers.pretty(texts.to.get(0)) : "";
             boolean namedAndNumber = !texts.name.isEmpty() && !number.isEmpty() && !number.equals(texts.name);
@@ -390,6 +396,21 @@ final class MiniTextView extends LinearLayout {
         if (modeChanged) {
             host.sizeChanged();
         }
+    }
+
+    /** The box belongs to one conversation: the words typed for the last one wait there, not ready to be sent to this one. */
+    private void wordsOf(String key) {
+        if (key.equals(boxKey)) {
+            return;
+        }
+        String typed = input.getText().toString();
+        if (!boxKey.isEmpty() && !typed.trim().isEmpty()) {
+            unsent.put(boxKey, typed);
+        }
+        boxKey = key;
+        String back = unsent.remove(key);
+        input.setText(back == null ? "" : back);
+        input.setSelection(input.length());
     }
 
     /** The messages of the open conversation as bubbles; the card follows the newest unless the reader is up the page. */
@@ -431,8 +452,8 @@ final class MiniTextView extends LinearLayout {
             none.setPadding(Ui.dp(c, 8), Ui.dp(c, 24), Ui.dp(c, 8), 0);
             bubbles.addView(none, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
-        final boolean follow = nearEnd || modeChanged || !shownKey.equals(texts.key) || msgs.size() != shownCount;
-        shownCount = msgs.size();
+        final boolean follow = nearEnd || modeChanged || !shownKey.equals(texts.key) || (lastMsg != null && lastMsg.mine && lastMsg.id.startsWith("t") && !lastMsg.id.equals(shownLast)); // a text just written here ("t"), not someone else's new one
+        shownLast = lastMsg == null ? "" : lastMsg.id;
         shownKey = texts.key;
         if (follow) {
             scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
@@ -472,6 +493,7 @@ final class MiniTextView extends LinearLayout {
     void reset() {
         kb.close();
         input.setText("");
+        unsent.clear();
         whoBox.setText("");
     }
 

@@ -210,7 +210,7 @@ final class FsApi {
         Map<String, Object> o = item(e);
         o.put("mime", e.dir ? "" : FileKind.mime(e.name));
         o.put("path", FsPath.clean(path));
-        if (e.dir) {
+        if (e.dir && !"0".equals(q.get("cnt"))) { // cnt=0 (round 76, F32): the asker does not need the number of things in it
             String[] kids = store.resolve(path).list();
             o.put("c", kids == null ? -1 : kids.length);
         }
@@ -380,23 +380,35 @@ final class FsApi {
         if (e == null) {
             return Reply.err(404, "not found");
         }
-        long[] t = {e.dir ? 0 : e.size, e.dir ? 0 : 1, 0, 0}; // bytes, files, folders, visited
-        boolean partial = false;
-        if (e.dir) {
-            partial = !duWalk(path, t, System.nanoTime() + 3_000_000_000L);
-        }
-        return Reply.json(Json.obj("size", t[0], "files", t[1], "dirs", t[2], "partial", partial ? 1 : 0));
+        long[] t = e.dir ? du(store, path, 3000) : new long[] {e.size, 1, 0, 0};
+        return Reply.json(Json.obj("size", t[0], "files", t[1], "dirs", t[2], "partial", t[3]));
+    }
+
+    /**
+     * What is in a folder: {bytes, files, folders, 1 if that is not all of it}. Nothing is kept but the four numbers. It stops after 200000
+     * entries or maxMs (0: no limit); a folder that is listed only in part ({@link DiskStore#MAX_LIST}) counts with what was listed and
+     * makes the answer partial (round 76, F25: it was taken for the whole).
+     */
+    static long[] du(Store store, String path, long maxMs) throws IOException {
+        long[] t = new long[5]; // bytes, files, folders, partial, visited
+        duWalk(store, path, t, maxMs == 0 ? 0 : System.nanoTime() + maxMs * 1_000_000L, maxMs != 0);
+        return new long[] {t[0], t[1], t[2], t[3]};
     }
 
     /** False if it had to stop early (too many entries, or out of time). */
-    private boolean duWalk(String dir, long[] t, long deadline) throws IOException {
-        for (FsEntry k : store.list(dir, false)) {
-            if (++t[3] > 200000 || System.nanoTime() > deadline) {
+    private static boolean duWalk(Store store, String dir, long[] t, long deadline, boolean timed) throws IOException {
+        List<FsEntry> kids = store.list(dir, false);
+        if (kids.size() >= DiskStore.MAX_LIST) {
+            t[3] = 1;
+        }
+        for (FsEntry k : kids) {
+            if (++t[4] > 200000 || timed && System.nanoTime() - deadline > 0) {
+                t[3] = 1;
                 return false;
             }
             if (k.dir) {
                 t[2]++;
-                if (!duWalk(FsPath.join(dir, k.name), t, deadline)) {
+                if (!duWalk(store, FsPath.join(dir, k.name), t, deadline, timed)) {
                     return false;
                 }
             } else {
