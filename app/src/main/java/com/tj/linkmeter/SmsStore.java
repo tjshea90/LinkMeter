@@ -554,7 +554,7 @@ final class SmsStore {
                 return copies(cache, max);
             }
             long seenDirty = dirty.get(); // a change during the scan makes the result stale at once
-            boolean whole = true; // every conversation was seen (round 76, F21)
+            boolean whole = false; // every conversation was seen (round 76, F21); not when the view could not be read to its end
             boolean reloaded = canon.isEmpty();
             if (reloaded) {
                 loadCanonical();
@@ -564,7 +564,6 @@ final class SmsStore {
             try (Cursor c = query(THREADS, THREAD_COLS, null, null, "date DESC", max)) {
                 int n = 0;
                 while (c != null && c.moveToNext() && n++ < max) {
-                    whole = n < max;
                     long id = lng(c, "_id", 0);
                     List<String> addrs = new ArrayList<>();
                     for (String rid : str(c, "recipient_ids").trim().split("\\s+")) {
@@ -620,10 +619,12 @@ final class SmsStore {
                         t.snippet = str(c, "snippet"); // empty for a picture message without a subject: fillPreviews reads the message itself
                     }
                 }
+                whole = c != null && n < max;
             } catch (RuntimeException e) {
                 // the conversations view is not readable here: the fallback below
             }
             if (byKey.isEmpty()) {
+                whole = false;
                 fromMessages(byKey, ids, max);
             }
             incomingOnly(byKey, ids);
@@ -882,6 +883,8 @@ final class SmsStore {
     private boolean cacheWhole;
     /** What even a scan of all did not find ("a chat only", a number never written to), and when: not looked for again for ten minutes. */
     private final Map<String, Long> absent = new HashMap<>();
+    /** Conversations that were found only behind the newest 300: read with one scan of all, not three in a row, while they stay there. */
+    private final java.util.Set<String> old = new java.util.HashSet<>();
 
     /**
      * Round 76 (F21): something is not among the conversations scanned so far. True: all of them were read now, look once more. A
@@ -905,9 +908,17 @@ final class SmsStore {
     }
 
     Sms.Thread header(String key) {
+        synchronized (scanLock) {
+            if (old.contains(key)) {
+                rawThreads(ALL, false); // the looks below then find it in the kept scan
+            }
+        }
         for (int max : new int[] {100, 300}) { // the newest conversations first: they are almost always the ones asked for
             for (Sms.Thread t : rawThreads(max, false)) {
                 if (t.key.equals(key)) {
+                    synchronized (scanLock) {
+                        old.remove(key); // among the newest again
+                    }
                     t.name = namesOf(t.addresses);
                     return t;
                 }
@@ -919,11 +930,13 @@ final class SmsStore {
                 for (Sms.Thread t : rawThreads(ALL, false)) {
                     if (t.key.equals(key)) {
                         absent.remove("h" + key);
+                        old.add(key);
                         t.name = namesOf(t.addresses);
                         return t;
                     }
                 }
             }
+            old.remove(key);
         }
         return null;
     }
