@@ -621,3 +621,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-30T01:14:58Z WORK IN PROGRESS (not finished, not built): round 75: the final code compared with v0.2.367 on simulated devices, nothing slower or heavier, no crash (results in r75-review/README.md); HANDOFF block closed up to the release; next the release
 - 2026-12-30T01:15:17Z round 75: files can no longer be lost when a folder is reached under two spellings, when a move meets new or growing files, or with Keep both beside a name in other capitals; Calls > Message and Forward in Texts work, drafts are kept; Fast Wi-Fi keeps giving memory to new connections; the Activity Log asks for its password again; and the rest of the 46 fixes of the audit (docs/AUDIT_R75.md)
 - 2026-12-30T01:28:40Z docs: round 75 closed, the 46 fixes of the audit released as v0.2.369
+- 2026-12-30T01:29:02Z docs: HANDOFF says that round 75 is released as v0.2.369 and closed
