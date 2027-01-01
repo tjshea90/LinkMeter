@@ -6,10 +6,12 @@ on:
     branches: ['claude/own-screen-apps-r77-check']
 permissions:
   contents: read
+  actions: read
 env:
   OLD: '0.2.373'
 jobs:
   build:
+    if: "!contains(github.event.head_commit.message, 'published') && !contains(github.event.head_commit.message, 'piles')"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -94,3 +96,56 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "pair-${{ matrix.part }}-${{ matrix.phone }}-${{ matrix.tablet }}-${{ matrix.again }}", path: out, retention-days: 5 }
+  piles:
+    if: contains(github.event.head_commit.message, 'piles')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { part: [piles, launched] }
+    env: { ANDROID_AVD_HOME: /home/runner/avd, GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - run: gh run download "$(cat check/run.txt)" -R "$GITHUB_REPOSITORY" -n apks -D w && ls -R w | head -30
+      - run: git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" lab-src
+      - run: cd lab-src && lab/device.sh phone
+      - run: PYTHONPATH=lab-src:check python3 -u check/own.py w/s/old.apk w/s/new.apk w/s ${{ matrix.part }}
+  published:
+    if: contains(github.event.head_commit.message, 'published')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { copy: [1] }
+    env: { ANDROID_AVD_HOME: /home/runner/avd }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - run: git clone -q --depth 1 "https://github.com/${GITHUB_REPOSITORY_OWNER}/app-lab" lab-src
+      - run: cd lab-src && lab/device.sh phone
+      - run: mkdir -p w && check/two.sh
+      - name: The published file over the old one
+        timeout-minutes: 15
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          for v in 0.2.373 0.2.376; do gh release download "v$v" -R "$GITHUB_REPOSITORY" -p "LinkMeter-$v.apk" -O "$v.apk"; done
+          bad=0
+          t="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)"
+          for v in 0.2.373 0.2.376; do
+            "$t/apksigner" verify --print-certs "$v.apk" | grep -E "SHA-256|Signer" > "$v.sig"; "$t/aapt2" dump badging "$v.apk" | grep -vE "^package:" > "$v.badge"; "$t/aapt2" dump permissions "$v.apk" | sort > "$v.perm"
+            "$t/aapt2" dump badging "$v.apk" | grep "^package:"; ls -l "$v.apk"; unzip -l "$v.apk" | awk 'NF==4 {print $4, $1}' | sort > "$v.files"; sha256sum "$v.apk"
+          done
+          for k in sig badge perm; do echo "--- $k: $(wc -l < 0.2.373.$k) lines"; diff 0.2.373.$k 0.2.376.$k && echo same || bad=1; done; cat 0.2.376.sig; diff 0.2.373.files 0.2.376.files || true
+          "$t/aapt2" dump xmltree --file AndroidManifest.xml 0.2.373.apk > m1; "$t/aapt2" dump xmltree --file AndroidManifest.xml 0.2.376.apk > m2; echo "--- manifest"; diff m1 m2 || true
+          for d in emulator-5554 emulator-5556; do
+            a="adb -s $d"; echo "=== $d Android $($a shell getprop ro.build.version.release)"
+            $a uninstall com.tj.linkmeter >/dev/null 2>&1 || true
+            $a install -r 0.2.373.apk; $a shell am start -W -n com.tj.linkmeter/.MainActivity | grep -E "Status|TotalTime"; sleep 6
+            $a install -r 0.2.376.apk || bad=1; $a shell dumpsys package com.tj.linkmeter | grep -E "versionName|firstInstall|lastUpdate"
+            $a logcat -b crash -c; for i in 1 2 3; do $a shell am force-stop com.tj.linkmeter; sleep 2; $a shell am start -W -n com.tj.linkmeter/.MainActivity | grep -E "Status|TotalTime"; sleep 4; done
+            $a shell pidof com.tj.linkmeter || bad=1; c="$($a logcat -b crash -d | grep -c linkmeter || true)"; echo "crashes: $c"; [ "$c" = 0 ] || bad=1
+          done
+          exit $bad

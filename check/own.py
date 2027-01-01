@@ -24,7 +24,7 @@ def ok(c, what, more=""):
 
 
 p = phone.make()
-T = p.setup(OLD if PART == "cost" else NEW, ["%s/lab-%s.apk" % (APPS, x) for x in ALL])
+T = p.setup(OLD if PART in ("cost", "launched") else NEW, ["%s/lab-%s.apk" % (APPS, x) for x in ALL])
 
 
 def mirror(extra=RW):
@@ -142,6 +142,40 @@ def more():
     print("\n=== LinkMeter is killed while it watches"); time.sleep(2); hand("kalshi"); time.sleep(1); v = mirror(); v.wait(15); time.sleep(4); print("     ", procs("own-watch")); p.sh("am force-stop com.tj.linkmeter"); time.sleep(4); ok(not procs("own-watch|screenrecord"), "its helpers end with it", procs("own-watch|screenrecord"))
 
 
+def kinds(pid):
+    """What the open files of a process are, by kind."""
+    from collections import Counter
+    c = Counter()
+    for l in p.sh("ls -l /proc/%s/fd 2>/dev/null" % pid).splitlines():
+        if "->" in l:
+            c[re.sub(r"[0-9]+", "#", l.split("->", 1)[1].strip())[:60]] += 1
+    return c
+
+
+def piles():
+    def row(pid, what, before=None):
+        k = kinds(pid); print("     %-44s %4d files" % (what, sum(k.values())), dict((x, n - (before or {}).get(x, 0)) for x, n in k.items() if n != (before or {}).get(x, 0)) if before is not None else ""); return k
+    def about(n, apps):
+        for i in range(n):
+            hand(apps[i % len(apps)]); time.sleep(0.3)
+        home(); time.sleep(3)
+    print("\n=== the usual engine's helper while other apps change"); home(); v = mirror(); v.wait(); time.sleep(3); pid = procs("ShellMain stream")[-1].split()[0]; a = row(pid, "at the start")
+    for n in (60, 60, 60, 120):
+        about(n, ("one", "two", "prophet")); b = row(pid, "%d changes more" % n, a)
+    p.sh("kill -10 %s" % pid); time.sleep(4); c = row(pid, "after its memory was tidied (signal 10)", a)
+    about(60, ("one", "two", "prophet")); row(pid, "60 changes more", a); p.sh("kill -10 %s" % pid); time.sleep(4); c = row(pid, "tidied again", a); ok(sum(c.values()) - sum(a.values()) < 8, "nothing is held for good", (sum(a.values()), sum(c.values()))); ok(sum(b.values()) - sum(a.values()) < 250, "and not much before the tidying", sum(b.values())); print("     ", v.said()); v.stop(); time.sleep(12)
+    print("\n=== the watcher beside the recorder"); hand("kalshi"); time.sleep(1); v = mirror(); v.wait(15); time.sleep(5); pid = procs("own-watch")[-1].split()[0]; a = row(pid, "at the start")
+    for n in (60, 60, 60):
+        about(n, ("one", "kalshi", "two")); hand("kalshi"); b = row(pid, "%d changes more" % n, a)
+    p.sh("kill -10 %s" % pid); time.sleep(4); c = row(pid, "tidied", a); ok(v.ended is None, "one video throughout", v.said()); ok(sum(c.values()) - sum(a.values()) < 8, "nothing is held for good", (sum(a.values()), sum(c.values()))); v.stop(); home(); time.sleep(3)
+    print("\n=== LinkMeter is killed while Kalshi shows"); hand("kalshi"); time.sleep(1); v = mirror(); v.wait(15); time.sleep(4); p.sh("am force-stop com.tj.linkmeter"); time.sleep(4); ok(not procs("own-watch"), "the watcher ends with it", procs("own-watch")); print("      the recorder:", procs("screenrecord")); p.sh("pkill screenrecord")
+
+
+def launched():
+    """The same with the released version and Novig from Run app: what becomes of the recorder when LinkMeter is killed (the stand-in for Shizuku does not end it)."""
+    v = Video(T, "lab.novig", "&w=720&br=3000000&eng=0&smart=0", kind="launch"); v.wait(); time.sleep(4); p.sh("am force-stop com.tj.linkmeter"); time.sleep(4); print("      the released version, Novig from Run app, LinkMeter killed, the recorder:", procs("screenrecord")); n[0] += 1
+
+
 def used(pid):
     f = p.sh("cat /proc/%s/stat 2>/dev/null" % pid).rsplit(")", 1)
     return sum(int(z) for z in f[1].split()[11:13]) if len(f) > 1 else 0
@@ -167,7 +201,7 @@ def cost():
 
 
 try:
-    {"basic": basic, "more": more, "cost": cost}[PART]()
+    {"basic": basic, "more": more, "cost": cost, "piles": piles, "launched": launched}[PART]()
     ok(not p.crashes(), "no crash", p.crashes())
 finally:
     if bad:
