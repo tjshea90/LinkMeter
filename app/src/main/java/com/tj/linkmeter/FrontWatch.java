@@ -19,8 +19,8 @@ import java.util.Map;
  *   - as a small helper of its own ("own-watch") while the plain screen recorder shows such an app: it says when the app was left.
  *
  * Android says when the apps in front change (its list of listeners for that, the one its own launcher uses), and only then one question is
- * asked. Nothing runs on a clock, so a shared screen on which nothing is opened costs nothing more than before. An Android that does not
- * take the listener is asked once a second instead.
+ * asked, and three times more until it has settled. Nothing runs on a clock after that, so a shared screen on which nothing is opened costs
+ * nothing more than before. An Android that does not take the listener is asked once a second instead.
  */
 final class FrontWatch {
     /** An app counts as left when none of them was in front for this long: a sign-in page or a look at another app is no leaving. */
@@ -28,11 +28,19 @@ final class FrontWatch {
     private static final long ASK_MS = 1000;
     /** Android reports an app's start in several steps: between two looks at least this much. */
     private static final long GAP_MS = 50;
+    /**
+     * And it says so before it is done: an app that is being left can still be seen for a moment after Android's last word (found on the
+     * simulated phone: the app then counted as in front for good). So it is looked at again this long after that word.
+     */
+    private static final long[] SETTLE_MS = {300, 1000, 2500};
+    /** While such an app is in front ("own-watch" only) it is looked at this often in any case. */
+    private static final long IN_FRONT_MS = 5000;
 
     private final Context ctx;
     private final String words;
     private final Object lock = new Object();
     private boolean changed;
+    private long lastWord = SystemClock.elapsedRealtime();
     private boolean looked;
     private boolean found;
     /** Android tells; else it is asked every {@link #ASK_MS}. */
@@ -112,16 +120,28 @@ final class FrontWatch {
             } else if (now - gone >= GONE_MS) {
                 return "OK left";
             }
-            w.await(gone == 0 ? 0 : Math.max(1, gone + GONE_MS - now));
+            w.await(gone == 0 ? IN_FRONT_MS : Math.max(1, gone + GONE_MS - now));
         }
     }
 
-    /** Sleeps until Android says that something changed, at most ms (0: for as long as it takes). */
+    /** Sleeps until Android says that something changed or the next look is due, at most ms (0: for as long as it takes). */
     private void await(long ms) {
+        long before = SystemClock.elapsedRealtime();
         SystemClock.sleep(GAP_MS);
         synchronized (lock) {
             if (!changed) {
-                long wait = told ? ms : ms == 0 ? ASK_MS : Math.min(ms, ASK_MS);
+                long wait = ms;
+                if (!told) {
+                    wait = ms == 0 ? ASK_MS : Math.min(ms, ASK_MS);
+                } else {
+                    for (long s : SETTLE_MS) {
+                        if (lastWord + s > before) { // the first of them that the look just made did not cover
+                            long left = Math.max(1, lastWord + s - SystemClock.elapsedRealtime());
+                            wait = ms == 0 ? left : Math.min(ms, left);
+                            break;
+                        }
+                    }
+                }
                 try {
                     lock.wait(wait);
                 } catch (InterruptedException ignored) {
@@ -144,6 +164,7 @@ final class FrontWatch {
                     if (code >= IBinder.FIRST_CALL_TRANSACTION && code <= IBinder.LAST_CALL_TRANSACTION) {
                         synchronized (lock) {
                             changed = true;
+                            lastWord = SystemClock.elapsedRealtime();
                             lock.notifyAll();
                         }
                         return true;
