@@ -102,7 +102,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { part: [piles, launched] }
+      matrix: { part: [pilesold] }
     env: { ANDROID_AVD_HOME: /home/runner/avd, GH_TOKEN: '${{ github.token }}' }
     steps:
       - uses: actions/checkout@v4

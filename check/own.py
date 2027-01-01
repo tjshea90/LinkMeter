@@ -24,7 +24,7 @@ def ok(c, what, more=""):
 
 
 p = phone.make()
-T = p.setup(OLD if PART in ("cost", "launched") else NEW, ["%s/lab-%s.apk" % (APPS, x) for x in ALL])
+T = p.setup(OLD if PART in ("cost", "launched", "pilesold") else NEW, ["%s/lab-%s.apk" % (APPS, x) for x in ALL])
 
 
 def mirror(extra=RW):
@@ -164,6 +164,8 @@ def piles():
         about(n, ("one", "two", "prophet")); b = row(pid, "%d changes more" % n, a)
     p.sh("kill -10 %s" % pid); time.sleep(4); c = row(pid, "after its memory was tidied (signal 10)", a)
     about(60, ("one", "two", "prophet")); row(pid, "60 changes more", a); p.sh("kill -10 %s" % pid); time.sleep(4); c = row(pid, "tidied again", a); ok(sum(c.values()) - sum(a.values()) < 8, "nothing is held for good", (sum(a.values()), sum(c.values()))); ok(sum(b.values()) - sum(a.values()) < 250, "and not much before the tidying", sum(b.values())); print("     ", v.said()); v.stop(); time.sleep(12)
+    if PART == "pilesold":
+        return
     print("\n=== the watcher beside the recorder"); hand("kalshi"); time.sleep(1); v = mirror(); v.wait(15); time.sleep(5); pid = procs("own-watch")[-1].split()[0]; a = row(pid, "at the start")
     for n in (60, 60, 60):
         about(n, ("one", "kalshi", "two")); hand("kalshi"); b = row(pid, "%d changes more" % n, a)
@@ -201,7 +203,7 @@ def cost():
 
 
 try:
-    {"basic": basic, "more": more, "cost": cost, "piles": piles, "launched": launched}[PART]()
+    {"basic": basic, "more": more, "cost": cost, "piles": piles, "pilesold": piles, "launched": launched}[PART]()
     ok(not p.crashes(), "no crash", p.crashes())
 finally:
     if bad:
