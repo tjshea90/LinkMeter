@@ -1,6 +1,1 @@
-# round-77 notes
-- CODE WRITTEN (type check exit 0; tools/test.sh passes): RealScreenRules (four words always, withDefault, arg), ScreenPrefs, AdvancedPanel (texts), new FrontWatch (shell helper side),
-  new OwnScreen (phone app side), ScreenEncoder (OWN_SCREEN note, ownCame), BuiltInVideo (ownWords, ownScreen), Screen.videoRun (ownFront, ownWatch), ScreenTab (rw=, asks again at once), ShellMain own-watch.
-- SIMULATED DEVICES: never-merged branch `claude/own-screen-apps-r77-check`, workflow check-r77 (check/own.py parts basic, more, cost; check/pair.py parts own, ownmix, ownmix2, use, switch; check/want.txt picks jobs).
-  First run pushed 2027-01-01 23:2xZ. Results are in the job logs (gh api repos/tjshea90/LinkMeter/actions/runs).
-- NEXT: read the results, repair, then the fresh review (one reviewer, findings to docs/PRERELEASE_REVIEW_v0.2.N.md), then APP_REFERENCE/HANDOFF, then the release (plain tools/checkpoint.sh).
+2027-01-01 evening: the review's eight points: seven repaired (567ff89), 8 left. Full tools/test.sh exit 0, fast_e2e 43/0, activity_e2e 0 failed. Third run of the simulated devices: check-r77 run 62 (53217342683) with this code; GONE_MS is 30 s now, the limits in check/own.py and check/pair.py follow. Next: read it, then release.
