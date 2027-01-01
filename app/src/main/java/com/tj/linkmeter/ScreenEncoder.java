@@ -31,7 +31,8 @@ import java.nio.ByteBuffer;
  *   - a frame-rate cap (max-fps-to-encoder), a constant bitrate that can be changed while it runs, a keyframe on request;
  *   - a display of its own for one app: the app runs on the phone but not on the phone's screen (mode "new").
  *
- * Arguments: stream mirror|new WIDTH HEIGHT KBPS FPS [DPI [avc|hevc [0|1 = variable bitrate]]]. WIDTH and HEIGHT are multiples of 16.
+ * Arguments: stream mirror|new WIDTH HEIGHT KBPS FPS [DPI [avc|hevc [0|1 = variable bitrate [WORDS]]]]. WIDTH and HEIGHT are multiples of 16.
+ * WORDS (round 77, mirror only): the apps that stay on the phone's own screen; while one is in front there is no mirror display ({@link #OWN_SCREEN}).
  * Standard output: one text line, "LMSTREAM <displayId> <width> <height> <formatAttempt> <displayTry> <1 = the display is kept awake by a lock,
  * 0 = the lock was refused, -1 = no display of its own>", then packets [int32 big-endian length][bytes of
  * Annex-B H.264], the same as the phone sends the tablet (a length of 0 is a sign of life, {@link #WOKEN} a note; neither has bytes). Or one
@@ -53,6 +54,8 @@ final class ScreenEncoder {
     /** The kept app is shown again, with a new encoder: H.264, or H.265. */
     static final int RESUMED_AVC = -4;
     static final int RESUMED_HEVC = -5;
+    /** Round 77: an app that stays on the phone's own screen came to the front: the mirror display is gone already, and this ends. */
+    static final int OWN_SCREEN = -6;
     /** A kept app that is shown again and gives no picture for this long: its display is switched off and on once more, twice at most. */
     private static final long NO_PICTURE_MS = 1200;
     /** How long the display is left off then: Android needs a moment to switch it off, longer when the phone is busy. */
@@ -84,6 +87,9 @@ final class ScreenEncoder {
     private static String[] resumeAsked;
     /** The encoder that runs now (null while the app is kept waiting): what the bitrate and keyframe lines are for. */
     private static MediaCodec liveCodec;
+    /** Round 77: such an app is in front on the phone's own screen; and the display to let go then (null: not made yet). Mirror only. */
+    private static volatile boolean ownInFront;
+    private static volatile VirtualDisplay mirrorShown;
 
     /** Never returns: the process ends when the stream does. */
     static void run(String[] a) {
@@ -122,6 +128,8 @@ final class ScreenEncoder {
 
         Context ctx = ShellMain.shellContext();
         fillApplication(ctx);
+        // looks while the encoder below is made, so the start takes no longer
+        final FrontWatch front = mirror && a.length > 9 ? FrontWatch.until(ctx, a[9], ScreenEncoder::ownCame) : null;
 
         final StringBuilder how = new StringBuilder();
         MediaCodec codec = null;
@@ -150,10 +158,20 @@ final class ScreenEncoder {
             return "no " + (hevc ? "H.265" : "H.264") + " encoder would start (" + how + ")";
         }
 
+        if (front != null && front.found(1000)) {
+            let(codec, surface);
+            return OwnScreen.WHY; // in front already: no display is made at all
+        }
         VirtualDisplay vd = null;
         lastDisplayTry = -1;
         if (mirror) {
             vd = mirrorDisplay(ctx, w, h, dpi, surface, how);
+            mirrorShown = vd;
+            if (ownInFront && vd != null) {
+                vd.release(); // it came while the display was being made
+                let(codec, surface);
+                return OwnScreen.WHY;
+            }
         } else {
             vd = newDisplay(ctx, w, h, dpi, surface, how);
         }
@@ -236,6 +254,11 @@ final class ScreenEncoder {
         int offAndOn = 0;
         try {
             while (true) {
+                if (ownInFront) {
+                    out.writeInt(OWN_SCREEN);
+                    out.flush();
+                    break;
+                }
                 int holdS;
                 synchronized (HOLD_LOCK) {
                     holdS = holdAsked;
@@ -378,6 +401,9 @@ final class ScreenEncoder {
                     codec.releaseOutputBuffer(i, false);
                 }
                 if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                    if (ownInFront) {
+                        continue; // the end was asked for by ownCame (the top of this loop)
+                    }
                     synchronized (HOLD_LOCK) {
                         if (holdAsked > 0) {
                             continue; // the end was asked for by "h": the app is kept waiting (the top of this loop)
@@ -400,6 +426,28 @@ final class ScreenEncoder {
             let(codec, null);
         }
         return null;
+    }
+
+    /** Round 77 (FrontWatch's thread): the display goes this moment, whatever the picture loop is waiting for; then the loop ends the video. */
+    private static void ownCame() {
+        ownInFront = true;
+        VirtualDisplay vd = mirrorShown;
+        if (vd != null) {
+            try {
+                vd.release();
+            } catch (RuntimeException ignored) {
+                // already gone
+            }
+        }
+        synchronized (HOLD_LOCK) {
+            if (liveCodec != null) {
+                try {
+                    liveCodec.signalEndOfInputStream(); // the picture loop comes round now, not at its next sign of life
+                } catch (RuntimeException ignored) {
+                    // it comes round by itself
+                }
+            }
+        }
     }
 
     /** A line of the phone app for the encoder that runs now; dropped while the app is kept waiting. */

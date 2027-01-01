@@ -1373,6 +1373,11 @@ final class Screen {
                 return;
             }
         }
+        // Round 77 (OwnScreen): the phone's screen is shared and an app that stays on the phone's own screen is in front there: shown as onScreen
+        // shows one, by screenrecord. Asked here, after the video before this one has ended.
+        final boolean mirrorEngine = !appMode && !onScreen && "1".equals(r.q("eng"));
+        final String ownWords = mirrorEngine ? RealScreenRules.arg(RealScreenRules.withDefault(r.q("rw"))) : "";
+        boolean ownFront = mirrorEngine && OwnScreen.now();
         int[] real = realSize(c);
         String sizeNote = "";
         int tw = (int) Math.max(240, Math.min(1920, r.qLong("w", 720))) / 16 * 16;
@@ -1401,7 +1406,7 @@ final class Screen {
         boolean hevcUsed = false;
         final StringBuilder why = new StringBuilder();
         String hevcFailed = null;
-        final boolean eng = !onScreen && "1".equals(r.q("eng")); // an app that stays on the phone's own screen never gets the built-in engine (it makes a display)
+        final boolean eng = !onScreen && !ownFront && "1".equals(r.q("eng")); // an app that stays on the phone's own screen never gets the built-in engine (it makes a display)
         if (!appMode && eng && SystemClock.elapsedRealtime() < builtInBadUntil) {
             why.append("not tried again for a few minutes after it failed: ").append(builtInBadWhy); // each failed try costs seconds
         } else if (appMode || eng) {
@@ -1447,11 +1452,13 @@ final class Screen {
                 codecNote = ", H.264 (H.265 not tried again for a few minutes after it failed: " + hevcBadWhy + ")";
             } else if ("hevc".equals(r.q("codec"))) {
                 StringBuilder whyHevc = new StringBuilder();
-                built = BuiltInVideo.open(c, !appMode, tw, th, (int) (br / 1000), fps, dpiAsked, true, vbr, !appMode, whyHevc, gone);
+                built = BuiltInVideo.open(c, !appMode, tw, th, (int) (br / 1000), fps, dpiAsked, true, vbr, !appMode, whyHevc, gone, ownWords);
                 if (!own(gone, cur, built)) {
                     return;
                 }
-                if (built == null) {
+                if (built == null && whyHevc.indexOf(OwnScreen.WHY) >= 0) {
+                    ownFront = true; // not the encoder's fault
+                } else if (built == null) {
                     codecNote = ", H.264 (H.265 not used: " + whyHevc.toString().replaceAll("[^\\x20-\\x7e]", " ") + ")";
                     hevcFailed = whyHevc.toString(); // remembered below only if H.264 then works (pre-release R6)
                 } else {
@@ -1459,19 +1466,23 @@ final class Screen {
                     hevcUsed = true;
                 }
             }
-            if (built == null) {
+            if (built == null && !ownFront) {
                 if (codecNote.isEmpty()) {
                     codecNote = ", H.264";
                 }
-                built = BuiltInVideo.open(c, !appMode, tw, th, (int) (br / 1000), fps, dpiAsked, false, vbr, !appMode, why, gone);
+                built = BuiltInVideo.open(c, !appMode, tw, th, (int) (br / 1000), fps, dpiAsked, false, vbr, !appMode, why, gone, ownWords);
                 if (!own(gone, cur, built)) {
                     return;
                 }
+                ownFront = built == null && why.indexOf(OwnScreen.WHY) >= 0;
                 if (built != null && hevcFailed != null) {
                     noteHevcBad(hevcFailed); // H.264 opened where H.265 did not: the H.265 encoder is the problem, not the phone or Shizuku
                 }
             }
-            if (built == null && !appMode && oldMirrorLate) {
+            if (ownFront) {
+                why.setLength(0); // nothing failed: the recorder takes over at once
+                OwnScreen.came();
+            } else if (built == null && !appMode && oldMirrorLate) {
                 why.append(" (an earlier video was still ending)"); // pre-release R13: no pause of the built-in engine for this one
             } else if (built == null && !appMode) {
                 // not tried again for 1 minute after a first failure, 3 after a second, 10 after more (a one-off failure, such as a
@@ -1498,7 +1509,7 @@ final class Screen {
                     codecNote = ", H.264 (H.265 gave no picture: " + why.toString().replaceAll("[^\\x20-\\x7e]", " ") + ")";
                     String hevcWhy = "it gave no picture: " + why;
                     why.setLength(0);
-                    built = BuiltInVideo.open(c, false, tw, th, (int) (br / 1000), fps, dpiAsked, false, vbr, false, why, gone);
+                    built = BuiltInVideo.open(c, false, tw, th, (int) (br / 1000), fps, dpiAsked, false, vbr, false, why, gone, "");
                     if (!own(gone, cur, built)) {
                         return;
                     }
@@ -1528,7 +1539,8 @@ final class Screen {
             Http.err(out, 409, "The phone could not show that app on a display of its own: " + why);
             return;
         }
-        String engine = built != null ? "built-in" + codecNote + (again ? ", the app had waited" : built.setupNote(tw, th)) : (why.length() > 0
+        String engine = built != null ? "built-in" + codecNote + (again ? ", the app had waited" : built.setupNote(tw, th)) : ownFront ? "screenrecord (an app that stays on the phone's own screen is in front)"
+                : (why.length() > 0
                 ? "screenrecord (the built-in engine failed: " + why.toString().replaceAll("[^\\x20-\\x7e]", " ") + ")" : "screenrecord");
         engine = (engine + sizeNote).replaceAll("[^\\x20-\\x7e]", " ");
         if (engine.length() > 400) {
@@ -1616,6 +1628,13 @@ final class Screen {
             rec.firstMs = SystemClock.elapsedRealtime() - rec.t0;
             try {
                 pumpBuiltIn(c, appMode, built, out, r.sock, br, fps, smart, hevcUsed, gone, beat, rec, mine.nudge);
+                if (built.ownScreen && !gone.get()) {
+                    rec.end = OwnScreen.OPENED;
+                    OwnScreen.came();
+                    synchronized (beat.lock) {
+                        sendError(dout, OwnScreen.OPENED); // the tablet asks again, and gets the recorder
+                    }
+                }
                 if (rec.end.isEmpty()) {
                     rec.end = !beat.endWhy.isEmpty() ? beat.endWhy : gone.get() ? "ended by the tablet or a newer request" : "the helper ended";
                 }
@@ -1640,8 +1659,10 @@ final class Screen {
             }
             return;
         }
-        startDark(c, r, appMode);
-        rec.engine = "screenrecord";
+        if (!ownFront) {
+            startDark(c, r, appMode); // round 77: the panel stays on for an app on the phone's own screen, as with ?launch=
+        }
+        rec.engine = ownFront ? "screenrecord (an app on the phone's own screen)" : "screenrecord";
         try {
             // battery audit 2026-12-21 (B-02): sized from the bitrate as the built-in engine's (VideoQueue.sendBuffer: 32 to 128 KB), not a flat
             // 128 KB that Android doubles: on a link that is too slow, screenrecord then feels the slow link sooner and seconds of old
@@ -1650,8 +1671,16 @@ final class Screen {
         } catch (java.net.SocketException ignored) {
             // the system's own size stays
         }
+        final AtomicBoolean ownLeft = new AtomicBoolean(); // round 77: the app was left: this video ends, and the next is the usual engine's again
+        final OwnScreen.Watch ownWatch = !ownFront ? null : new OwnScreen.Watch(c, ownWords, () -> {
+            ownLeft.set(true);
+            Process q = cur.get();
+            if (q != null) {
+                Priv.destroy(q);
+            }
+        });
         try {
-            while (!gone.get()) {
+            while (!gone.get() && !ownLeft.get()) {
                 long started = SystemClock.elapsedRealtime();
                 long bytes = 0;
                 Process p = Priv.spawn("exec screenrecord --output-format=h264 --size " + tw + "x" + th
@@ -1659,7 +1688,7 @@ final class Screen {
                 cur.set(p);
                 Thread rd = null;
                 try {
-                    if (gone.get()) {
+                    if (gone.get() || ownLeft.get()) {
                         break;
                     }
                     // A reader thread hands what screenrecord writes to PacketCutter, which sleeps until bytes arrive (no polling).
@@ -1710,7 +1739,7 @@ final class Screen {
                         rd.interrupt(); // a reader waiting on a full queue must not outlive this run
                     }
                 }
-                if (gone.get()) {
+                if (gone.get() || ownLeft.get()) {
                     break;
                 }
                 if (bytes == 0 && SystemClock.elapsedRealtime() - started < 2500) {
@@ -1725,9 +1754,18 @@ final class Screen {
                     failures = 0;
                 }
             }
+            if (ownLeft.get() && !gone.get()) {
+                rec.end = OwnScreen.LEFT;
+                synchronized (beat.lock) {
+                    sendError(dout, OwnScreen.LEFT);
+                }
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
+            if (ownWatch != null) {
+                ownWatch.close();
+            }
             beat.stop();
             if (rec.end.isEmpty()) {
                 rec.end = !beat.endWhy.isEmpty() ? beat.endWhy : gone.get() ? "ended by the tablet or a newer request" : "";
@@ -2353,6 +2391,7 @@ final class Screen {
                             return;
                         }
                         if (len < 0 || len > (4 << 20)) {
+                            b.ownScreen |= len == ScreenEncoder.OWN_SCREEN; // round 77; read again after the pump has ended
                             return; // the helper ended (or sent nonsense)
                         }
                         pic = new byte[len + 4];

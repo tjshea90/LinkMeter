@@ -5,7 +5,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Tablet side, pure (tested offline): which apps of "Run app" must stay on the phone's OWN screen.
+ * Pure (tested offline): which apps must stay on the phone's OWN screen, for "Run app" (the tablet decides) and for the sharing of the phone's
+ * screen (round 77: the phone's helper does, {@link FrontWatch}).
  *
  * Why (field report 2026-12-09): Novig rejected the phone's location as spoofed or remotely controlled when it was shown through Run
  * app, but not when the phone's screen was shared and controlled the ordinary way. Run app puts an app on a display of its own (a
@@ -14,19 +15,23 @@ import java.util.Locale;
  * screen, the tablet shows the phone's screen and sends the touches there, and nothing else about the phone is changed for it
  * (no text size, density, panel or black screen, no sound capture unless asked).
  *
- * The list is a few words the user may change (Options > "Apps that stay on the phone's own screen"); an app is on it when a word
- * is part of its package name or its label. The default is just "novig".
+ * The list is a few words; an app is on it when a word is part of its package name or its label. Four are always on it (round 77, Tj:
+ * "always open and use them on the phone's own screen just like novig app already does"), the user adds more in Options > "Apps that stay
+ * on the phone's own screen".
  */
 final class RealScreenRules {
     private RealScreenRules() {}
 
-    /** What the list is until the user changes it. */
-    static final String DEFAULT_WORDS = "novig";
+    /**
+     * Always on the list. Each is part of the app's package (us.novig.app, com.polymarket.android, com.prophetxsweepstake, com.kalshi.mobile)
+     * and of its name. "prophetx", not "prophet": other apps are called Prophet.
+     */
+    static final String DEFAULT_WORDS = "novig, polymarket, prophetx, kalshi";
     /** A word shorter than this (letters and digits only) would match half the phone's apps, so it is ignored. */
     static final int MIN_WORD = 3;
-    /** At most this many words are kept, and no more than this many characters are stored. */
-    static final int MAX_WORDS = 30;
-    static final int MAX_TEXT = 400;
+    /** At most this many words are kept, and no more than this many characters are stored: the user's 30 and 400, and room for the four above. */
+    static final int MAX_WORDS = 34;
+    static final int MAX_TEXT = 440;
 
     /** The words of the text: separated by commas, semicolons or lines; lower case; short words dropped; each once; in order. Never null. */
     static List<String> words(String text) {
@@ -53,6 +58,26 @@ final class RealScreenRules {
         StringBuilder sb = new StringBuilder();
         for (String w : words(text)) {
             sb.append(sb.length() > 0 ? ", " : "").append(w);
+        }
+        return sb.toString();
+    }
+
+    /** The list that counts: the four that are always on it, then the user's own words (round 77: a list saved before that has only "novig"). */
+    static String withDefault(String saved) {
+        List<String> all = words(DEFAULT_WORDS);
+        for (String w : words(saved)) {
+            if (!all.contains(w)) {
+                all.add(w);
+            }
+        }
+        return String.join(", ", all);
+    }
+
+    /** The same list for the phone's helper: letters, digits and commas only, so it can stand in a shell command as it is. */
+    static String arg(String text) {
+        StringBuilder sb = new StringBuilder();
+        for (String w : words(text)) {
+            sb.append(sb.length() > 0 ? "," : "").append(squash(w));
         }
         return sb.toString();
     }

@@ -54,6 +54,8 @@ final class BuiltInVideo {
     int displayTry = -1;
     /** Round 61: the lock that keeps the app's own display from falling asleep was refused; the helper keeps telling Android it is in use instead. */
     boolean awakeRefused;
+    /** Round 77: the helper ended because an app that stays on the phone's own screen came to the front (ScreenEncoder.OWN_SCREEN). */
+    volatile boolean ownScreen;
 
     private BuiltInVideo(Process p, DataInputStream in, int displayId, byte[] first) {
         this.proc = p;
@@ -86,21 +88,23 @@ final class BuiltInVideo {
     /** Starts the helper and waits for its first picture. Returns null and says why in {@code why} when it does not come. */
     static BuiltInVideo open(Context c, boolean mirror, int w, int h, int kbps, int fps, int dpi, boolean hevc, boolean vbr, boolean waitFirst,
             StringBuilder why) {
-        return open(c, mirror, w, h, kbps, fps, dpi, hevc, vbr, waitFirst, why, null);
+        return open(c, mirror, w, h, kbps, fps, dpi, hevc, vbr, waitFirst, why, null, "");
     }
 
     /**
      * As above; gone (may be null) ends the start at once when a newer request ended this one (round 44, Gemini B2, Mica F3): the wait for
      * the helper's first line and for its first picture look at it every tenth of a second, so the newer request no longer waits up to
-     * 10 s for an old start and then runs a second encoder beside it.
+     * 10 s for an old start and then runs a second encoder beside it. ownWords (mirror only, "" for none): the apps that end it, or keep it
+     * from starting ({@code why} is {@link OwnScreen#WHY} then).
      */
     static BuiltInVideo open(Context c, boolean mirror, int w, int h, int kbps, int fps, int dpi, boolean hevc, boolean vbr, boolean waitFirst,
-            StringBuilder why, java.util.concurrent.atomic.AtomicBoolean gone) {
+            StringBuilder why, java.util.concurrent.atomic.AtomicBoolean gone, String ownWords) {
         Process p = null;
         try {
             // the helper's own error text goes to a file the phone app reads when the helper fails (the pipe carries the video)
             p = Priv.spawn(Cells.mainCommandExec(c, "stream " + (mirror ? "mirror" : "new") + " " + w + " " + h + " " + kbps + " " + fps
-                    + " " + dpi + " " + (hevc ? "hevc" : "avc") + " " + (vbr ? 1 : 0)) + " 2>" + ERR_FILE);
+                    + " " + dpi + " " + (hevc ? "hevc" : "avc") + " " + (vbr ? 1 : 0)
+                    + (mirror && !ownWords.isEmpty() ? " " + ownWords : "")) + " 2>" + ERR_FILE);
             final Process fp = p;
             LIVE.add(fp);
             Thread live = new Thread(() -> {
@@ -217,6 +221,10 @@ final class BuiltInVideo {
             Thread.currentThread().interrupt();
         }
         if (pic[0] == null) {
+            if (ownScreen) {
+                why.append(OwnScreen.WHY);
+                return false;
+            }
             why.append("no first picture in ").append(ms / 1000).append(" seconds").append(errFile());
             return false;
         }
@@ -373,6 +381,7 @@ final class BuiltInVideo {
                 heldNote = len; // the app is to wait although it was only just being shown again (or is shown again already): for awaitNote
                 return null;
             }
+            ownScreen |= len == ScreenEncoder.OWN_SCREEN;
             if (len < 0 || len > (4 << 20)) {
                 return null;
             }

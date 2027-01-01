@@ -46,6 +46,7 @@ import java.util.function.IntPredicate;
  *   bt-disconnect ADDR   the same the other way round
  *   bt-battery ADDR      "OK 78": the battery level a connected Bluetooth device reported (the hidden BluetoothDevice.getBatteryLevel(), else
  *                        the device's battery line in the Bluetooth service's own dump); "OK -1" when nothing says (docs/FLOATING_PHONE.md)
+ *   own-watch WORDS      returns when no app that stays on the phone's own screen has been in front for some seconds (FrontWatch)
  *   warp on|off          press the 1.1.1.1 app's own quick settings tile and say what the phone's VPN is afterwards (WarpHelper, docs/WARP.md)
  *   vpn-owner            "OK UID NETWORK": whose VPN is up (-1 0: none)
  *   hotspot-start        switch the Wi-Fi hotspot on (the system's tethering service, as the shell user), and say whether it
@@ -96,6 +97,9 @@ public final class ShellMain {
         }
         if (a[0].startsWith("bt-")) {
             return bluetooth(a);
+        }
+        if (a[0].equals("own-watch")) {
+            return a.length < 2 ? "ERR no words" : FrontWatch.untilLeft(a[1]);
         }
         if (a[0].equals("audio")) {
             AudioHelper.run(a); // writes the phone's sound to standard output and ends the process itself

@@ -965,7 +965,9 @@ final class ScreenTab extends Tab {
                 // round 43 (Gemini C3): while the tab keeps the phone's screen on, the phone holds it on (dimmed) for as long as this video
                 // is watched; its own screen timeout used to end a video that was only being watched
                 + (prefs.keepIndex() > 0 ? "&hold=1" : "")
-                + prefs.codecQuery() + stagesQuery();
+                + prefs.codecQuery() + stagesQuery()
+                // round 77: the apps the phone shows with the plain recorder while they are in front (OwnScreen); an older phone ignores it
+                + (prefs.builtInEngine() ? "&rw=" + Http.enc(prefs.realScreenWords()) : "");
         panelAsked = false;
         boolean tune = prefs.lowDelay() == 1 || (prefs.lowDelay() == 0 && !tuneOff);
         setStatus("Starting video…");
@@ -1095,6 +1097,9 @@ final class ScreenTab extends Tab {
         act.ui.postDelayed(() -> noPictureCheck(gen, false), 8000);
     }
 
+    /** Round 77: when the phone last ended a video for an app that stays on its own screen ({@link #videoEnded}). */
+    private long ownChangeAt = -2001;
+
     /** Asks the phone what it did with "panel off" for this video, for the Information box and a short message. */
     private void askPanel(final int gen) {
         if (gen != videoGen || !shown) {
@@ -1125,6 +1130,14 @@ final class ScreenTab extends Tab {
         }
         final boolean damaged = quickResync;
         quickResync = false;
+        long sinceOwn = SystemClock.elapsedRealtime() - ownChangeAt;
+        if ((why.equals(OwnScreen.OPENED) || why.equals(OwnScreen.LEFT)) && shown && mode == 0 && surfaceReady && sinceOwn > 2000) {
+            // Round 77: nothing broke. The phone changes how it shows its screen, because an app that stays there was opened or left: the next
+            // video is asked for at once (more often than every 2 s only through the waits below). The last picture stays meanwhile.
+            ownChangeAt = SystemClock.elapsedRealtime();
+            startVideo();
+            return;
+        }
         if (damaged) {
             // A picture was cut on the way: what the decoder shows is wrong until the next keyframe, so start the
             // video again (the phone sends a keyframe first). Four times in a row means this will not get better.

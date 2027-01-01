@@ -279,11 +279,11 @@ final class ScreenPrefs {
 
     /**
      * The words (see {@link RealScreenRules}) that name the apps Run app must NOT give a display of its own: they are opened on the phone's
-     * own screen and shown the way the phone's screen is shared. Novig by default (it refused the phone's location on a display of its own).
-     * An empty text is the user's choice too: every app gets its own display.
+     * own screen and shown the way the phone's screen is shared. Novig, Polymarket, ProphetX and Kalshi always (round 77), whatever was saved
+     * before; the user's own words come after them.
      */
     String realScreenWords() {
-        return Cfg.getStr(c, "realScreenWords", RealScreenRules.DEFAULT_WORDS);
+        return RealScreenRules.withDefault(Cfg.getStr(c, "realScreenWords", ""));
     }
 
     void setRealScreenWords(String v) {
