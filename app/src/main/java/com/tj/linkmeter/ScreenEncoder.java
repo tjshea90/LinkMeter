@@ -168,7 +168,7 @@ final class ScreenEncoder {
             vd = mirrorDisplay(ctx, w, h, dpi, surface, how);
             mirrorShown = vd;
             if (ownInFront && vd != null) {
-                vd.release(); // it came while the display was being made
+                letMirror(); // it came while the display was being made
                 let(codec, surface);
                 return OwnScreen.WHY;
             }
@@ -428,9 +428,7 @@ final class ScreenEncoder {
         return null;
     }
 
-    /** Round 77 (FrontWatch's thread): the display goes this moment, whatever the picture loop is waiting for; then the loop ends the video. */
-    private static void ownCame() {
-        ownInFront = true;
+    private static void letMirror() {
         VirtualDisplay vd = mirrorShown;
         if (vd != null) {
             try {
@@ -439,6 +437,12 @@ final class ScreenEncoder {
                 // already gone
             }
         }
+    }
+
+    /** Round 77 (FrontWatch's thread): the display goes this moment, whatever the picture loop is waiting for; then the loop ends the video. */
+    private static void ownCame() {
+        ownInFront = true;
+        letMirror();
         synchronized (HOLD_LOCK) {
             if (liveCodec != null) {
                 try {

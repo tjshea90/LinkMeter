@@ -277,7 +277,9 @@ final class AdvancedPanel {
 
             @Override
             public void afterTextChanged(android.text.Editable s) {
+                String before = prefs.realScreenWords();
                 prefs.setRealScreenWords(s.toString());
+                dirtyVideo |= !before.equals(prefs.realScreenWords()); // round 77: the phone gets the list with the Screen tab's video
             }
         });
         col.addView(realBox, Ui.lp(c, 4));
@@ -290,7 +292,7 @@ final class AdvancedPanel {
                 + "(the Sound button in the app's side panel turns the sound on). The picture is the phone's own shape, so on a wide tablet it "
                 + "is narrower than an app on a display of its own. A word is part of the app's name or package, 3 letters or more "
                 + "(for example: novig, kalshi). Applies the next time an app is opened. When you open one of them by hand in the Screen tab, the "
-                + "picture changes to the plain screen recorder while it is in front (a short stop), and back a few seconds after you leave it."), Ui.lp(c, 2));
+                + "picture changes to the plain screen recorder while it is in front (a short stop), and back half a minute after you leave it."), Ui.lp(c, 2));
         col.addView(Ui.text(c, "App size on this tablet", 13, Ui.FG, false), Ui.lp(c, 8));
         int sizeAt = 1;
         for (int i = 0; i < ScreenPrefs.APP_SIZES.length; i++) {

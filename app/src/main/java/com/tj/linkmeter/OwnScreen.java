@@ -24,6 +24,8 @@ final class OwnScreen {
     /** A tablet that asks again within this time (the change itself, or a link that dropped) gets the recorder without trying the engine first. */
     private static final long AGAIN_MS = 10_000;
 
+    private static final String HELD = "an app that stays on the phone's own screen is in front";
+
     private static final Object LOCK = new Object();
     private static int shown; // guarded by LOCK: videos that show such an app now
     private static long until; // guarded by LOCK
@@ -43,7 +45,7 @@ final class OwnScreen {
         synchronized (LOCK) {
             until = SystemClock.elapsedRealtime() + AGAIN_MS;
         }
-        HeldApp.end("an app that stays on the phone's own screen is in front");
+        HeldApp.end(HELD);
     }
 
     /** The recorder's video of such an app; {@code left} runs once when the app was left. Always {@link #close} it. */
@@ -67,7 +69,6 @@ final class OwnScreen {
 
         private void run() {
             SystemClock.sleep(1500); // the first picture goes first: starting a helper takes a moment of the processor
-            HeldApp.end("an app that stays on the phone's own screen is in front"); // one that only began to wait while this was starting
             String said = null;
             try {
                 Process p;
@@ -81,7 +82,9 @@ final class OwnScreen {
                 String line;
                 while ((line = r.readLine()) != null) {
                     said = line;
-                    if (line.equals("OK left")) {
+                    if (line.equals(FrontWatch.IN_FRONT)) {
+                        HeldApp.end(HELD); // one that only began to wait while this was starting
+                    } else if (line.equals("OK left")) {
                         break;
                     }
                 }

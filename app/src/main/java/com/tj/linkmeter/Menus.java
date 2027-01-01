@@ -53,7 +53,9 @@ final class Menus {
     /**
      * Opens an app's launcher screen on the phone's OWN screen, the plain way a person would: no display of its own. For the apps that must
      * stay on the real screen (RealScreenRules: Novig rejected the phone's location when it ran on a display of its own). Same rules as
-     * every screen here: by name only, and only a name MenuScan accepts. Returns null when it opened, else why not.
+     * every screen here: by name only, and only a name MenuScan accepts. Opened as its icon opens it (round 77, as openOnDisplay since round 44):
+     * an app that is open already comes forward as it was; by the bare name it could get a second first screen on top, at every reconnect.
+     * Returns null when it opened, else why not.
      */
     static String openOnScreen(String component) throws IOException {
         if (!MenuScan.isComponent(component)) {
@@ -62,7 +64,8 @@ final class Menus {
         if (!MenuScan.safeScreen(component)) {
             return "this app does not open that screen: its name suggests it can erase, reset, flash or unlock the phone";
         }
-        Priv.Result r = Priv.run("am start -n '" + component + "' 2>&1 | head -8", 20);
+        Priv.Result r = Priv.run("am start -n '" + component + "' -a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
+                + " 2>&1 | head -8", 20);
         return MenuScan.started(r.out) ? null : firstLines(r.out);
     }
 
