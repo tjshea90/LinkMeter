@@ -73,9 +73,10 @@ jobs:
           - { part: ownmix2, phone: new, tablet: old }
           - { part: use, phone: new, tablet: new, again: 1 }
           - { part: use, phone: new, tablet: new, again: 2 }
-          - { part: use, phone: old, tablet: old, again: 1 }
-          - { part: use, phone: old, tablet: old, again: 2 }
-          - { part: use, phone: old, tablet: old, again: 3 }
+          - { part: use, phone: new, tablet: new, again: 3 }
+          - { part: use, phone: new, tablet: new, again: 4 }
+          - { part: use, phone: new, tablet: new, again: 5 }
+          - { part: use, phone: new, tablet: new, again: 6 }
           - { part: switch, phone: new, tablet: new }
     env: { ANDROID_AVD_HOME: /home/runner/avd }
     steps:
