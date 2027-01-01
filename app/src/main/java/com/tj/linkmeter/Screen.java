@@ -1661,8 +1661,8 @@ final class Screen {
         }
         if (!ownFront) {
             startDark(c, r, appMode);
-        } else if ("1".equals(r.q("panel"))) {
-            AppDark.restore(c); // round 77: the panel is on for an app on the phone's own screen, as with ?launch=, and not 5 s after the video before
+        } else {
+            AppDark.restore(c); // round 77: as with ?launch=: a panel that Run app or the panel option left dark is on for an app on the phone's own screen
         }
         rec.engine = ownFront ? "screenrecord (an app on the phone's own screen)" : "screenrecord";
         try {

@@ -196,13 +196,14 @@ final class AppDrawer extends FrameLayout {
         String[] pkgs = new String[n];
         long[] updated = new long[n];
         boolean[] real = new boolean[n];
+        List<String> words = RealScreenRules.words(realWords);
         for (int i = 0; i < n; i++) {
             JSONObject o = arr.optJSONObject(i);
             labels[i] = o == null ? "" : o.optString("n");
             pkgs[i] = o == null ? "" : o.optString("p");
             updated[i] = o == null ? 0 : o.optLong("u", 0);
             // an app that stays on the phone's own screen says so (Options > Apps that stay on the phone's own screen)
-            real[i] = !pkgs[i].isEmpty() && RealScreenRules.stays(pkgs[i], labels[i], realWords);
+            real[i] = !pkgs[i].isEmpty() && RealScreenRules.staysBy(pkgs[i], labels[i], words);
         }
         return new DrawerModel(labels, pkgs, updated, real, recent, current);
     }

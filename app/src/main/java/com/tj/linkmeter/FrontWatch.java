@@ -23,8 +23,8 @@ import java.util.Map;
  * nothing more than before. An Android that does not take the listener is asked once a second instead.
  */
 final class FrontWatch {
-    /** An app counts as left when none of them was in front for this long: a sign-in page or a look at another app is no leaving. */
-    static final long GONE_MS = 4000;
+    /** An app counts as left when none of them was in front for this long: a sign-in code fetched from the mail app is no leaving. */
+    static final long GONE_MS = 30_000;
     private static final long ASK_MS = 1000;
     /** Android reports an app's start in several steps: between two looks at least this much. */
     private static final long GAP_MS = 50;
@@ -94,6 +94,9 @@ final class FrontWatch {
         }
     }
 
+    /** What "own-watch" prints once, when it first sees one of the apps in front. */
+    static final String IN_FRONT = "in front";
+
     /** "own-watch WORDS": returns when none of the apps has been in front for {@link #GONE_MS}. The end of the input ends the process. */
     static String untilLeft(String words) throws Exception {
         Thread in = new Thread(() -> {
@@ -111,10 +114,16 @@ final class FrontWatch {
         FrontWatch w = new FrontWatch(ShellMain.shellContext(), words);
         w.listen();
         long gone = 0;
+        boolean said = false;
         while (true) {
             long now = SystemClock.elapsedRealtime();
             if (w.look()) {
                 gone = 0;
+                if (!said) {
+                    said = true;
+                    System.out.println(IN_FRONT);
+                    System.out.flush();
+                }
             } else if (gone == 0) {
                 gone = now;
             } else if (now - gone >= GONE_MS) {

@@ -779,8 +779,9 @@ ROUND 77 (2027-01-01, `docs/OWN_SCREEN_R77.md`): Polymarket, ProphetX and Kalshi
   for Android's task changes (any word from it means "look again", nothing runs on a clock), then one look at the tasks that can be seen on display 0. One of the apps in front: the mirror display is released at once
   (`ownCame`), packet length `OWN_SCREEN` (-6), the helper ends, `Screen.videoRun` ends the video with the words `OwnScreen.OPENED`, and the tablet asks again at once (`ScreenTab.videoEnded`; an older tablet through its usual
   wait). Found in front at the helper's start: no display is made, and the same request goes on with screenrecord.
-- WHILE IT IS IN FRONT: screenrecord, as for `?launch=`; the panel option is not used for it; a waiting Run app display (`HeldApp`) is closed. `OwnScreen.Watch` runs the small helper `ShellMain own-watch`, which ends when none of
-  the apps was in front for 4 s (`FrontWatch.GONE_MS`); the video then ends with `OwnScreen.LEFT` and the next one is the built-in engine's. A new request within 10 s of the last one begins with screenrecord (`OwnScreen.now`).
+- WHILE IT IS IN FRONT: screenrecord, as for `?launch=`; the phone's panel, when Run app or the panel option left it off, is switched on (`AppDark.restore`); a waiting Run app display (`HeldApp`) is closed. `OwnScreen.Watch` runs the small helper `ShellMain own-watch`, which ends when none of
+  the apps was in front for 30 s (`FrontWatch.GONE_MS`: a code fetched from the mail app is no leaving); the video then ends with `OwnScreen.LEFT` and the next one is the built-in engine's. A new request within 10 s of the last one begins with screenrecord (`OwnScreen.now`).
+- RUN APP opens such an app as its icon does (`Menus.openOnScreen`, MAIN + LAUNCHER after the name, as `openOnDisplay`): one that is open comes forward as it was, at every reconnect too.
 - NOT COVERED, on purpose (small job): a link tapped in an app of Run app that opens one of the four on that app's display; the pictures mode and the "screenrecord" engine choice need nothing (they make no display).
 - NOTHING IS HIDDEN from these apps: they can still read what Android tells any app (developer options, debugging, Shizuku installed, an accessibility service). This only leaves out the extra display.
 

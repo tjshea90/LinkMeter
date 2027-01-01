@@ -84,9 +84,14 @@ final class RealScreenRules {
 
     /** True when this app must stay on the phone's own screen: a word of the list is part of its package name or its label. */
     static boolean stays(String pkg, String label, String text) {
+        return staysBy(pkg, label, words(text));
+    }
+
+    /** The same for many apps: the list is read once ({@link #words}). */
+    static boolean staysBy(String pkg, String label, List<String> words) {
         String ps = squash(pkg == null ? "" : pkg);
         String ls = squash(label == null ? "" : label);
-        for (String w : words(text)) {
+        for (String w : words) {
             String s = squash(w); // letters and digits only: "Draft Kings", "draftkings" and "com.draftkings.app" are the same name
             if (ps.contains(s) || ls.contains(s)) {
                 return true;

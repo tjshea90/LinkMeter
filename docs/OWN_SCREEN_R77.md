@@ -29,6 +29,10 @@ The words are `novig`, `polymarket`, `prophetx`, `kalshi`: each is in the packag
 2. Screen tab with the built-in engine: the phone's helper (`ScreenEncoder`, mirror only) watches which app is in front on the phone's own screen (`FrontWatch`:
    Android tells it when the apps in front change; no clock, no question while nothing changes). When one of the listed apps comes to the front it lets the
    mirror display go at once and ends; found in front at the start, the display is never made. The tablet asks again by itself and gets the `screenrecord`
-   picture, as for Novig in Run app. While that runs, a small helper watches the same way and, a few seconds after the last listed app has left the front, ends
+   picture, as for Novig in Run app. While that runs, a small helper watches the same way and, half a minute after the last listed app has left the front, ends
    the video, and the next one is the usual engine again.
+   Half a minute (`FrontWatch.GONE_MS`), not a few seconds: a code fetched from the mail app is no leaving, and no display comes and goes around it.
 3. An app that waits for the tablet on a display of its own (`HeldApp`) is closed then, as it is when Novig is opened from Run app.
+4. The phone's panel, when Run app or the experimental panel option left it off, is switched on for such an app (`AppDark.restore`).
+5. Run app opens such an app as its icon does (`Menus.openOnScreen`: MAIN + LAUNCHER, as `openOnDisplay` since round 44), so one that is open already comes
+   forward as it was and does not get a second first screen on top.
