@@ -71,7 +71,11 @@ jobs:
           - { part: own, phone: new, tablet: new }
           - { part: ownmix, phone: old, tablet: new }
           - { part: ownmix2, phone: new, tablet: old }
-          - { part: use, phone: new, tablet: new }
+          - { part: use, phone: new, tablet: new, again: 1 }
+          - { part: use, phone: new, tablet: new, again: 2 }
+          - { part: use, phone: old, tablet: old, again: 1 }
+          - { part: use, phone: old, tablet: old, again: 2 }
+          - { part: use, phone: old, tablet: old, again: 3 }
           - { part: switch, phone: new, tablet: new }
     env: { ANDROID_AVD_HOME: /home/runner/avd }
     steps:
@@ -88,4 +92,4 @@ jobs:
         run: PYTHONPATH=lab-src:check python3 -u check/pair.py w/s/${{ matrix.phone }}.apk w/s/${{ matrix.tablet }}.apk w/s ${{ matrix.part }}
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: "pair-${{ matrix.part }}-${{ matrix.phone }}-${{ matrix.tablet }}", path: out, retention-days: 5 }
+        with: { name: "pair-${{ matrix.part }}-${{ matrix.phone }}-${{ matrix.tablet }}-${{ matrix.again }}", path: out, retention-days: 5 }

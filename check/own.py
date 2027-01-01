@@ -94,7 +94,7 @@ def opened(pkg, how):
 
 
 def left(w, how):
-    a = time.time(); home(); ok(over(w, 12), "%s left: the video ends" % how, w.said()); ok(w.err == LEFT, "%s left: and says why" % how, w.err); t = time.time() - a; ok(3.5 < t < 8, "%s left: a few seconds later" % how, "%.1f s" % t)
+    a = time.time(); home(); ok(over(w, 12), "%s left: the video ends" % how, w.said()); ok(w.err == LEFT, "%s left: and says why" % how, w.err) or print("     " + "\n     ".join(l[:300] for l in p.sh("logcat -d -v time -s lmfront:I | tail -25").splitlines())); t = time.time() - a; ok(3.5 < t < 8, "%s left: a few seconds later" % how, "%.1f s" % t)
     v = mirror(); ok(v.wait(15), "%s left: shared again" % how, v.said()); ok(engine(v).startswith("built-in"), "%s left: by the usual engine" % how, engine(v)); v.stop(); time.sleep(1.5); ok(not procs("own-watch|ShellMain stream|screenrecord"), "%s left: nothing of it still runs" % how, procs("own-watch|ShellMain stream|screenrecord"))
 
 
@@ -172,7 +172,7 @@ try:
 finally:
     if bad:
         print(str(T.ask("GET", "/probe", 120)[1])[-9000:]); print(p.sh("cat /data/local/tmp/linkmeter-stream.err; logcat -d -v time -s lmnote:I | tail -40"))
-    print("\n%s: %d checks, %d failed" % (PART, n[0], len(bad)))
+    f = p.sh("logcat -d -v time -s lmfront:I").splitlines(); print("     the watcher's looks in the log:", len(f), "asks by the clock:", len([1 for l in f if "ASKS" in l])); print("\n%s: %d checks, %d failed" % (PART, n[0], len(bad)))
     for b in bad:
         print("  FAILED:", b)
 sys.exit(1 if bad else 0)

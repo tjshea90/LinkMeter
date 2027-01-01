@@ -278,3 +278,13 @@ if "awaitNote(true, ms) == ScreenEncoder.HELD;" in t:  # not in the released one
     t = t.replace("        return awaitNote(false, ms);\n", "        long labT = android.os.SystemClock.elapsedRealtime(); int labNote = awaitNote(false, ms);\n        HotspotJournal.lab(\"resumed \" + labNote + \" after \" + (android.os.SystemClock.elapsedRealtime() - labT) + \" ms\"); return labNote;\n")
     assert t.count("labT") == 4, t.count("labT")
     open(J, "w").write(t)
+
+# round 77: what the watcher of the apps in front saw, each time it looked (tag lmfront)
+J = D + "FrontWatch.java"
+import os
+if os.path.exists(J):
+    t = open(J).read()
+    k = "            boolean top = true;\n"
+    assert t.count(k) == 1
+    t = t.replace(k, "            StringBuilder lab = new StringBuilder();\n            for (ActivityManager.RunningTaskInfo t : tasks) {\n                lab.append(' ').append(t.topActivity == null ? \"-\" : t.topActivity.getPackageName()).append('/').append(field(t, \"displayId\", -9)).append('/').append(field(t, \"isVisible\", -9));\n            }\n            android.util.Log.i(\"lmfront\", (told ? \"told\" : \"ASKS EVERY SECOND\") + lab);\n" + k)
+    open(J, "w").write(t)
