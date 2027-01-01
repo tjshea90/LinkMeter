@@ -423,8 +423,9 @@ final class ScreenTab extends Tab {
         if (mode == 0 && gotFrame) {
             // the built-in engine was asked for but the phone fell back to screenrecord (round 35): said where it is seen, not only in
             // Information, since the old recorder's picture is softer and slower to recover (the reason is in Information)
-            boolean fellBack = prefs.builtInEngine() && engineText.startsWith("screenrecord");
-            setStatus("Live video · " + ScreenPrefs.PRESETS[prefs.preset()] + (fellBack ? " · old recorder (built-in engine failed, see Information)" : "")
+            boolean own = engineText.startsWith(OwnScreen.ENGINE); // round 77: nothing failed
+            boolean fellBack = prefs.builtInEngine() && engineText.startsWith("screenrecord") && !own;
+            setStatus("Live video · " + ScreenPrefs.PRESETS[prefs.preset()] + (own ? " · an app that stays on the phone's own screen" : fellBack ? " · old recorder (built-in engine failed, see Information)" : "")
                     + (prefs.showStats() ? " · " + fps + " fps · " + kbps + " kbit/s (peak " + peak + ")" : ""));
             if (hud != null) {
                 hud.setText(prefs.showStats() && !typing ? fps + " fps\n" + kbps + " k" : "");

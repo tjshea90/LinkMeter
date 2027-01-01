@@ -772,6 +772,18 @@ Decisions and texts: `ShotRules` (tested). Never a LinkMeter display for the pho
 
 ## Apps that stay on the phone's own screen (2026-12-09 twenty-sixth round, NOT RUN ON A DEVICE)
 
+ROUND 77 (2027-01-01, `docs/OWN_SCREEN_R77.md`): Polymarket, ProphetX and Kalshi as Novig, and not only from Run app.
+- THE LIST: `RealScreenRules.DEFAULT_WORDS` = novig, polymarket, prophetx, kalshi, always on it whatever the tablet has saved (`withDefault`, used by `ScreenPrefs.realScreenWords`); the user's own words come behind them.
+  Where the text below says that the default is `novig`, or that an empty list gives every app a display, this replaces it.
+- THE SCREEN TAB with the built-in engine: `ScreenTab` sends the list (`&rw=`; without it, an older tablet, the phone takes the four). The engine's helper (`ScreenEncoder`, mirror only) has a `FrontWatch`: a listener
+  for Android's task changes (any word from it means "look again", nothing runs on a clock), then one look at the tasks that can be seen on display 0. One of the apps in front: the mirror display is released at once
+  (`ownCame`), packet length `OWN_SCREEN` (-6), the helper ends, `Screen.videoRun` ends the video with the words `OwnScreen.OPENED`, and the tablet asks again at once (`ScreenTab.videoEnded`; an older tablet through its usual
+  wait). Found in front at the helper's start: no display is made, and the same request goes on with screenrecord.
+- WHILE IT IS IN FRONT: screenrecord, as for `?launch=`; the panel option is not used for it; a waiting Run app display (`HeldApp`) is closed. `OwnScreen.Watch` runs the small helper `ShellMain own-watch`, which ends when none of
+  the apps was in front for 4 s (`FrontWatch.GONE_MS`); the video then ends with `OwnScreen.LEFT` and the next one is the built-in engine's. A new request within 10 s of the last one begins with screenrecord (`OwnScreen.now`).
+- NOT COVERED, on purpose (small job): a link tapped in an app of Run app that opens one of the four on that app's display; the pictures mode and the "screenrecord" engine choice need nothing (they make no display).
+- NOTHING IS HIDDEN from these apps: they can still read what Android tells any app (developer options, debugging, Shizuku installed, an accessibility service). This only leaves out the extra display.
+
 THE USER SAID: Run app made Novig reject the phone's location (spoofing / remote control); the ordinary remote control of the phone's screen did not. "Make Novig always open on the
 phone, on the phone screen, nothing that could trigger spoofing or remote detection; other apps keep Run app."
 - CAUSE (by reading, not seen on the device): Run app (`Screen.video` app mode) runs the app ON a virtual display made by `ScreenEncoder.newDisplay`: `DisplayManager.createVirtualDisplay("LinkMeter", ...)`

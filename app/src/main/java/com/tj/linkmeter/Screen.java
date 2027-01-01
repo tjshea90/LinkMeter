@@ -1539,7 +1539,7 @@ final class Screen {
             Http.err(out, 409, "The phone could not show that app on a display of its own: " + why);
             return;
         }
-        String engine = built != null ? "built-in" + codecNote + (again ? ", the app had waited" : built.setupNote(tw, th)) : ownFront ? "screenrecord (an app that stays on the phone's own screen is in front)"
+        String engine = built != null ? "built-in" + codecNote + (again ? ", the app had waited" : built.setupNote(tw, th)) : ownFront ? OwnScreen.ENGINE
                 : (why.length() > 0
                 ? "screenrecord (the built-in engine failed: " + why.toString().replaceAll("[^\\x20-\\x7e]", " ") + ")" : "screenrecord");
         engine = (engine + sizeNote).replaceAll("[^\\x20-\\x7e]", " ");
@@ -1660,7 +1660,9 @@ final class Screen {
             return;
         }
         if (!ownFront) {
-            startDark(c, r, appMode); // round 77: the panel stays on for an app on the phone's own screen, as with ?launch=
+            startDark(c, r, appMode);
+        } else if ("1".equals(r.q("panel"))) {
+            AppDark.restore(c); // round 77: the panel is on for an app on the phone's own screen, as with ?launch=, and not 5 s after the video before
         }
         rec.engine = ownFront ? "screenrecord (an app on the phone's own screen)" : "screenrecord";
         try {

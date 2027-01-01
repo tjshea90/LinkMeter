@@ -632,3 +632,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2026-12-30T23:04:33Z docs: the tablet's measured specs (TABLET_SPEC.md), named first in CLAUDE.md, AGENTS.md and HANDOFF.md; old specs replaced
 - 2027-01-01T22:48:24Z WORK IN PROGRESS (not finished, not built): round 77 begins: the user's words, what the code does now, the design (docs/OWN_SCREEN_R77.md); next: the code
 - 2027-01-01T22:56:24Z WORK IN PROGRESS (not finished, not built): round 77: code written and type-checked, rule tests added; next: simulated devices (never-merged branch claude/own-screen-apps-r77-check)
+- 2027-01-01T23:11:16Z WORK IN PROGRESS (not finished, not built): round 77: simulated devices showed that the way back to the usual picture was sometimes missed (Android's last word comes before the app is gone): looked at again 0.3, 1 and 2.5 s after it; panel option, the tablet's words, APP_REFERENCE

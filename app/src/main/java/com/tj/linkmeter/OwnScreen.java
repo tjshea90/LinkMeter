@@ -18,6 +18,8 @@ final class OwnScreen {
     static final String WHY = "own-screen";
     /** What the video ends with, for the tablet: it asks again at once. An older tablet shows the words and asks again after a moment. */
     static final String OPENED = "An app that stays on the phone's own screen was opened.";
+    /** The engine's name in the answer's head, for the tablet's words. */
+    static final String ENGINE = "screenrecord (an app that stays on the phone's own screen is in front)";
     static final String LEFT = "The app that stays on the phone's own screen was left.";
     /** A tablet that asks again within this time (the change itself, or a link that dropped) gets the recorder without trying the engine first. */
     private static final long AGAIN_MS = 10_000;
