@@ -36,3 +36,7 @@ The words are `novig`, `polymarket`, `prophetx`, `kalshi`: each is in the packag
 4. The phone's panel, when Run app or the experimental panel option left it off, is switched on for such an app (`AppDark.restore`).
 5. Run app opens such an app as its icon does (`Menus.openOnScreen`: MAIN + LAUNCHER, as `openOnDisplay` since round 44), so one that is open already comes
    forward as it was and does not get a second first screen on top.
+
+## State
+Released as v0.2.376 on 2027-01-02, 00:07Z. What was tested and what was not: HANDOFF.md, entry of round 77. Review: `docs/PRERELEASE_REVIEW_v0.2.376.md`.
+Not covered, older than this round: a link tapped inside another app of Run app can open one of the four on that app's display.

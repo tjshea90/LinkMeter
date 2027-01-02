@@ -635,3 +635,4 @@ Newest at the bottom. `tools/checkpoint.sh "message"` appends a line here, commi
 - 2027-01-01T23:11:16Z WORK IN PROGRESS (not finished, not built): round 77: simulated devices showed that the way back to the usual picture was sometimes missed (Android's last word comes before the app is gone): looked at again 0.3, 1 and 2.5 s after it; panel option, the tablet's words, APP_REFERENCE
 - 2027-01-01T23:36:56Z WORK IN PROGRESS (not finished, not built): round 77: seven of the review's eight points repaired (panel on for these apps, opened as from their icon, left after 30 s, list read once, own words count at once, waiting app, double release); next: the device checks, then the release
 - 2027-01-02T00:02:46Z round 77: Polymarket, ProphetX and Kalshi stay on the phone's own screen as Novig does, from Run app and when opened by hand on the shared screen
+- 2027-01-02T00:12:52Z docs: HANDOFF says that round 77 is released as v0.2.376 and closed
